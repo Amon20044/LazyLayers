@@ -503,6 +503,64 @@ export function decodeCacheRecord(
   }
 }
 
+/** Returned by {@link decodeTrustedRecord} when a record cannot be decoded. */
+export const UNDECODABLE: unique symbol = Symbol('lazy-layers.undecodable');
+
+/** Reused range for {@link decodeTrustedRecord}; decoding is synchronous and not re-entrant. */
+const TRUSTED_BODY_RANGE = { start: PREFIX_LEN, end: 0 };
+
+const TAG_BYTE_H = 0x48;
+const TAG_BYTE_C = 0x43;
+const TAG_BYTE_1 = 0x31;
+const TAG_BYTE_MSGPACK = 0x4d; // 'M'
+const TAG_BYTE_JSON = 0x4a; // 'J'
+
+/**
+ * Decode an HC1 record whose bytes are already known to be well formed: bytes
+ * this package encoded itself, or bytes that passed {@link decodeCacheRecord}
+ * once. The structural validation pass is skipped; everything else matches
+ * {@link decodeCacheRecord}, including copying binary fields so the caller
+ * cannot modify the stored bytes.
+ *
+ * Decodes straight from `buffer` without creating a view, so msgpackr can
+ * reuse the DataView it caches on the buffer across reads.
+ *
+ * Never use this on bytes from the network, another process or a caller.
+ * Returns {@link UNDECODABLE} when the record cannot be decoded.
+ */
+export function decodeTrustedRecord(
+  buffer: Buffer,
+  maxDecodedBytes: number,
+): unknown | typeof UNDECODABLE {
+  try {
+    if (
+      buffer.length < PREFIX_LEN ||
+      buffer[0] !== TAG_BYTE_H ||
+      buffer[1] !== TAG_BYTE_C ||
+      buffer[2] !== TAG_BYTE_1
+    ) {
+      return UNDECODABLE;
+    }
+    const kind = buffer[3];
+    if (kind === TAG_BYTE_MSGPACK) {
+      if (buffer.length === SENTINEL_BUFFER.length && buffer.equals(SENTINEL_BUFFER)) return null;
+      TRUSTED_BODY_RANGE.end = buffer.length;
+      return strictUnpackr.unpack(buffer, TRUSTED_BODY_RANGE);
+    }
+    if (kind === TAG_BYTE_JSON) {
+      return JSON.parse(buffer.toString('utf8', PREFIX_LEN));
+    }
+    const codec = codecByTag(buffer.toString('ascii', 0, PREFIX_LEN));
+    if (!codec || codec.tag === null) return UNDECODABLE;
+    const expanded = codec.decompress(buffer.subarray(PREFIX_LEN), maxDecodedBytes);
+    if (expanded.byteLength > maxDecodedBytes) return UNDECODABLE;
+    if (expanded.equals(PACKED_SENTINEL_BUFFER)) return null;
+    return strictUnpackr.unpack(expanded);
+  } catch {
+    return UNDECODABLE;
+  }
+}
+
 /**
  * Decode a value pulled from Redis (or anywhere). Supports:
  *   - HC1M / HC1G / HC1J prefixed buffers (current format)

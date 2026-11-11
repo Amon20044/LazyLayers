@@ -16,7 +16,7 @@ import type {
 } from '../types/index.js';
 import { decodeCacheRecord, serializeWithStats } from '../utils/serializer.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
-import { debugLog, errorLog } from '../utils/debugLog.js';
+import { debugLog, errorLog, isDebugEnabled } from '../utils/debugLog.js';
 import { CircuitBreaker, type CircuitBreakerOptions } from './circuitBreaker.js';
 import {
   DEFAULT_CACHE_TTL_MS,
@@ -51,7 +51,8 @@ import {
   type LoadLease,
 } from './distributedLock.js';
 import type { CacheEvent, CacheEventHandler } from './events.js';
-import { MemoryStore, type MemoryStoreStats } from './memoryStore.js';
+import { coarseNow } from '../memory/coarseClock.js';
+import { MemoryStore, type MemoryStoreStats, storeTrustedEncoded } from './memoryStore.js';
 import type { MemoryBudget } from './memoryBudget.js';
 import { matchesPattern } from './pattern.js';
 import { ObservabilityCollector } from '../observability/collector.js';
@@ -65,7 +66,11 @@ import {
   type ObservabilityServerHandle,
 } from '../observability/server.js';
 import { resolveObservabilityOptions, type ObservabilityOptions } from '../observability/types.js';
-import { publishTelemetry, TELEMETRY_CHANNEL_NAME } from '../observability/telemetry.js';
+import {
+  hasTelemetrySubscribers,
+  publishTelemetry,
+  TELEMETRY_CHANNEL_NAME,
+} from '../observability/telemetry.js';
 
 interface StaleEntry {
   encoded: Buffer;
@@ -152,6 +157,11 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
 
 export class HybridCache<K extends CacheKey = string, V = unknown> implements CacheStore<K, V> {
   private readonly l1?: CacheStore<K, V>;
+  /**
+   * The L1 when it is the built-in store, which can be read synchronously and
+   * hands out immutable stored bytes. Enables the allocation-free hit path.
+   */
+  private readonly syncL1?: MemoryStore<K, V>;
   private readonly l2?: CacheStore<K, V>;
   private readonly inflight = new Map<K, InflightEntry<K, V> & { bytes: number }>();
   private readonly source: string;
@@ -211,6 +221,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     configureCacheLogger(options.logging);
     this.ownsL1 = options.l1 === undefined;
     this.l1 = options.l1 === false ? undefined : (options.l1 ?? new MemoryStore<K, V>(options));
+    this.syncL1 = unmodifiedMemoryStore(this.l1);
     this.memoryBudget =
       options.memoryBudget ??
       (this.l1 as { memoryBudget?: MemoryBudget } | undefined)?.memoryBudget;
@@ -576,7 +587,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     if (encodedL1 && l1EncodedStore) {
-      await this.l1.setEncoded(storageKey, encodedL1, options);
+      await this.writeL1Encoded(storageKey, encodedL1, options);
     } else {
       await this.l1?.set(storageKey, value, options);
     }
@@ -610,15 +621,49 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   async get(key: K): Promise<V | undefined> {
     this.ensureOpen();
     if (!this.versionedCacheSafe()) return undefined;
+
+    // Fast path: a synchronous L1 hit. Nothing can interleave with a read that
+    // never yields, so it needs no mutation guard, no copy and no await.
+    const local = this.syncL1;
+    let l1Checked = false;
+    if (local !== undefined && this.invalidationTrusted && !this.hasNegative(key)) {
+      const value = local.getSync(this.toStorageKey(key));
+      if (value !== undefined) {
+        this.recordL1Hit(key, value, local.lastReadBuffer);
+        return value;
+      }
+      l1Checked = true;
+    }
+
     const guard = this.observeKey(key);
     try {
-      return await this.readValue(key, guard);
+      return await this.readValue(key, guard, l1Checked);
     } finally {
       this.releaseKey(guard);
     }
   }
 
-  private async readValue(key: K, guard: MutationGuard<K>): Promise<V | undefined> {
+  /** Bookkeeping for an L1 hit: refresh the fail-safe snapshot, then report the hit. */
+  private recordL1Hit(key: K, value: V, storedBytes: Buffer | undefined): void {
+    this.rememberStale(key, value, this.options, storedBytes, true);
+    if (this.hasEventListeners()) this.emit({ type: 'hit', key, level: 'L1' });
+    if (isDebugEnabled()) debugLog('cache hit', { key, level: 'L1' });
+  }
+
+  /** True when an emitted event would reach anyone, so hot paths can skip building it. */
+  private hasEventListeners(): boolean {
+    return this.eventHandlers.size !== 0 || hasTelemetrySubscribers();
+  }
+
+  /**
+   * @param l1Checked The caller already found no usable L1 entry synchronously,
+   *   so L1 is not read again; the miss is still reported.
+   */
+  private async readValue(
+    key: K,
+    guard: MutationGuard<K>,
+    l1Checked = false,
+  ): Promise<V | undefined> {
     if (this.invalidationTrusted && this.hasNegative(key)) {
       this.emit({ type: 'miss', key, level: 'negative' });
       return undefined;
@@ -626,7 +671,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     const storageKey = guard.storageKey;
 
-    if (this.invalidationTrusted && this.l1) {
+    if (l1Checked) {
+      if (this.hasEventListeners()) this.emit({ type: 'miss', key, level: 'L1' });
+      if (isDebugEnabled()) debugLog('cache miss', { key, level: 'L1' });
+    } else if (this.invalidationTrusted && this.l1) {
       let l1Encoded: { buffer: Buffer; ttlRemainingMs: number; originalBytes?: number } | undefined;
       let corruptL1 = false;
       let l1Value: V | undefined;
@@ -648,13 +696,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       if (l1Value !== undefined) {
         if (!this.isCurrent(guard) || !this.invalidationTrusted) return l1Value;
         this.rememberStale(key, l1Value, this.options, l1Encoded?.buffer);
-        this.emit({ type: 'hit', key, level: 'L1' });
-        debugLog('cache hit', { key, level: 'L1' });
+        if (this.hasEventListeners()) this.emit({ type: 'hit', key, level: 'L1' });
+        if (isDebugEnabled()) debugLog('cache hit', { key, level: 'L1' });
         return l1Value;
       }
 
-      this.emit({ type: 'miss', key, level: 'L1' });
-      debugLog('cache miss', { key, level: 'L1' });
+      if (this.hasEventListeners()) this.emit({ type: 'miss', key, level: 'L1' });
+      if (isDebugEnabled()) debugLog('cache miss', { key, level: 'L1' });
     }
 
     let encodedL2: { buffer: Buffer; ttlRemainingMs: number } | undefined;
@@ -707,8 +755,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.ensureOpen();
     validateCacheBudgets(options);
     if (!this.inflightDisabled(options)) {
-      this.pruneInflightKey(key);
-      const existing = this.inflight.get(key);
+      if (this.inflight.size !== 0) this.pruneInflightKey(key);
+      const existing = this.inflight.size === 0 ? undefined : this.inflight.get(key);
       if (existing && !this.isInflightExpired(existing)) {
         this.emit({ type: 'inflight:reuse', key });
         debugLog('cache inflight reuse', { key });
@@ -1603,7 +1651,21 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return loaderPromise;
   }
 
-  private rememberStale(key: K, value: V, options: CacheOptions, reusable?: Uint8Array): void {
+  /**
+   * Keep a snapshot of the value for fail-safe reads after it leaves the cache.
+   *
+   * @param reusable Encoded bytes of `value`, to avoid encoding it again.
+   * @param shared True when `reusable` is immutable and owned by the built-in
+   *   L1. The snapshot then references those bytes instead of copying them, and
+   *   refreshing an unchanged snapshot is a single timestamp update.
+   */
+  private rememberStale(
+    key: K,
+    value: V,
+    options: CacheOptions,
+    reusable?: Uint8Array,
+    shared = false,
+  ): void {
     if (this.closed || !this.versionedCacheSafe() || !this.failSafeEnabled(options)) {
       return;
     }
@@ -1613,6 +1675,15 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     if (staleTtlMs <= 0) {
       return;
+    }
+
+    const shareable = shared && reusable !== undefined;
+    if (shareable) {
+      const existing = this.stale.get(key);
+      if (existing !== undefined && existing.encoded === reusable) {
+        existing.expiresAt = coarseNow() + staleTtlMs;
+        return;
+      }
     }
 
     let encoded: Uint8Array;
@@ -1629,9 +1700,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const bytes = encoded.byteLength + Buffer.byteLength(String(key)) * 2 + 80;
     if (bytes > maxBytes) return;
     if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'stale')) return;
-    const owned = Buffer.allocUnsafeSlow(encoded.byteLength);
-    owned.set(encoded);
-    this.stale.set(key, { encoded: owned, bytes, expiresAt: Date.now() + staleTtlMs });
+    // Bytes from the built-in L1 are exact-size, unpooled and never written
+    // again, so they can be shared. Anything else gets an owned copy so a small
+    // view cannot keep a larger allocation alive or be changed by its owner.
+    let owned: Buffer;
+    if (shareable) {
+      owned = encoded as Buffer;
+    } else {
+      owned = Buffer.allocUnsafeSlow(encoded.byteLength);
+      owned.set(encoded);
+    }
+    this.stale.set(key, { encoded: owned, bytes, expiresAt: coarseNow() + staleTtlMs });
     this.staleBytes += bytes;
     while (this.stale.size > maxEntries || this.staleBytes > maxBytes) {
       const oldest = this.stale.keys().next().value;
@@ -1648,7 +1727,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       return undefined;
     }
 
-    if (entry.expiresAt <= Date.now()) {
+    if (entry.expiresAt <= coarseNow()) {
       this.removeStale(key);
       return undefined;
     }
@@ -1745,10 +1824,28 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     encoded?: Uint8Array,
   ): Promise<void> {
     if (encoded && this.isEncodedStore(this.l1)) {
-      await this.l1.setEncoded(storageKey, encoded, options);
+      await this.writeL1Encoded(storageKey, encoded, options);
       return;
     }
     await this.l1?.set(storageKey, value, options);
+  }
+
+  /**
+   * Write bytes to L1. Every caller passes bytes this package encoded or has
+   * already decoded successfully, so the built-in store may skip validating
+   * them on later reads.
+   */
+  private async writeL1Encoded(
+    storageKey: K,
+    encoded: Uint8Array,
+    options: CacheOptions,
+  ): Promise<void> {
+    const local = this.syncL1;
+    if (local !== undefined) {
+      local[storeTrustedEncoded](storageKey, encoded, options);
+      return;
+    }
+    if (this.isEncodedStore(this.l1)) await this.l1.setEncoded(storageKey, encoded, options);
   }
 
   private async promoteToL1(
@@ -1804,8 +1901,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       };
     }
     if (encoded && this.isEncodedStore(this.l1)) {
-      await this.l1.setEncoded(storageKey, encoded, promotionOptions);
-      return this.l1 instanceof MemoryStore ? this.l1.has(storageKey) : true;
+      await this.writeL1Encoded(storageKey, encoded, promotionOptions);
+      return this.syncL1 !== undefined ? this.syncL1.hasSync(storageKey) : true;
     }
     await this.l1.set(storageKey, value, promotionOptions);
     return true;
@@ -1817,6 +1914,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private hasNegative(key: K): boolean {
+    if (this.negative.size === 0) return false;
     if (this.closed || !this.versionedCacheSafe() || !this.invalidationTrusted) return false;
     const entry = this.negative.get(key);
 
@@ -2312,6 +2410,25 @@ export class LazyLayersCache<K extends CacheKey = string, V = unknown> extends H
   constructor(options: LazyLayersCacheOptions<K, V> = {}) {
     super(options);
   }
+}
+
+/**
+ * The store, if it is a built-in MemoryStore whose read and write methods have
+ * not been replaced. The synchronous hit path calls the store's internals
+ * directly, so a subclass or wrapper that overrides these methods must keep
+ * going through them.
+ */
+function unmodifiedMemoryStore<K extends CacheKey, V>(
+  store: CacheStore<K, V> | undefined,
+): MemoryStore<K, V> | undefined {
+  if (!(store instanceof MemoryStore)) return undefined;
+  const builtIn = MemoryStore.prototype;
+  const unmodified =
+    store.get === builtIn.get &&
+    store.getEncoded === builtIn.getEncoded &&
+    store.has === builtIn.has &&
+    store.setEncoded === builtIn.setEncoded;
+  return unmodified ? (store as MemoryStore<K, V>) : undefined;
 }
 
 function createSourceId(): string {

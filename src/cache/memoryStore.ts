@@ -1,3 +1,4 @@
+import { coarseNow } from '../memory/coarseClock.js';
 import { FREQUENCY_SKETCH_BYTES, FrequencySketch } from '../memory/frequencySketch.js';
 import { resolveEvictionPolicy } from '../memory/policies/registry.js';
 import type { EvictionPolicy } from '../memory/policies/types.js';
@@ -13,10 +14,12 @@ import type {
 } from '../types/index.js';
 import {
   decodeCacheRecord,
+  decodeTrustedRecord,
   type SerializedCacheValue,
   type SerializeOptions,
   serializeWithStats,
   sizeSavings,
+  UNDECODABLE,
 } from '../utils/serializer.js';
 import { type ResolvedDecodeLimits, resolveDecodeLimits } from '../utils/serializerPolicy.js';
 import { DEFAULT_CACHE_TTL_MS, DEFAULT_L1_MAX_ENTRIES } from './defaults.js';
@@ -69,7 +72,16 @@ export interface EncodedEntry {
   originalBytes?: number;
 }
 
-const now = (): number => performance.now();
+/** Expiry times use a cached monotonic clock; reading the real one costs ~40 ns per lookup. */
+const now = coarseNow;
+
+/**
+ * Package-internal write for bytes that are known to be well formed: encoded by
+ * this package's serializer, or already decoded successfully once. Such entries
+ * skip structural validation on every later read. Not exported from the
+ * package entry points.
+ */
+export const storeTrustedEncoded: unique symbol = Symbol('lazy-layers.storeTrustedEncoded');
 
 /**
  * The built-in L1: encoded values in process memory, bounded by entry count
@@ -91,6 +103,8 @@ export class MemoryStore<K extends CacheKey, V>
   private readonly table: SlotTable<K, Buffer>;
   /** Uncompressed size of each entry, or 0 when unknown. */
   private originalBytes: Float64Array;
+  /** 1 when the slot's bytes are known to be well formed; see {@link storeTrustedEncoded}. */
+  private trusted: Uint8Array;
   private readonly policy: EvictionPolicy;
   private readonly maxEntries: number;
   private readonly maxEntryBytes: number | undefined;
@@ -121,6 +135,7 @@ export class MemoryStore<K extends CacheKey, V>
     const createPolicy = resolveEvictionPolicy(l1?.policy);
     this.table = new SlotTable<K, Buffer>(this.maxEntries, (capacity) => this.growSlots(capacity));
     this.originalBytes = new Float64Array(this.table.capacity);
+    this.trusted = new Uint8Array(this.table.capacity);
     this.policy = createPolicy(this.table.capacity);
 
     if (this.memoryBudget.tryReserve(FREQUENCY_SKETCH_BYTES, 'metadata')) {
@@ -128,6 +143,14 @@ export class MemoryStore<K extends CacheKey, V>
     }
     this.unregister = this.memoryBudget.register(() => this.evictOne());
   }
+
+  /**
+   * The stored bytes of the entry returned by the last successful
+   * {@link getSync}, or undefined. Package-internal: the buffer belongs to the
+   * store and is never modified, so it may be shared but must not be written.
+   * Valid until the next call into the store.
+   */
+  lastReadBuffer: Buffer | undefined;
 
   /** Name of the configured eviction policy. */
   get policyName(): string {
@@ -150,7 +173,7 @@ export class MemoryStore<K extends CacheKey, V>
       this.rejected += 1;
       return;
     }
-    this.storeEncoded(key, encoded.buffer, options, encoded.originalBytes);
+    this.storeEncoded(key, encoded.buffer, options, encoded.originalBytes, true);
   }
 
   async setEncoded(
@@ -159,23 +182,57 @@ export class MemoryStore<K extends CacheKey, V>
     options: CacheOptions = {},
     originalBytes?: number,
   ): Promise<void> {
-    this.storeEncoded(key, buffer, options, originalBytes);
+    this.storeEncoded(key, buffer, options, originalBytes, false);
+  }
+
+  /** See {@link storeTrustedEncoded}. Synchronous: the entry is committed when this returns. */
+  [storeTrustedEncoded](
+    key: K,
+    buffer: Uint8Array,
+    options: CacheOptions = {},
+    originalBytes?: number,
+  ): void {
+    this.storeEncoded(key, buffer, options, originalBytes, true);
   }
 
   async get(key: K): Promise<V | undefined> {
     return this.getSync(key);
   }
 
-  /** Synchronous {@link get}. Never touches anything but process memory. */
+  /**
+   * Synchronous {@link get}. Never touches anything but process memory.
+   *
+   * Trusted entries decode directly from the stored bytes. Other entries are
+   * fully validated on their first read and trusted afterwards; a record that
+   * fails validation is removed and reads as a miss.
+   */
   getSync(key: K): V | undefined {
-    const buffer = this.readBufferSync(key);
-    if (buffer === undefined) return undefined;
-    const decoded = decodeCacheRecord(buffer, this.decodeLimits);
-    if (!decoded.hit) {
-      this.removeKey(key);
-      return undefined;
+    this.lastReadBuffer = undefined;
+    const slot = this.liveSlot(key, true);
+    if (slot === 0) return undefined;
+    const buffer = this.table.values[slot] as Buffer;
+
+    if (this.trusted[slot] === 1) {
+      const known = this.originalBytes[slot] as number;
+      const value = decodeTrustedRecord(
+        buffer,
+        known > 0 ? known : this.decodeLimits.maxDecodedBytes,
+      );
+      if (value !== UNDECODABLE) {
+        this.lastReadBuffer = buffer;
+        return value as V;
+      }
+    } else {
+      const decoded = decodeCacheRecord(buffer, this.decodeLimits);
+      if (decoded.hit) {
+        this.trusted[slot] = 1;
+        this.lastReadBuffer = buffer;
+        return decoded.value as V;
+      }
     }
-    return decoded.value as V;
+
+    this.removeSlot(slot);
+    return undefined;
   }
 
   async getEncoded(key: K): Promise<EncodedEntry | undefined> {
@@ -300,6 +357,7 @@ export class MemoryStore<K extends CacheKey, V>
     buffer: Uint8Array,
     options: CacheOptions,
     originalBytes: number | undefined,
+    trusted: boolean,
   ): void {
     if (this.closed) return;
     const ttlMs = this.ttl(options);
@@ -355,6 +413,7 @@ export class MemoryStore<K extends CacheKey, V>
 
     const slot = table.insert(key, owned, now() + ttlMs, bytes);
     this.originalBytes[slot] = validOriginalBytes(originalBytes);
+    this.trusted[slot] = trusted ? 1 : 0;
     this.policy.onInsert(slot);
     // An overwrite is a use of the key: it keeps the popularity it had.
     if (priorSlot !== 0) this.policy.onHit(slot);
@@ -436,6 +495,7 @@ export class MemoryStore<K extends CacheKey, V>
     this.policy.onRemove(slot);
     const bytes = this.table.remove(slot);
     this.originalBytes[slot] = 0;
+    this.trusted[slot] = 0;
     this.bytes -= bytes;
     this.memoryBudget.release(bytes, 'fresh');
   }
@@ -461,6 +521,8 @@ export class MemoryStore<K extends CacheKey, V>
     const released = this.bytes;
     this.table.clear();
     this.originalBytes.fill(0);
+    this.trusted.fill(0);
+    this.lastReadBuffer = undefined;
     this.policy.clear();
     this.bytes = 0;
     this.sweepCursor = 1;
@@ -469,9 +531,12 @@ export class MemoryStore<K extends CacheKey, V>
 
   private growSlots(capacity: number): void {
     this.policy.resize(capacity);
-    const grown = new Float64Array(capacity);
-    grown.set(this.originalBytes);
-    this.originalBytes = grown;
+    const originalBytes = new Float64Array(capacity);
+    originalBytes.set(this.originalBytes);
+    this.originalBytes = originalBytes;
+    const trusted = new Uint8Array(capacity);
+    trusted.set(this.trusted);
+    this.trusted = trusted;
   }
 
   // ── Inspection and configuration ──────────────────────────────────────────
