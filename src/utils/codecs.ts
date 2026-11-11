@@ -125,8 +125,15 @@ export function codecByName(name: CodecName): Codec {
   return CODECS[name];
 }
 
+/** Codecs by wire tag, built once. A record's tag is looked up on every decode. */
+const CODEC_BY_TAG: ReadonlyMap<string, Codec> = new Map(
+  Object.values(CODECS)
+    .filter((codec): codec is Codec & { tag: string } => codec.tag !== null)
+    .map((codec) => [codec.tag, codec]),
+);
+
 export function codecByTag(tag: string): Codec | undefined {
-  return Object.values(CODECS).find((c) => c.tag === tag);
+  return CODEC_BY_TAG.get(tag);
 }
 
 /** True when this process can actually run the codec right now. */

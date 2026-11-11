@@ -1,6 +1,6 @@
 {
-  "before": "audit/raw/benchmark-before.json",
-  "after": "audit/raw/benchmark-after.json",
+  "before": "/private/tmp/claude-501/-Users-apple-Desktop-LazyLayers/c89f1147-47db-469a-817e-51b2abc67a51/scratchpad/before.json",
+  "after": "/private/tmp/claude-501/-Users-apple-Desktop-LazyLayers/c89f1147-47db-469a-817e-51b2abc67a51/scratchpad/after.json",
   "methodology": "10000 deterministic bootstrap resamples of medians; 95% family interval; tolerance max(10%,3 baseline relative MAD); >=5 repetitions required; shared hardware/short runs limit inference",
   "rows": [
     {
@@ -10,16 +10,16 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 27.76641699999999,
-      "afterMs": 36.223792,
-      "changePercent": 30.459007368505688,
-      "baselineRelativeMad": 0.018658619151330137,
+      "baselineMs": 66.973208,
+      "afterMs": 31.429958,
+      "changePercent": -53.070848868401235,
+      "baselineRelativeMad": 0.014043556044082486,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        1.2540476677729255,
-        1.429928260166112
+        0.45829206898455777,
+        0.557715675467335
       ],
-      "regression": true,
+      "regression": false,
       "insufficientRepetitionsForGate": false
     },
     {
@@ -29,16 +29,16 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 40.782375,
-      "afterMs": 49.39529200000001,
-      "changePercent": 21.119213876092324,
-      "baselineRelativeMad": 0.01944364446651277,
+      "baselineMs": 88.909333,
+      "afterMs": 32.104625,
+      "changePercent": -63.8906019011525,
+      "baselineRelativeMad": 0.007939728892128815,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        1.1643739793354468,
-        1.3188891515038221
+        0.35037662474667547,
+        0.443953690701182
       ],
-      "regression": true,
+      "regression": false,
       "insufficientRepetitionsForGate": false
     },
     {
@@ -48,14 +48,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 6.103749999999991,
-      "afterMs": 1.1410000000000053,
-      "changePercent": -81.3065738275649,
-      "baselineRelativeMad": 0.02047233258242994,
-      "toleratedRelativeRegression": 0.1,
+      "baselineMs": 2.173416000000003,
+      "afterMs": 1.9409160000000156,
+      "changePercent": -10.69744586402176,
+      "baselineRelativeMad": 0.033760679041654244,
+      "toleratedRelativeRegression": 0.10128203712496273,
       "medianRatioFamily95BootstrapInterval": [
-        0.1779996750529955,
-        0.35740460243860483
+        0.7355770496677769,
+        1.6703292864263652
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -67,14 +67,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 84.64408400000002,
-      "afterMs": 2.200917000000004,
-      "changePercent": -97.39979819499257,
-      "baselineRelativeMad": 0.007925350104799144,
+      "baselineMs": 4.135208000000006,
+      "afterMs": 4.026749999999993,
+      "changePercent": -2.6227943068405035,
+      "baselineRelativeMad": 0.006801592568012557,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        0.02490341974081625,
-        0.029643856823452813
+        0.917023472053893,
+        1.095339942006679
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -86,14 +86,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 807.7156249999999,
-      "afterMs": 1.378666999999993,
-      "changePercent": -99.82931282281434,
-      "baselineRelativeMad": 0.0031768086695116533,
+      "baselineMs": 2.492541999999986,
+      "afterMs": 2.470249999999993,
+      "changePercent": -0.8943480190100384,
+      "baselineRelativeMad": 0.0014037877797064384,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        0.0015399541492890367,
-        0.0017760151417910222
+        0.9833101335301211,
+        1.0612909158826258
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -105,14 +105,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 59.98629199999999,
-      "afterMs": 20.981082999999998,
-      "changePercent": -65.02353737750617,
-      "baselineRelativeMad": 0.008488739393993803,
+      "baselineMs": 38.18058399999998,
+      "afterMs": 34.00283300000001,
+      "changePercent": -10.942082499314242,
+      "baselineRelativeMad": 0.030417973700978238,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        0.3326341604903213,
-        0.3741544874439478
+        0.806808822556285,
+        0.9471580807455418
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -124,14 +124,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 8.073999999999998,
-      "afterMs": 4.045124999999999,
-      "changePercent": -49.89936834282883,
-      "baselineRelativeMad": 0.04204347287589682,
-      "toleratedRelativeRegression": 0.12613041862769045,
+      "baselineMs": 7.130625000000009,
+      "afterMs": 7.341624999999993,
+      "changePercent": 2.9590674029272845,
+      "baselineRelativeMad": 0.012130773950390155,
+      "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        0.4344907508832429,
-        0.5568150715084442
+        0.5642076478104134,
+        1.1016391673912653
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -143,14 +143,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 101.60154199999998,
-      "afterMs": 2.524291000000005,
-      "changePercent": -97.51549932185084,
-      "baselineRelativeMad": 0.021497380423615757,
+      "baselineMs": 4.5895419999999945,
+      "afterMs": 5.104291000000018,
+      "changePercent": 11.215694289321764,
+      "baselineRelativeMad": 0.017385612769203928,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        0.022849780478074094,
-        0.02758749771393108
+        0.9979899827518782,
+        1.5285492543932584
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -162,14 +162,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 2.481125000000006,
-      "afterMs": 2.71495800000001,
-      "changePercent": 9.42447478462405,
-      "baselineRelativeMad": 0.0017298604463727599,
-      "toleratedRelativeRegression": 0.1,
+      "baselineMs": 5.184832999999998,
+      "afterMs": 5.068624999999997,
+      "changePercent": -2.2413065184548886,
+      "baselineRelativeMad": 0.044030540617222,
+      "toleratedRelativeRegression": 0.132091621851666,
       "medianRatioFamily95BootstrapInterval": [
-        1.0018436832310955,
-        1.2460563182843123
+        0.8658655911346699,
+        1.070280121017974
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -181,14 +181,14 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 2.5277499999999975,
-      "afterMs": 2.975999999999999,
-      "changePercent": 17.733161902878123,
-      "baselineRelativeMad": 0.02533557511621033,
+      "baselineMs": 5.443624999999997,
+      "afterMs": 5.535915999999986,
+      "changePercent": 1.695395990722881,
+      "baselineRelativeMad": 0.015002319226620164,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        1.0521292217327445,
-        1.276311559649115
+        0.9221081890332679,
+        1.3506933642841958
       ],
       "regression": false,
       "insufficientRepetitionsForGate": false
@@ -200,16 +200,16 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 3.6244590000000017,
-      "afterMs": 4.730458999999996,
-      "changePercent": 30.51489891318937,
-      "baselineRelativeMad": 0.0010920250442886068,
+      "baselineMs": 8.712582999999995,
+      "afterMs": 8.960833000000008,
+      "changePercent": 2.8493272316603813,
+      "baselineRelativeMad": 0.01089894925534612,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        1.1746169804072228,
-        1.3691037696401631
+        0.90027530277108,
+        1.3041346248727608
       ],
-      "regression": true,
+      "regression": false,
       "insufficientRepetitionsForGate": false
     },
     {
@@ -219,16 +219,16 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 14.95595800000001,
-      "afterMs": 27.564166999999998,
-      "changePercent": 84.30224931094337,
-      "baselineRelativeMad": 0.023324015753454164,
+      "baselineMs": 45.68154199999998,
+      "afterMs": 45.58000000000001,
+      "changePercent": -0.222282338892954,
+      "baselineRelativeMad": 0.0032224831639885254,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        1.1700843550378999,
-        2.700160640783178
+        0.934067322063869,
+        1.07014664003336
       ],
-      "regression": true,
+      "regression": false,
       "insufficientRepetitionsForGate": false
     },
     {
@@ -238,16 +238,16 @@
         "before": 5,
         "after": 5
       },
-      "baselineMs": 118.527792,
-      "afterMs": 215.567792,
-      "changePercent": 81.87109399625025,
-      "baselineRelativeMad": 0.012988160616372419,
+      "baselineMs": 378.80162500000006,
+      "afterMs": 411.47545800000006,
+      "changePercent": 8.62557888974209,
+      "baselineRelativeMad": 0.013670524776656067,
       "toleratedRelativeRegression": 0.1,
       "medianRatioFamily95BootstrapInterval": [
-        1.7407182224961428,
-        2.1326731598975637
+        1.0321653517113267,
+        1.194765827230823
       ],
-      "regression": true,
+      "regression": false,
       "insufficientRepetitionsForGate": false
     }
   ]
