@@ -18,6 +18,7 @@ import {
   siRabbitmq,
   siNatsdotio,
   siCloudflare,
+  siMongodb,
 } from 'simple-icons';
 
 interface Mark {
@@ -50,6 +51,7 @@ const MARKS = {
   rabbit:  si(siRabbitmq),
   nats:    si(siNatsdotio),
   cloudflare: si(siCloudflare),
+  mongodb: si(siMongodb),
   msgpack: { title: 'MessagePack', path: MSGPACK_GLYPH, colour: '#22D3EE' },
 } satisfies Record<string, Mark>;
 

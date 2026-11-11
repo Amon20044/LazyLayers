@@ -1,6 +1,6 @@
 {
   "name": "lazy-layers-cache",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "description": "A TypeScript hybrid L1/L2 cache with lazy loading, inflight dedupe, event-bus invalidation, cross-instance L1 priming, and a live observability dashboard with Prometheus + OpenTelemetry.",
   "type": "module",
   "sideEffects": false,
@@ -50,6 +50,12 @@
       "require": "./dist-cjs/transactions/index.js",
       "default": "./dist/transactions/index.js"
     },
+    "./coordination": {
+      "types": "./dist/coordination/index.d.ts",
+      "import": "./dist/coordination/index.js",
+      "require": "./dist-cjs/coordination/index.js",
+      "default": "./dist/coordination/index.js"
+    },
     "./observability": {
       "types": "./dist/observability/index.d.ts",
       "import": "./dist/observability/index.js",
@@ -89,6 +95,8 @@
     "cloudflare:events:dry-run": "npm run build && wrangler deploy --dry-run --config examples/cloudflare-event-subscriptions/wrangler.jsonc",
     "cloudflare:invalidation:dry-run": "npm run build && wrangler deploy --dry-run --config examples/cloudflare-kv-invalidation/wrangler.jsonc",
     "cloudflare:hono:dry-run": "npm run build && wrangler deploy --dry-run --config examples/cloudflare-kv-hono/wrangler.jsonc",
+    "cloudflare:coordination:dry-run": "npm run build && wrangler deploy --dry-run --config examples/cloudflare-durable-object-coordination/wrangler.jsonc",
+    "cloudflare:coordination:verify": "npm run build && node scripts/verify-coordination-worker.mjs",
     "setup": "node scripts/setup-environment.mjs",
     "example:l1": "node --import tsx examples/01-single-server-l1-only/index.ts",
     "example:l2": "node --import tsx examples/02-single-server-l2-only/index.ts",
@@ -173,6 +181,8 @@
     "@hono/node-server": "^1.19.17",
     "@types/node": "^26.2.0",
     "hono": "^4.13.9",
+    "mongodb": "^7.8.0",
+    "mongodb-memory-server": "^11.3.0",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2",
     "wrangler": "^4.140.0"

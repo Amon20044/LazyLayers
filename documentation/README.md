@@ -21,4 +21,6 @@ The development site runs at http://localhost:3000. The build compiles the MDX p
 
 The live `/llms.txt`, `/llms-full.txt`, and `/llms.mdx/docs/...` routes derive content from the same Fumadocs source.
 
+The 0.7.0 coordination entry point is documented in `content/docs/setups/coordination.mdx` and `content/docs/reference/coordination.mdx`; keep them aligned with `src/coordination` and `test/coordination.test.js`.
+
 For the 0.6.3 cache changes, consult the [changelog](../CHANGELOG.md#063-2026-10-08), [audit](../audit/README.md) and [migration notes](../audit/migration.md). Keep resource limits, publication guarantees, KV consistency and readiness qualifications aligned with the source and regression tests. Documentation lint/type checks passed during the audit. The 0.6.3 Vercel production build completed all 108 static pages on its 2-core / 8 GiB build machine; the earlier local memory-budget failures remain documented in the [readiness report](../audit/12-production-readiness.md).
