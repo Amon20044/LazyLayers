@@ -1,4 +1,7 @@
-import { LRUCache } from 'lru-cache';
+import { FREQUENCY_SKETCH_BYTES, FrequencySketch } from '../memory/frequencySketch.js';
+import { resolveEvictionPolicy } from '../memory/policies/registry.js';
+import type { EvictionPolicy } from '../memory/policies/types.js';
+import { SlotTable } from '../memory/slotTable.js';
 import type {
   CacheKey,
   CacheOptions,
@@ -10,109 +13,144 @@ import type {
 } from '../types/index.js';
 import {
   decodeCacheRecord,
-  serializeWithStats,
-  sizeSavings,
   type SerializedCacheValue,
   type SerializeOptions,
+  serializeWithStats,
+  sizeSavings,
 } from '../utils/serializer.js';
-import { resolveDecodeLimits, type ResolvedDecodeLimits } from '../utils/serializerPolicy.js';
+import { type ResolvedDecodeLimits, resolveDecodeLimits } from '../utils/serializerPolicy.js';
 import { DEFAULT_CACHE_TTL_MS, DEFAULT_L1_MAX_ENTRIES } from './defaults.js';
 import { getDefaultMemoryBudget, type MemoryBudget } from './memoryBudget.js';
 import { matchesPattern } from './pattern.js';
 
-interface Entry {
-  buffer: Buffer;
-  bytes: number;
-  originalBytes?: number;
-}
-const ENTRY_OVERHEAD = 160;
-const HISTORY_BYTES = 4096;
+/**
+ * Bytes charged per entry on top of the encoded value and the key. Covers the
+ * owned Buffer object, the index map entry and the slot arrays.
+ */
+const ENTRY_OVERHEAD_BYTES = 160;
+
+/** Evictions one write may perform to make room, so a write never does unbounded work. */
 const MAX_EVICTIONS_PER_WRITE = 16;
+
+/** Slots one write inspects for expired entries, so dead entries release bytes without pressure. */
+const EXPIRY_SWEEP_SLOTS_PER_WRITE = 16;
+
+/** Victims admission control compares a new entry against. */
+const ADMISSION_SAMPLE_SIZE = 8;
+
+/** Default largest single entry, before the budget-derived limit. */
+const DEFAULT_MAX_ENTRY_BYTES = 16 * 1024 * 1024;
+
+const ENCODING_BY_TAG: Readonly<Record<string, KeyInspection['encoding']>> = {
+  HC1M: 'msgpack',
+  HC1J: 'json',
+  HC1G: 'msgpack-gzip',
+  HC1Z: 'msgpack-zstd',
+  HC1L: 'msgpack-lz4',
+  HC1S: 'msgpack-snappy',
+};
+
 export interface MemoryStoreStats {
   retainedBytes: number;
   entries: number;
   admitted: number;
   rejected: number;
+  /** Name of the eviction policy, for example `lru` or `sieve`. */
+  policy: string;
+  /** Counters reported by the eviction policy. */
+  policyStats: Readonly<Record<string, number>>;
   budget: ReturnType<MemoryBudget['snapshot']>;
 }
 
-/** Encoded LRU with shared byte accounting. The ledger is not a process RSS limit. */
+/** What `getEncoded` returns: a private copy of the stored bytes and the remaining TTL. */
+export interface EncodedEntry {
+  buffer: Buffer;
+  ttlRemainingMs: number;
+  originalBytes?: number;
+}
+
+const now = (): number => performance.now();
+
+/**
+ * The built-in L1: encoded values in process memory, bounded by entry count
+ * and by a byte budget shared with every other store in the process.
+ *
+ * Values are kept in their HC1 wire encoding, so each caller gets its own
+ * decoded copy and byte accounting is exact. The eviction order comes from a
+ * pluggable {@link EvictionPolicy} (`levels.L1.policy`, LRU by default).
+ *
+ * The byte ledger is an accounting of what the cache stores. It is not a
+ * process memory limit.
+ */
 export class MemoryStore<K extends CacheKey, V>
   implements EncodedCacheStore<K, V>, InspectableStore
 {
   readonly encodedFormat = 'lazy-layers-hc1' as const;
   readonly memoryBudget: MemoryBudget;
-  private cache?: LRUCache<K, Entry>;
+
+  private readonly table: SlotTable<K, Buffer>;
+  /** Uncompressed size of each entry, or 0 when unknown. */
+  private originalBytes: Float64Array;
+  private readonly policy: EvictionPolicy;
   private readonly maxEntries: number;
+  private readonly maxEntryBytes: number | undefined;
+  private readonly admissionEnabled: boolean;
   private readonly decodeLimits: ResolvedDecodeLimits;
-  private history?: Uint8Array;
   private readonly unregister: () => void;
-  private decayCursor = 0;
-  private accesses = 0;
+  private sketch: FrequencySketch | undefined;
+  private sweepCursor = 1;
+  private evictionClock = 0;
   private bytes = 0;
   private rejected = 0;
   private admitted = 0;
   private closed = false;
 
+  /** Allocated once so eviction does not create a closure per call. */
+  private readonly isExpiredSlot = (slot: number): boolean =>
+    (this.table.expiresAt[slot] as number) <= this.evictionClock;
+
   constructor(private readonly options: CacheOptions = {}) {
-    this.decodeLimits = resolveDecodeLimits(options.decodeLimits);
     const l1 = options.levels?.L1;
-    const configuredBudget =
-      l1?.maxMemory !== undefined || l1?.minMemory !== undefined || l1?.autoEvict !== undefined;
-    this.memoryBudget =
-      options.memoryBudget ??
-      getDefaultMemoryBudget(
-        configuredBudget
-          ? {
-              maxMemory: l1?.maxMemory ?? '20%',
-              minMemory: l1?.minMemory,
-              sampleIntervalMs: l1?.autoEvict?.enabled === false ? 0 : undefined,
-            }
-          : undefined,
-      );
-    const max = l1?.maxEntries ?? DEFAULT_L1_MAX_ENTRIES;
-    if (!Number.isSafeInteger(max) || max < 1)
-      throw new RangeError('L1 maxEntries must be a positive safe integer');
-    this.maxEntries = max;
-    const maxEntryBytes = l1?.admission?.maxEntryBytes;
-    if (
-      maxEntryBytes !== undefined &&
-      (!Number.isSafeInteger(maxEntryBytes) || maxEntryBytes < 1)
-    ) {
-      throw new RangeError('L1 admission.maxEntryBytes must be a positive safe integer');
-    }
+    this.decodeLimits = resolveDecodeLimits(options.decodeLimits);
+    this.memoryBudget = options.memoryBudget ?? sharedBudgetFor(options);
+    this.maxEntries = validateMaxEntries(l1?.maxEntries ?? DEFAULT_L1_MAX_ENTRIES);
+    this.maxEntryBytes = validateMaxEntryBytes(l1?.admission?.maxEntryBytes);
+    this.admissionEnabled = l1?.admission?.enabled !== false;
     this.ttl({});
-    this.cache = new LRUCache<K, Entry>({
-      // A count-valued size bound grows the LRU's arrays with resident entries.
-      // `max` preallocates every slot even when the shared byte budget is tiny.
-      maxSize: max,
-      sizeCalculation: () => 1,
-      dispose: (entry) => {
-        this.bytes -= entry.bytes;
-        this.memoryBudget.release(entry.bytes, 'fresh');
-      },
-    });
-    if (this.memoryBudget.tryReserve(HISTORY_BYTES, 'metadata'))
-      this.history = new Uint8Array(HISTORY_BYTES);
-    this.unregister = this.memoryBudget.register(() => this.cache?.pop() !== undefined);
+
+    const createPolicy = resolveEvictionPolicy(l1?.policy);
+    this.table = new SlotTable<K, Buffer>(this.maxEntries, (capacity) => this.growSlots(capacity));
+    this.originalBytes = new Float64Array(this.table.capacity);
+    this.policy = createPolicy(this.table.capacity);
+
+    if (this.memoryBudget.tryReserve(FREQUENCY_SKETCH_BYTES, 'metadata')) {
+      this.sketch = new FrequencySketch();
+    }
+    this.unregister = this.memoryBudget.register(() => this.evictOne());
+  }
+
+  /** Name of the configured eviction policy. */
+  get policyName(): string {
+    return this.policy.name;
   }
 
   async set(key: K, value: V, options: CacheOptions = {}): Promise<void> {
     if (this.closed) return;
     this.ttl(options);
     if (value === undefined) {
-      await this.delete(key);
+      this.removeKey(key);
       return;
     }
+
     let encoded: SerializedCacheValue;
     try {
       encoded = serializeWithStats(value, this.codecOptions(options));
     } catch {
-      this.cache?.delete(key);
-      this.rejected++;
+      this.removeKey(key);
+      this.rejected += 1;
       return;
     }
-    await this.setEncoded(key, encoded.buffer, options, encoded.originalBytes);
+    this.storeEncoded(key, encoded.buffer, options, encoded.originalBytes);
   }
 
   async setEncoded(
@@ -121,85 +159,46 @@ export class MemoryStore<K extends CacheKey, V>
     options: CacheOptions = {},
     originalBytes?: number,
   ): Promise<void> {
-    const cache = this.cache;
-    if (!cache) return;
-    const ttl = this.ttl(options);
-    const bytes = buffer.byteLength + Buffer.byteLength(String(key)) * 2 + ENTRY_OVERHEAD;
-    const prior = cache.peek(key);
-    const snapshot = this.memoryBudget.snapshot();
-    const maxEntry =
-      this.options.levels?.L1?.admission?.maxEntryBytes ??
-      Math.min(16 * 1024 * 1024, Math.max(1, Math.floor(snapshot.hardCap / 4)));
-    // Reject before allocation or eviction. A failed replacement cannot keep an obsolete value.
-    if (bytes > maxEntry || bytes > snapshot.target || snapshot.pressureState !== 'normal') {
-      cache.delete(key);
-      this.rejected++;
-      return;
-    }
-    const needsSpace =
-      snapshot.accountedBytes + bytes - (prior?.bytes ?? 0) > snapshot.target ||
-      (!prior && cache.size >= this.maxEntries);
-    if (
-      !prior &&
-      needsSpace &&
-      this.options.levels?.L1?.admission?.enabled !== false &&
-      !this.worthAdmitting(key, bytes)
-    ) {
-      this.rejected++;
-      return;
-    }
-    cache.delete(key);
-    let reserved = this.memoryBudget.tryReserve(bytes, 'fresh');
-    for (let n = 0; !reserved && n < MAX_EVICTIONS_PER_WRITE; n++) {
-      if (!cache.pop()) break;
-      reserved = this.memoryBudget.tryReserve(bytes, 'fresh');
-    }
-    if (!reserved) {
-      this.rejected++;
-      return;
-    }
-    try {
-      // Unpooled ownership prevents a tiny view retaining a much larger backing allocation.
-      const owned = Buffer.allocUnsafeSlow(buffer.byteLength);
-      owned.set(buffer);
-      const safeOriginalBytes =
-        originalBytes !== undefined && Number.isSafeInteger(originalBytes) && originalBytes > 0
-          ? originalBytes
-          : undefined;
-      cache.set(key, { buffer: owned, bytes, originalBytes: safeOriginalBytes }, { ttl });
-      this.bytes += bytes;
-      this.admitted++;
-    } catch (error) {
-      this.memoryBudget.release(bytes, 'fresh');
-      throw error;
-    }
+    this.storeEncoded(key, buffer, options, originalBytes);
   }
 
   async get(key: K): Promise<V | undefined> {
-    this.record(key);
-    const entry = this.cache?.get(key);
-    if (!entry) return undefined;
-    const decoded = decodeCacheRecord(entry.buffer, this.decodeLimits);
+    return this.getSync(key);
+  }
+
+  /** Synchronous {@link get}. Never touches anything but process memory. */
+  getSync(key: K): V | undefined {
+    const buffer = this.readBufferSync(key);
+    if (buffer === undefined) return undefined;
+    const decoded = decodeCacheRecord(buffer, this.decodeLimits);
     if (!decoded.hit) {
-      this.cache?.delete(key);
+      this.removeKey(key);
       return undefined;
     }
     return decoded.value as V;
   }
 
-  async getEncoded(
-    key: K,
-  ): Promise<{ buffer: Buffer; ttlRemainingMs: number; originalBytes?: number } | undefined> {
-    this.record(key);
-    const cache = this.cache;
-    const entry = cache?.get(key);
-    return entry && cache
-      ? {
-          buffer: Buffer.from(entry.buffer),
-          ttlRemainingMs: cache.getRemainingTTL(key),
-          originalBytes: entry.originalBytes,
-        }
-      : undefined;
+  async getEncoded(key: K): Promise<EncodedEntry | undefined> {
+    const slot = this.liveSlot(key, true);
+    if (slot === 0) return undefined;
+    const table = this.table;
+    const original = this.originalBytes[slot] as number;
+    return {
+      buffer: Buffer.from(table.values[slot] as Buffer),
+      ttlRemainingMs: remainingMs(table.expiresAt[slot] as number),
+      originalBytes: original > 0 ? original : undefined,
+    };
+  }
+
+  /**
+   * The stored encoding of a live entry, counted as a hit, without copying.
+   *
+   * For callers inside this package that decode immediately. The returned
+   * buffer belongs to the store: it must not be modified or retained.
+   */
+  readBufferSync(key: K): Buffer | undefined {
+    const slot = this.liveSlot(key, true);
+    return slot === 0 ? undefined : (this.table.values[slot] as Buffer);
   }
 
   async getOrSet(
@@ -208,122 +207,320 @@ export class MemoryStore<K extends CacheKey, V>
     options?: CacheOptions,
   ): Promise<V | undefined> {
     if (this.closed) return undefined;
-    const cached = await this.get(key);
+    const cached = this.getSync(key);
     if (cached !== undefined) return cached;
     if (this.closed) return undefined;
     const value = await loader();
     if (value !== undefined) await this.set(key, value, options);
     return value;
   }
+
   async has(key: K): Promise<boolean> {
-    const cache = this.cache;
-    if (!cache) return false;
-    const present = cache.has(key);
-    // `has` recognizes expiry but does not dispose it. Reclaim only this key;
-    // exact-count maintenance belongs in size/stats, not every lookup/fill.
-    if (!present) cache.delete(key);
-    return present;
+    return this.hasSync(key);
   }
+
+  /** Synchronous {@link has}. Reclaims the queried key if it expired; does not count as a hit. */
+  hasSync(key: K): boolean {
+    return this.liveSlot(key, false) !== 0;
+  }
+
   async delete(key: K): Promise<void> {
-    this.cache?.delete(key);
+    this.removeKey(key);
   }
+
   async deleteByPattern(pattern: string): Promise<void> {
-    const cache = this.cache;
-    if (cache)
-      for (const key of cache.keys()) if (matchesPattern(String(key), pattern)) cache.delete(key);
+    const table = this.table;
+    for (const [key, slot] of table.index) {
+      if (matchesPattern(String(key), pattern)) this.removeSlot(slot);
+    }
   }
+
   async clear(): Promise<void> {
-    this.cache?.clear();
+    this.clearEntries();
   }
+
   async size(): Promise<number> {
-    this.cache?.purgeStale();
-    return this.cache?.size ?? 0;
+    this.sweepExpired(this.table.slotLimit);
+    return this.table.size;
   }
+
   stats(): MemoryStoreStats {
-    this.cache?.purgeStale();
+    this.sweepExpired(this.table.slotLimit);
     return {
       retainedBytes: this.bytes,
-      entries: this.cache?.size ?? 0,
+      entries: this.table.size,
       admitted: this.admitted,
       rejected: this.rejected,
+      policy: this.policy.name,
+      policyStats: this.policy.stats(),
       budget: this.memoryBudget.snapshot(),
     };
   }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    const cache = this.cache;
-    this.cache = undefined;
-    cache?.clear();
-    if (this.history) this.memoryBudget.release(HISTORY_BYTES, 'metadata');
-    this.history = undefined;
+    this.clearEntries();
+    if (this.sketch) this.memoryBudget.release(FREQUENCY_SKETCH_BYTES, 'metadata');
+    this.sketch = undefined;
     this.unregister();
   }
 
   async inspect(options: StoreInspectOptions = {}): Promise<StoreInspection> {
-    const cache = this.cache;
-    if (!cache) return { size: 0, keys: [] };
-    const requestedLimit = options.limit ?? 100;
-    const limit = Number.isFinite(requestedLimit)
-      ? Math.min(1000, Math.max(1, Math.floor(requestedLimit)))
-      : 100;
+    if (this.closed) return { size: 0, keys: [] };
+    const table = this.table;
+    const limit = inspectionLimit(options.limit);
     const offset = Math.max(0, Number.parseInt(options.cursor ?? '0', 10) || 0);
     const maxValueBytes = Math.floor(options.maxValueBytes ?? 256 * 1024);
+    const clock = now();
     const keys: KeyInspection[] = [];
-    let index = 0;
-    for (const rawKey of cache.keys()) {
+    let matched = 0;
+
+    for (const [rawKey, slot] of table.index) {
+      if ((table.expiresAt[slot] as number) <= clock) continue;
       if (options.match && !matchesPattern(String(rawKey), options.match)) continue;
-      if (index++ < offset) continue;
+      if (matched++ < offset) continue;
       if (keys.length === limit) break;
-      const entry = cache.peek(rawKey);
-      if (!entry) continue;
-      const tag = entry.buffer.toString('ascii', 0, 4);
-      const encoding: KeyInspection['encoding'] =
-        (
-          {
-            HC1M: 'msgpack',
-            HC1J: 'json',
-            HC1G: 'msgpack-gzip',
-            HC1Z: 'msgpack-zstd',
-            HC1L: 'msgpack-lz4',
-            HC1S: 'msgpack-snappy',
-          } as Record<string, KeyInspection['encoding']>
-        )[tag] ?? 'legacy';
-      const remaining = cache.getRemainingTTL(rawKey);
-      const originalBytes = entry.originalBytes ?? entry.buffer.byteLength;
-      const key: KeyInspection = {
-        key: String(rawKey),
-        ttlRemainingMs: Number.isFinite(remaining) ? remaining : -1,
-        serializedBytes: entry.buffer.byteLength,
-        deserializedBytes: originalBytes,
-        compressionRatio: sizeSavings(entry.buffer.byteLength, originalBytes),
-        encoding,
-      };
-      if (options.includeValues !== false) {
-        // An unknown expanded size is unsafe to decode for a dashboard preview.
-        if (
-          entry.originalBytes === undefined ||
-          !Number.isFinite(maxValueBytes) ||
-          maxValueBytes < 1 ||
-          originalBytes > maxValueBytes
-        )
-          key.truncated = true;
-        else {
-          const decoded = decodeCacheRecord(entry.buffer, {
-            ...this.decodeLimits,
-            maxDecodedBytes: Math.min(this.decodeLimits.maxDecodedBytes, maxValueBytes),
-          });
-          if (decoded.hit) key.value = decoded.value;
-          else key.truncated = true;
-        }
-      }
-      keys.push(key);
+      keys.push(
+        this.describeSlot(rawKey, slot, clock, options.includeValues !== false, maxValueBytes),
+      );
     }
+
     return {
-      size: cache.size,
+      size: table.size,
       cursor: keys.length === limit ? String(offset + keys.length) : undefined,
       keys,
     };
+  }
+
+  // ── Writes ────────────────────────────────────────────────────────────────
+
+  private storeEncoded(
+    key: K,
+    buffer: Uint8Array,
+    options: CacheOptions,
+    originalBytes: number | undefined,
+  ): void {
+    if (this.closed) return;
+    const ttlMs = this.ttl(options);
+    const budget = this.memoryBudget;
+    const table = this.table;
+    const bytes = buffer.byteLength + Buffer.byteLength(String(key)) * 2 + ENTRY_OVERHEAD_BYTES;
+    const target = budget.targetBytes;
+
+    // Reject before allocating or evicting anything. A rejected replacement
+    // must not leave the previous value readable.
+    if (bytes > this.entryByteLimit() || bytes > target || budget.pressureState !== 'normal') {
+      this.removeKey(key);
+      this.rejected += 1;
+      return;
+    }
+
+    const priorSlot = this.liveSlot(key, false);
+    const priorBytes = priorSlot === 0 ? 0 : (table.bytes[priorSlot] as number);
+    const needsSpace =
+      budget.accountedBytes + bytes - priorBytes > target ||
+      (priorSlot === 0 && table.size >= this.maxEntries);
+    if (
+      priorSlot === 0 &&
+      needsSpace &&
+      this.admissionEnabled &&
+      !this.worthAdmitting(key, bytes)
+    ) {
+      this.rejected += 1;
+      return;
+    }
+
+    if (priorSlot !== 0) this.removeSlot(priorSlot);
+    this.sweepExpired(EXPIRY_SWEEP_SLOTS_PER_WRITE);
+    if (table.size >= this.maxEntries && !this.evictOne()) {
+      this.rejected += 1;
+      return;
+    }
+    if (!this.reserveWithEviction(bytes)) {
+      this.rejected += 1;
+      return;
+    }
+
+    let owned: Buffer;
+    try {
+      // An unpooled, exact-size copy: a small view must not keep a larger
+      // backing allocation alive, and callers keep ownership of their buffer.
+      owned = Buffer.allocUnsafeSlow(buffer.byteLength);
+      owned.set(buffer);
+    } catch (error) {
+      budget.release(bytes, 'fresh');
+      throw error;
+    }
+
+    const slot = table.insert(key, owned, now() + ttlMs, bytes);
+    this.originalBytes[slot] = validOriginalBytes(originalBytes);
+    this.policy.onInsert(slot);
+    // An overwrite is a use of the key: it keeps the popularity it had.
+    if (priorSlot !== 0) this.policy.onHit(slot);
+    this.bytes += bytes;
+    this.admitted += 1;
+  }
+
+  private reserveWithEviction(bytes: number): boolean {
+    const budget = this.memoryBudget;
+    if (budget.tryReserve(bytes, 'fresh')) return true;
+    for (let evicted = 0; evicted < MAX_EVICTIONS_PER_WRITE; evicted++) {
+      if (!this.evictOne()) return false;
+      if (budget.tryReserve(bytes, 'fresh')) return true;
+    }
+    return false;
+  }
+
+  /** Remove one entry chosen by the policy. Registered as this store's budget client. */
+  private evictOne(): boolean {
+    if (this.table.size === 0) return false;
+    this.evictionClock = now();
+    const victim = this.policy.selectVictim(this.isExpiredSlot);
+    if (victim === 0 || !this.table.isOccupied(victim)) return false;
+    this.removeSlot(victim);
+    return true;
+  }
+
+  /**
+   * When a new entry needs room, admit it only if it is worth at least as much
+   * per byte as one of the entries it would displace, by recent access counts.
+   * An expired victim always makes room.
+   */
+  private worthAdmitting(key: K, bytes: number): boolean {
+    const sketch = this.sketch;
+    if (!sketch) return false;
+    const table = this.table;
+    const candidateScore = sketch.estimate(key) / bytes;
+    const clock = now();
+    let sampled = 0;
+    let admit = false;
+
+    this.policy.peekVictims(ADMISSION_SAMPLE_SIZE, (slot) => {
+      sampled += 1;
+      const victimKey = table.keys[slot] as K;
+      const victimBytes = table.bytes[slot] as number;
+      if ((table.expiresAt[slot] as number) <= clock) admit = true;
+      else if (candidateScore >= sketch.estimate(victimKey) / victimBytes) admit = true;
+      return !admit;
+    });
+
+    return admit || sampled === 0;
+  }
+
+  // ── Reads and removal ─────────────────────────────────────────────────────
+
+  /**
+   * The slot of a live entry, or 0. An expired entry found here is removed, so
+   * its bytes are released as soon as anyone asks for it.
+   */
+  private liveSlot(key: K, countAsHit: boolean): number {
+    if (countAsHit) this.sketch?.record(key);
+    const table = this.table;
+    const slot = table.slotOf(key);
+    if (slot === 0) return 0;
+    if ((table.expiresAt[slot] as number) <= now()) {
+      this.removeSlot(slot);
+      return 0;
+    }
+    if (countAsHit) this.policy.onHit(slot);
+    return slot;
+  }
+
+  private removeKey(key: K): void {
+    const slot = this.table.slotOf(key);
+    if (slot !== 0) this.removeSlot(slot);
+  }
+
+  private removeSlot(slot: number): void {
+    this.policy.onRemove(slot);
+    const bytes = this.table.remove(slot);
+    this.originalBytes[slot] = 0;
+    this.bytes -= bytes;
+    this.memoryBudget.release(bytes, 'fresh');
+  }
+
+  /** Remove expired entries among the next `slots` slots, continuing where the last sweep stopped. */
+  private sweepExpired(slots: number): void {
+    const table = this.table;
+    const limit = table.slotLimit;
+    if (table.size === 0 || limit <= 1) return;
+    const clock = now();
+    let cursor = this.sweepCursor;
+    for (let visited = 0; visited < slots; visited++) {
+      if (cursor >= limit) cursor = 1;
+      if (table.isOccupied(cursor) && (table.expiresAt[cursor] as number) <= clock) {
+        this.removeSlot(cursor);
+      }
+      cursor += 1;
+    }
+    this.sweepCursor = cursor;
+  }
+
+  private clearEntries(): void {
+    const released = this.bytes;
+    this.table.clear();
+    this.originalBytes.fill(0);
+    this.policy.clear();
+    this.bytes = 0;
+    this.sweepCursor = 1;
+    if (released > 0) this.memoryBudget.release(released, 'fresh');
+  }
+
+  private growSlots(capacity: number): void {
+    this.policy.resize(capacity);
+    const grown = new Float64Array(capacity);
+    grown.set(this.originalBytes);
+    this.originalBytes = grown;
+  }
+
+  // ── Inspection and configuration ──────────────────────────────────────────
+
+  private describeSlot(
+    rawKey: K,
+    slot: number,
+    clock: number,
+    includeValues: boolean,
+    maxValueBytes: number,
+  ): KeyInspection {
+    const buffer = this.table.values[slot] as Buffer;
+    const knownOriginal = this.originalBytes[slot] as number;
+    const originalBytes = knownOriginal > 0 ? knownOriginal : buffer.byteLength;
+    const remaining = (this.table.expiresAt[slot] as number) - clock;
+    const inspection: KeyInspection = {
+      key: String(rawKey),
+      ttlRemainingMs: Number.isFinite(remaining) ? remaining : -1,
+      serializedBytes: buffer.byteLength,
+      deserializedBytes: originalBytes,
+      compressionRatio: sizeSavings(buffer.byteLength, originalBytes),
+      encoding: ENCODING_BY_TAG[buffer.toString('ascii', 0, 4)] ?? 'legacy',
+    };
+    if (!includeValues) return inspection;
+
+    // An unknown expanded size is unsafe to decode for a dashboard preview.
+    if (
+      knownOriginal === 0 ||
+      !Number.isFinite(maxValueBytes) ||
+      maxValueBytes < 1 ||
+      originalBytes > maxValueBytes
+    ) {
+      inspection.truncated = true;
+      return inspection;
+    }
+    const decoded = decodeCacheRecord(buffer, {
+      ...this.decodeLimits,
+      maxDecodedBytes: Math.min(this.decodeLimits.maxDecodedBytes, maxValueBytes),
+    });
+    if (decoded.hit) inspection.value = decoded.value;
+    else inspection.truncated = true;
+    return inspection;
+  }
+
+  private entryByteLimit(): number {
+    return (
+      this.maxEntryBytes ??
+      Math.min(DEFAULT_MAX_ENTRY_BYTES, Math.max(1, Math.floor(this.memoryBudget.hardCap / 4)))
+    );
   }
 
   private ttl(options: CacheOptions): number {
@@ -333,47 +530,52 @@ export class MemoryStore<K extends CacheKey, V>
       this.options.levels?.L1?.ttlMs ??
       this.options.ttlMs ??
       DEFAULT_CACHE_TTL_MS;
-    if (!Number.isFinite(ttl) || ttl <= 0)
+    if (!Number.isFinite(ttl) || ttl <= 0) {
       throw new RangeError('L1 ttlMs must be positive and finite');
+    }
     return ttl;
   }
 
   private codecOptions(options: CacheOptions): SerializeOptions {
     return options.levels?.L1?.codec ?? this.options.levels?.L1?.codec ?? {};
   }
-  private hash(key: K): number {
-    const text = String(key);
-    let hash = typeof key === 'number' ? 2166136260 : 2166136261;
-    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-    return (hash >>> 0) % HISTORY_BYTES;
+}
+
+function sharedBudgetFor(options: CacheOptions): MemoryBudget {
+  const l1 = options.levels?.L1;
+  const configured =
+    l1?.maxMemory !== undefined || l1?.minMemory !== undefined || l1?.autoEvict !== undefined;
+  if (!configured) return getDefaultMemoryBudget();
+  return getDefaultMemoryBudget({
+    maxMemory: l1?.maxMemory ?? '20%',
+    minMemory: l1?.minMemory,
+    sampleIntervalMs: l1?.autoEvict?.enabled === false ? 0 : undefined,
+  });
+}
+
+function validateMaxEntries(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new RangeError('L1 maxEntries must be a positive safe integer');
   }
-  private record(key: K): void {
-    if (!this.history) return;
-    if (++this.accesses % 8 === 0) {
-      for (let i = 0; i < 8; i++) this.history[this.decayCursor++ % HISTORY_BYTES] >>>= 1;
-    }
-    const hash = this.hash(key);
-    this.history[hash] = Math.min(255, this.history[hash] + 1);
+  return value;
+}
+
+function validateMaxEntryBytes(value: number | undefined): number | undefined {
+  if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) {
+    throw new RangeError('L1 admission.maxEntryBytes must be a positive safe integer');
   }
-  private worthAdmitting(key: K, bytes: number): boolean {
-    const cache = this.cache;
-    if (!this.history || !cache) return false;
-    const candidate = Math.max(1, this.history[this.hash(key)]) / bytes;
-    let sampled = 0;
-    // rentries() otherwise hides expired entries by scanning them internally.
-    // This synchronous sample must see them to keep the visit count bounded.
-    const allowStale = cache.allowStale;
-    cache.allowStale = true;
-    try {
-      for (const pair of cache.rentries()) {
-        const [victim, entry] = pair as [K, Entry];
-        if (cache.getRemainingTTL(victim) <= 0) return true;
-        if (candidate >= Math.max(1, this.history[this.hash(victim)]) / entry.bytes) return true;
-        if (++sampled === 8) break;
-      }
-    } finally {
-      cache.allowStale = allowStale;
-    }
-    return sampled === 0;
-  }
+  return value;
+}
+
+function validOriginalBytes(value: number | undefined): number {
+  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+function remainingMs(expiresAt: number): number {
+  return Math.max(0, expiresAt - now());
+}
+
+function inspectionLimit(requested: number | undefined): number {
+  const limit = requested ?? 100;
+  return Number.isFinite(limit) ? Math.min(1000, Math.max(1, Math.floor(limit))) : 100;
 }

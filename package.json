@@ -186,6 +186,7 @@
     "@hono/node-server": "^1.19.17",
     "@types/node": "^26.2.0",
     "hono": "^4.13.9",
+    "lru-cache": "11.5.2",
     "mongodb": "^7.8.0",
     "mongodb-memory-server": "^11.3.0",
     "tsx": "^4.23.12",
@@ -197,7 +198,6 @@
     "@nats-io/transport-node": "^3.4.0",
     "amqplib": "^2.0.1",
     "ioredis": "^6.0.0",
-    "lru-cache": "^11.5.2",
     "lz4-napi": "^2.9.0",
     "msgpackr": "^2.0.5",
     "snappy": "^7.2.2"

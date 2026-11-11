@@ -1,28 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LRUCache } from 'lru-cache';
 
 const { MemoryStore, MemoryBudget, serialize } = await import(
   process.env.LAZY_AUDIT_MODULE ?? '../dist/index.js'
 );
 const budget = () => new MemoryBudget({ maxMemory: 100_000, sampleIntervalMs: 0 });
 
-test('a direct L1 has check performs no global expiration sweep', { timeout: 2000 }, async () => {
+test('a direct L1 has check does constant work regardless of resident entries', {
+  timeout: 2000,
+}, async () => {
   const b = budget();
-  const store = new MemoryStore({ memoryBudget: b });
-  const original = LRUCache.prototype.purgeStale;
-  let sweeps = 0;
+  const store = new MemoryStore({ memoryBudget: b, levels: { L1: { maxEntries: 4096 } } });
+  const original = Map.prototype.get;
+  let lookups = 0;
   try {
-    for (let i = 0; i < 64; i++) await store.set(`key:${i}`, i);
-    LRUCache.prototype.purgeStale = function (...args) {
-      sweeps++;
+    for (let i = 0; i < 4096; i++) await store.set(`key:${i}`, i);
+    Map.prototype.get = function (...args) {
+      lookups++;
       return original.apply(this, args);
     };
     assert.equal(await store.has('key:31'), true);
     assert.equal(await store.has('absent'), false);
-    assert.equal(sweeps, 0, 'one-key presence checks must not visit the entire cache');
+    Map.prototype.get = original;
+    assert.ok(lookups <= 4, `two presence checks performed ${lookups} map lookups`);
   } finally {
-    LRUCache.prototype.purgeStale = original;
+    Map.prototype.get = original;
     store.close();
     b.close();
   }
