@@ -7,7 +7,7 @@ import type {
   StoreInspectOptions,
   StoreInspection,
 } from '../types/index.js';
-import { isInspectableStore } from '../types/index.js';
+import { describeStore, isInspectableStore } from '../types/index.js';
 import type { ConfigSnapshot } from './types.js';
 
 export interface InspectorDeps {
@@ -26,6 +26,39 @@ export interface InspectorDeps {
   eventBus?: EventBus;
   prometheus?: { enabled: boolean; prefix: string; endpoint: string };
   telemetryChannel?: string;
+  /** Live state of the cache itself, read at scrape time. */
+  runtime?: () => RuntimeGauges;
+}
+
+/** Point-in-time state of a cache, for gauges. Read only when scraped. */
+export interface RuntimeGauges {
+  inflightKeys: number;
+  inflightFollowers: number;
+  rejectedFollowers: number;
+  staleEntries: number;
+  staleBytes: number;
+  negativeEntries: number;
+  invalidationTrusted: boolean;
+}
+
+/** Built-in L1 statistics, when the L1 provides them. */
+export interface L1Gauges {
+  entries: number;
+  retainedBytes: number;
+  admitted: number;
+  rejected: number;
+  policy: string;
+  valueMode?: string;
+  policyStats: Readonly<Record<string, number>>;
+  budget: { hardCap: number; target: number; accountedBytes: number; pressureState: string };
+}
+
+/** Everything the Prometheus endpoint reports besides event counters. */
+export interface ScrapeGauges {
+  l1Size?: number;
+  l2Size?: number;
+  l1?: L1Gauges;
+  runtime?: RuntimeGauges;
 }
 
 /**
@@ -63,6 +96,23 @@ export class ObservabilityInspector {
     return result;
   }
 
+  /** Layer sizes, built-in L1 statistics and live cache state, for one scrape. */
+  async gauges(): Promise<ScrapeGauges> {
+    const gauges: ScrapeGauges = await this.sizes();
+    const stats = (this.deps.l1 as { stats?: () => unknown } | undefined)?.stats;
+    if (typeof stats === 'function') {
+      try {
+        gauges.l1 = stats.call(this.deps.l1) as L1Gauges;
+        const valueMode = (this.deps.l1 as { valueMode?: string }).valueMode;
+        if (valueMode !== undefined) gauges.l1.valueMode = valueMode;
+      } catch {
+        // a failing stats call omits the gauges rather than failing the scrape
+      }
+    }
+    if (this.deps.runtime) gauges.runtime = this.deps.runtime();
+    return gauges;
+  }
+
   async config(): Promise<ConfigSnapshot> {
     const { options } = this.deps;
     const eventBus = this.deps.eventBus;
@@ -91,12 +141,14 @@ export class ObservabilityInspector {
         l1: {
           enabled: this.deps.l1 !== undefined,
           inspectable: isInspectableStore(this.deps.l1),
+          description: describeStore(this.deps.l1),
           maxEntries: options.levels?.L1?.maxEntries,
           ttlMs: options.levels?.L1?.ttlMs ?? options.ttlMs,
         },
         l2: {
           enabled: this.deps.l2 !== undefined,
           inspectable: isInspectableStore(this.deps.l2),
+          description: describeStore(this.deps.l2),
           ttlMs: options.levels?.L2?.ttlMs ?? options.ttlMs,
         },
       },

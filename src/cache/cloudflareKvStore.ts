@@ -1,4 +1,4 @@
-import type { CacheKey, CacheOptions, CacheStore } from '../types/index.js';
+import type { CacheKey, CacheOptions, CacheStore, StoreDescription } from '../types/index.js';
 import { decodePortableCacheRecord, serializeCacheValue } from '../utils/cacheSerializer.js';
 import { decodeKVRecord, encodeKVRecord } from '../cloudflare/kvWire.js';
 import {
@@ -140,6 +140,10 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
 
   async clear(): Promise<void> {
     await this.deleteByPattern('*');
+  }
+
+  describe(): StoreDescription {
+    return { kind: 'cloudflare-kv', label: 'Cloudflare KV', details: { prefix: this.prefix } };
   }
 
   async size(): Promise<number> {

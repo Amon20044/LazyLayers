@@ -1,5 +1,11 @@
 import { DEFAULT_CACHE_TTL_MS } from '../cache/defaults.js';
-import type { CacheKey, CacheLoader, CacheOptions, CacheStore } from '../types/index.js';
+import type {
+  CacheKey,
+  CacheLoader,
+  CacheOptions,
+  CacheStore,
+  StoreDescription,
+} from '../types/index.js';
 import { deserializeCacheValue, serializeCacheValue } from '../utils/cacheSerializer.js';
 import type { CoordinationCacheTier } from './types.js';
 
@@ -68,6 +74,10 @@ export class RemoteCacheStore<V> implements CacheStore<CacheKey, V> {
 
   async clear(): Promise<void> {
     await this.tier.clear();
+  }
+
+  describe(): StoreDescription {
+    return { kind: 'coordination', label: 'Coordination cache tier' };
   }
 
   async size(): Promise<number> {

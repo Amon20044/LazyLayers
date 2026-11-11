@@ -63,7 +63,7 @@ import {
 import type { MemoryBudget } from './memoryBudget.js';
 import { matchesPattern } from './pattern.js';
 import { ObservabilityCollector } from '../observability/collector.js';
-import { ObservabilityInspector } from '../observability/inspector.js';
+import { ObservabilityInspector, type RuntimeGauges } from '../observability/inspector.js';
 import {
   createObservabilityHandler,
   type ObservabilityRequestHandler,
@@ -377,6 +377,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       l2CircuitBreaker: this.l2CircuitBreaker,
       eventBusCircuitBreaker: this.eventBusCircuitBreaker,
       eventBus: this.options.eventBus,
+      runtime: () => this.runtimeGauges(),
       prometheus: resolved.prometheus.enabled
         ? {
             enabled: true,
@@ -690,6 +691,19 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const value = local.getSync(this.toStorageKey(key));
     if (value !== undefined) this.recordL1Hit(key, value, local.lastReadBuffer);
     return value;
+  }
+
+  /** Point-in-time internal state, for gauges. Cheap; never called on a request path. */
+  runtimeGauges(): RuntimeGauges {
+    return {
+      inflightKeys: this.inflight.size,
+      inflightFollowers: this.activeFollowers,
+      rejectedFollowers: this.rejectedFollowers,
+      staleEntries: this.stale.size,
+      staleBytes: this.staleBytes,
+      negativeEntries: this.negative.size,
+      invalidationTrusted: this.invalidationTrusted,
+    };
   }
 
   /** Bookkeeping for an L1 hit: refresh the fail-safe snapshot, then report the hit. */
