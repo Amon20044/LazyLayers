@@ -201,13 +201,12 @@ export function limitations(): string {
 /* ── Transports Matrix ────────────────────────────────────────────────── */
 
 export function transportMatrix(): string {
-  const transportIcons: IconName[] = ['redis', 'nats', 'rabbit', 'nats'];
   return `
   <div class="transports-grid reveal-stagger">
-    ${TRANSPORTS.map((t,i) => `
+    ${TRANSPORTS.map((t) => `
       <div class="transport-card ${t.durable ? 'transport-card--durable' : ''}">
         <div class="transport-card__head">
-          <span class="transport-card__name">${icon(transportIcons[i],22)}${esc(t.name)}</span>
+          <span class="transport-card__name">${icon(t.icon, 22)}${esc(t.name)}</span>
           <span class="tag ${t.durable ? 'tag--mint' : 'tag--dim'}">${esc(t.delivery)}</span>
         </div>
         <p class="transport-card__note">${esc(t.note)}</p>

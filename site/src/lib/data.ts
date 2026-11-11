@@ -399,7 +399,7 @@ export const LIMITATIONS: Limitation[] = [
   },
   {
     title: 'You need dozens of database/storage adapters',
-    reason: 'LazyLayers focuses on in-memory LRU, Redis, and Cloudflare KV. If you need Postgres, SQLite, MongoDB, or DynamoDB as cache stores, libraries like Keyv or BentoCache are better suited.',
+    reason: 'LazyLayers focuses on in-memory LRU, Redis, Cloudflare KV, and a Durable Object cache tier. MongoDB is supported for coordination (locks, counters, rate limits), not as a cache store. If you need Postgres, SQLite, MongoDB, or DynamoDB as cache stores, libraries like Keyv or BentoCache are better suited.',
   },
   {
     title: 'You need complex hierarchical tagging taxonomies today',
@@ -418,13 +418,16 @@ export interface Transport {
   delivery: string;
   note: string;
   durable: boolean;
+  icon: 'redis' | 'nats' | 'rabbit' | 'cloudflare' | 'mongodb';
 }
 
 export const TRANSPORTS: Transport[] = [
-  { name: 'Redis Pub/Sub',   delivery: 'At-most-once', note: 'Ephemeral. Zero extra broker infra if you already use Redis.', durable: false },
-  { name: 'NATS Core',       delivery: 'At-most-once', note: 'Fastest fanout and lowest latency. No replay for disconnected peers.', durable: false },
-  { name: 'RabbitMQ',        delivery: 'Durable',      note: 'Persistent messages and dedicated per-instance queue bindings.', durable: true },
-  { name: 'NATS JetStream',  delivery: 'Durable',      note: 'Replayable streams, explicit acks, redelivery tracking, max-deliver.', durable: true },
+  { name: 'Redis Pub/Sub',   delivery: 'At-most-once', note: 'Ephemeral. Zero extra broker infra if you already use Redis.', durable: false, icon: 'redis' },
+  { name: 'NATS Core',       delivery: 'At-most-once', note: 'Fastest fanout and lowest latency. No replay for disconnected peers.', durable: false, icon: 'nats' },
+  { name: 'RabbitMQ',        delivery: 'Durable',      note: 'Persistent messages and dedicated per-instance queue bindings.', durable: true, icon: 'rabbit' },
+  { name: 'NATS JetStream',  delivery: 'Durable',      note: 'Replayable streams, explicit acks, redelivery tracking, max-deliver.', durable: true, icon: 'nats' },
+  { name: 'Durable Object RPC', delivery: 'At-most-once', note: 'New in 0.7. Worker shards broadcast to each other with BroadcastEventBus. No broker; nothing extra to pay for.', durable: false, icon: 'cloudflare' },
+  { name: 'MongoDB change streams', delivery: 'Gaps reconciled', note: 'New in 0.7. Uses the MongoDB replica set you already run. While a stream is down, peers stop trusting L1 and reconcile it.', durable: false, icon: 'mongodb' },
 ];
 
 export const FAQS = [
@@ -458,7 +461,11 @@ export const FAQS = [
   },
   {
     q: 'Do I have to run Redis or an event bus to use LazyLayers?',
-    a: 'No. Start with an in-process LRU cache. Node.js can add Redis or Cloudflare KV as shared L2; Workers can use a KV binding. Redis L2 supports distributed lock renewal and peer priming when paired with a bus. KV has no cross-instance loader lease; its optional application Queue retries invalidation in KV.',
+    a: 'No. Start with an in-process LRU cache. Node.js can add Redis or Cloudflare KV as shared L2; Workers can use a KV binding. Redis L2 supports distributed lock renewal and peer priming when paired with a bus. KV has no cross-instance loader lease; its optional application Queue retries invalidation in KV. For several instances without Redis, use lazy-layers-cache/coordination (below).',
+  },
+  {
+    q: 'Can I run several instances without Redis?',
+    a: 'Yes, from 0.7. The lazy-layers-cache/coordination entry point keeps shared keys, locks, counters and fixed-window rate limits in Cloudflare Durable Objects (SQLite, strongly consistent) or in MongoDB, and invalidates peer caches over Durable Object RPC or MongoDB change streams. On Workers it also gives a shared L2 cache tier. It loads no Redis, NATS or RabbitMQ code, and the existing API is unchanged.',
   },
   {
     q: 'How do I access the live observability dashboard?',

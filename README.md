@@ -1,6 +1,6 @@
 # lazy-layers-cache
 
-L1/L2 caching for Node.js services and Cloudflare Workers. Use Redis or Cloudflare KV as shared L2, with `getOrSet` and pattern invalidation in Hono or other frameworks.
+L1/L2 caching for Node.js services and Cloudflare Workers. Use Redis or Cloudflare KV as shared L2, with `getOrSet` and pattern invalidation in Hono or other frameworks. Or run several instances without Redis: locks, counters, rate limits and invalidation on Cloudflare Durable Objects or MongoDB.
 
 [![npm version](https://img.shields.io/npm/v/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 [![CI](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml/badge.svg)](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml)
@@ -60,6 +60,25 @@ KV writes call `serializeCacheValue` from `lazy-layers-cache` or `lazy-layers-ca
 
 Cloudflare [Event Subscriptions](examples/cloudflare-event-subscriptions) report build and KV namespace lifecycle events to their own platform-monitoring Queue consumer. They do not report individual cache key changes. Application invalidations use the separate [invalidation Queue consumer](examples/cloudflare-kv-invalidation).
 
+## Without Redis
+
+`lazy-layers-cache/coordination` (new in 0.7) gives several instances the shared state Redis usually provides, on what you may already run:
+
+| You run on | Locks, counters, rate limits, shared keys | Shared L2 | Invalidation between instances |
+| --- | --- | --- | --- |
+| Cloudflare Workers | Durable Objects (SQLite) | Durable Object cache tier | Durable Object RPC (`BroadcastEventBus`) |
+| Node.js with MongoDB | a MongoDB collection | — | change streams (`MongoChangeStreamEventBus`) |
+
+```js
+import { durableObjectCoordination, consumeRateLimit } from 'lazy-layers-cache/coordination'
+
+const coordination = durableObjectCoordination({ namespace: env.COORDINATOR, shards: 4 })
+await coordination.set('lock:job', workerId, { ifAbsent: true, ttlMs: 30_000 }) // true for one caller
+const limit = await consumeRateLimit(coordination, `rl:login:${ip}`, { limit: 5, windowMs: 60_000 })
+```
+
+Every operation is atomic. The entry point loads no Redis, NATS, RabbitMQ or native codec code and bundles for Workers. See [Without Redis](https://lazy-layers-cache.vercel.app/docs/setups/coordination), the [coordination reference](https://lazy-layers-cache.vercel.app/docs/reference/coordination), and the [Durable Object example](examples/cloudflare-durable-object-coordination), which `npm run cloudflare:coordination:verify` runs in the Workers runtime.
+
 ## The methods you need
 
 | Task | Method | Details |
@@ -83,27 +102,17 @@ Built-in L1 retains encoded values with LRU eviction, entry limits, and a shared
 
 Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/production) for deployment decisions and [configuration](https://lazy-layers-cache.vercel.app/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://lazy-layers-cache.vercel.app/docs/guides/event-buses).
 
-## Latest release: v0.6.3
+## Latest release: v0.7.0
 
-This update adds bounded followers and internal decoding, scoped invalidation, safer Redis publication during outages, and fixes for binary ownership, TTL propagation and shutdown. L1 expiry checks and event enqueue accounting avoid full-cache or full-queue work on each request.
+This release adds the `lazy-layers-cache/coordination` entry point: shared keys with expiry, locks, atomic counters, fixed-window rate limits, a shared cache tier (`RemoteCacheStore`), and two event buses (`BroadcastEventBus` for Durable Object RPC, `MongoChangeStreamEventBus` for MongoDB), on Cloudflare Durable Objects, MongoDB or in process.
 
-The isolated Docker suite passes **480 tests** on Node 20, 22 and 24, and all **15 fault scenarios** pass. Paired measurements show **97.56% lower heap-plus-external retention for 20 empty caches** and **99.83% faster expiry checks at 8,192 entries**. Warm-read microbenchmarks are **30.46% slower**, and the performance gate remains red. These results apply to the documented workloads; outstanding production gates remain visible.
+It is additive: no existing export, option, default or dependency changed, and every 0.6.3 test passes unchanged. The new code has its own tests, including real MongoDB (locks and counters under concurrency, replica-set change streams) and a run in the Workers runtime with Durable Object SQLite storage (rate limit, lock contention, lost-increment check, persistence across a restart).
 
-Read the [changelog](CHANGELOG.md#063-2026-10-08), [before/after comparison](audit/10-before-after-comparison.md), [migration notes](audit/migration.md), and [production-readiness report](audit/12-production-readiness.md). Public API signatures and production dependencies remain unchanged. Install this release with `npm install lazy-layers-cache@0.6.3`.
+Read the [changelog](CHANGELOG.md#070-2026-11-10). Install this release with `npm install lazy-layers-cache@0.7.0`.
 
-## Previous release: v0.5.3
+## Previous release: v0.6.3
 
-`0.5.3` introduced:
-
-- **Transaction coordination:** the opt-in `lazy-layers-cache/transactions` API coordinates attempts around a durable operation using a Redis primary. It stays separate from the cache. Your database, provider idempotency, and reconciliation determine the business result.
-- **Lease-checked Redis publication:** the store checks ownership and writes the value with its TTL in one Redis operation. A rejected lease cannot publish a successful cache fill.
-- **Independent L1/L2 codecs:** choose the write representation per layer while continuing to read supported tagged HC1 values.
-- **Redis-native retention:** native TTL and operator-managed eviction are the default. The namespace index is optional.
-- **Read-only capability discovery:** bounded checks distinguish supported, unavailable, and unknown capabilities without changing Redis configuration.
-
-When upgrading an existing Redis deployment, review the [key-layout migration](https://lazy-layers-cache.vercel.app/docs/reference/stores#the-key-layout). v2 and legacy keys are not dual-read. Keep `useIndex: true` while migrating a deployment that relies on the namespace catalogue.
-
-Read the [0.5.3 changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md#053) for the full release and compatibility notes. For operation coordination, start with the [transaction reference](https://lazy-layers-cache.vercel.app/docs/reference/transactions) and [runnable ticketing example](https://github.com/Amon20044/LazyLayers/tree/main/examples/transaction-coordination).
+0.6.3 added bounded followers and internal decoding, scoped invalidation, safer Redis publication during outages, and fixes for binary ownership, TTL propagation and shutdown. Read its [changelog](CHANGELOG.md#063-2026-10-08), [before/after comparison](audit/10-before-after-comparison.md), [migration notes](audit/migration.md), and [production-readiness report](audit/12-production-readiness.md).
 
 ## Find the next answer
 

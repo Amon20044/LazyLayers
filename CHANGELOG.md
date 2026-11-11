@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.0 (2026-11-10)
+
+### Added
+
+- `lazy-layers-cache/coordination` (ESM and CommonJS): Redis-free coordination for multi-instance apps.
+  - One asynchronous `Coordination` API on every backend: `get`, `mget`, `set` (with `ttlMs` and `ifAbsent` for locks), `del`, `delIfEquals` (release only your own lock), `incr` (atomic counters with a fixed expiry window), `pttl`, `ping`, `cacheTier`.
+  - Backends: `durableObjectCoordination` (Cloudflare Durable Objects, keys sharded by a stable hash, SQLite storage), `mongoCoordination` (one atomic command per operation on a shared collection), `localCoordination` (one process, tests).
+  - `createCoordinationObject(ctx)`: the inside of a coordination Durable Object (SQLite storage, RPC allow-list, alarm cleanup of expired keys), without importing `cloudflare:workers`.
+  - `consumeRateLimit`: fixed-window rate limiting on any backend.
+  - `RemoteCacheStore`: a `CacheStore` L2 on the Durable Object cache tier, shared and strongly consistent.
+  - `BroadcastEventBus` (any broadcast transport, such as Durable Object RPC) and `MongoChangeStreamEventBus` (MongoDB change streams). Both report status, so LazyLayers stops trusting L1 during a gap and reconciles it afterwards.
+  - Building blocks: `createCoordinationCore`, `memoryCoordinationStorage`, `sqliteCoordinationStorage`.
+- `examples/cloudflare-durable-object-coordination` and `npm run cloudflare:coordination:verify`, which runs it in the Workers runtime.
+- Docs: [Without Redis](https://lazy-layers-cache.vercel.app/docs/setups/coordination) and the [coordination reference](https://lazy-layers-cache.vercel.app/docs/reference/coordination).
+
+### Compatibility
+
+- Additive only. Existing exports, options, defaults, wire formats and production dependencies are unchanged; the 481 existing tests pass unchanged.
+- The new entry point loads no Redis, NATS, RabbitMQ or native codec code (tested), so it bundles for Cloudflare Workers.
+- `mongodb` and `mongodb-memory-server` are new development dependencies (tests only). MongoDB support is duck-typed: pass your driver's collection.
+
 ## 0.6.3 (2026-10-08)
 
 ### Changed

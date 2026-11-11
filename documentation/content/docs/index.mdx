@@ -10,7 +10,7 @@ LazyLayers is a cache for Node.js services and Cloudflare Workers. Your applicat
 Start with L1 in one process. Add Redis or Cloudflare KV as shared L2. Node.js can use an event bus to fan out invalidations. Cloudflare Workers can publish application invalidations to a Queue for retryable KV deletion. `setupCache` configures the Node.js layers, waits for readiness, and provides managed cleanup.
 
 <Note>
-  These docs describe the **0.6.3 release**. Review the [Redis store reference](/docs/reference/stores#the-key-layout) when upgrading an existing Redis namespace.
+  These docs describe the **0.7.0 release**. It adds [coordination without Redis](/docs/setups/coordination) (Cloudflare Durable Objects or MongoDB) and changes nothing that existed in 0.6.3. Review the [Redis store reference](/docs/reference/stores#the-key-layout) when upgrading an existing Redis namespace.
 </Note>
 
 ## Start here
@@ -31,6 +31,7 @@ Start with L1 in one process. Add Redis or Cloudflare KV as shared L2. Node.js c
 | L1 | Keeps encoded values in this process, with LRU eviction and memory bounds |
 | L2 | Shares cached values through Redis or Cloudflare KV |
 | Event bus | On Node.js, sends invalidations and eligible loader results to peer instances |
+| Coordination | Optional: shared keys, locks, counters, rate limits and invalidation without Redis, on Durable Objects or MongoDB |
 
 In-flight dedupe shares same-key loader work within a process. Redis leases coordinate loads across instances. A successful loader can prime peer L1 caches when delivery, payload size, and memory admission allow it.
 

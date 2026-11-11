@@ -4,7 +4,7 @@
  */
 
 import { TRANSPORTS } from './data';
-import { markAt, BRAND, type IconName } from './icons';
+import { markAt, BRAND } from './icons';
 
 /* ── Animated flow-line backdrop ──────────────────────────────────────── */
 
@@ -134,12 +134,11 @@ function vizGeneration(): string {
   </svg>`;
 }
 
-/** D: four transports, split by delivery guarantee. */
+/** D: the transports, split by delivery guarantee (two per row). */
 function vizTransports(): string {
-  // Index-matched to TRANSPORTS: Redis Pub/Sub, NATS Core, RabbitMQ, NATS JetStream.
-  const ICONS: IconName[] = ['redis', 'nats', 'rabbit', 'nats'];
+  const rows = Math.ceil(TRANSPORTS.length / 2);
 
-  return `<svg viewBox="0 0 300 108" class="viz" aria-hidden="true">
+  return `<svg viewBox="0 0 300 ${rows * 52 + 4}" class="viz" aria-hidden="true">
     ${TRANSPORTS.map((t, i) => {
       const x = (i % 2) * 152 + 2;
       const y = Math.floor(i / 2) * 52 + 2;
@@ -147,7 +146,7 @@ function vizTransports(): string {
       return `<g transform="translate(${x},${y})">
         <rect width="144" height="44" rx="9" fill="${on ? 'rgba(52,211,153,0.07)' : 'rgba(255,255,255,0.035)'}"
               stroke="${on ? 'rgba(52,211,153,0.4)' : 'rgba(255,255,255,0.13)'}"/>
-        ${markAt(ICONS[i], 10, 12, 20, BRAND[ICONS[i]])}
+        ${markAt(t.icon, 10, 12, 20, BRAND[t.icon])}
         <text x="38" y="19" font-family="Inter,sans-serif" font-size="10" font-weight="500" class="v-strong">${t.name}</text>
         <text x="38" y="33" font-family="'JetBrains Mono',monospace" font-size="9"
               class="${on ? 'v-mint' : 'v-muted'}" letter-spacing="0.08em">${t.delivery.toUpperCase()}</text>
