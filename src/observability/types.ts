@@ -117,20 +117,27 @@ function envInt(name: string): number | undefined {
 export function resolveObservabilityOptions(
   input: boolean | ObservabilityOptions | undefined,
 ): ResolvedObservabilityOptions {
-  const options: ObservabilityOptions = typeof input === 'boolean' ? { enabled: input } : input ?? {};
+  const options: ObservabilityOptions =
+    typeof input === 'boolean' ? { enabled: input } : (input ?? {});
 
   const enabled = options.enabled ?? envBool('LAZY_OBS_ENABLED') ?? false;
   const route = options.route ?? envString('LAZY_OBS_ROUTE') ?? DEFAULT_OBSERVABILITY_ROUTE;
   const maxEvents =
     options.maxEvents ?? envInt('LAZY_OBS_MAX_EVENTS') ?? DEFAULT_OBSERVABILITY_MAX_EVENTS;
   const maxValueBytes =
-    options.maxValueBytes ?? envInt('LAZY_OBS_MAX_VALUE_BYTES') ?? DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES;
+    options.maxValueBytes ??
+    envInt('LAZY_OBS_MAX_VALUE_BYTES') ??
+    DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES;
   const maxStreamClients = positiveLimit(
-    options.maxStreamClients ?? envInt('LAZY_OBS_MAX_STREAM_CLIENTS') ?? DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
+    options.maxStreamClients ??
+      envInt('LAZY_OBS_MAX_STREAM_CLIENTS') ??
+      DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
     'maxStreamClients',
   );
   const maxStreamEventBytes = positiveLimit(
-    options.maxStreamEventBytes ?? envInt('LAZY_OBS_MAX_STREAM_EVENT_BYTES') ?? DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
+    options.maxStreamEventBytes ??
+      envInt('LAZY_OBS_MAX_STREAM_EVENT_BYTES') ??
+      DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
     'maxStreamEventBytes',
   );
 
@@ -154,7 +161,9 @@ export function resolveObservabilityOptions(
   };
 
   const promInput: ObservabilityPrometheusOptions =
-    typeof options.prometheus === 'boolean' ? { enabled: options.prometheus } : options.prometheus ?? {};
+    typeof options.prometheus === 'boolean'
+      ? { enabled: options.prometheus }
+      : (options.prometheus ?? {});
   const prometheus = {
     enabled: promInput.enabled ?? envBool('LAZY_OBS_PROMETHEUS') ?? false,
     prefix: promInput.prefix ?? envString('LAZY_OBS_PROMETHEUS_PREFIX') ?? 'lazycache',
@@ -252,7 +261,13 @@ export interface ConfigSnapshot {
   route: string;
   layers: {
     l1: { enabled: boolean; inspectable: boolean; maxEntries?: number; ttlMs?: number };
-    l2: { enabled: boolean; inspectable: boolean; prefix?: string; ttlMs?: number; useIndex?: boolean };
+    l2: {
+      enabled: boolean;
+      inspectable: boolean;
+      prefix?: string;
+      ttlMs?: number;
+      useIndex?: boolean;
+    };
   };
   features: {
     inflight?: unknown;

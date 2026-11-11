@@ -25,7 +25,11 @@ export const isDebugEnabled = () => loggerOptions.enabled ?? loggerOptions.env !
  */
 const isErrorEnabled = () => loggerOptions.enabled !== false;
 
-const log = (level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR', fn: (...a: unknown[]) => void, args: unknown[]) => {
+const log = (
+  level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR',
+  fn: (...a: unknown[]) => void,
+  args: unknown[],
+) => {
   const enabled = level === 'ERROR' ? isErrorEnabled() : isDebugEnabled();
 
   if (enabled) {

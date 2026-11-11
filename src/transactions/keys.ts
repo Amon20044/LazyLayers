@@ -67,7 +67,11 @@ export function validateNamespace(namespace: unknown): string {
   return value;
 }
 
-export function validateReference(name: string, value: unknown, maxBytes = MAX_RESULT_REFERENCE_BYTES): string {
+export function validateReference(
+  name: string,
+  value: unknown,
+  maxBytes = MAX_RESULT_REFERENCE_BYTES,
+): string {
   const result = boundedString(name, value, maxBytes);
   if (!REFERENCE.test(result)) {
     throw new OperationValidationError(`${name} contains unsupported identifier characters`);
@@ -103,7 +107,11 @@ export function validateIdentity(identity: Identity): Identity {
   }
   const tenant = boundedString('tenant', value.tenant, MAX_TENANT_BYTES);
   const operation = boundedString('operation', value.operation, MAX_OPERATION_BYTES);
-  const idempotencyKey = boundedString('idempotencyKey', value.idempotencyKey, MAX_IDEMPOTENCY_KEY_BYTES);
+  const idempotencyKey = boundedString(
+    'idempotencyKey',
+    value.idempotencyKey,
+    MAX_IDEMPOTENCY_KEY_BYTES,
+  );
   const fingerprint = validateFingerprint(value.fingerprint);
   const durableId = validateReference('durableId', value.durableId, MAX_DURABLE_ID_BYTES);
   return Object.freeze({ tenant, operation, idempotencyKey, fingerprint, durableId });
@@ -134,7 +142,9 @@ export function fingerprintFields(domain: string, fields: readonly string[]): st
   if (!Array.isArray(fields) || fields.some((value) => typeof value !== 'string')) {
     throw new OperationValidationError('fingerprint fields must be strings');
   }
-  const checked = fields.map((value, index) => boundedString(`fingerprint field ${index}`, value, 512));
+  const checked = fields.map((value, index) =>
+    boundedString(`fingerprint field ${index}`, value, 512),
+  );
   return digest(JSON.stringify([d, ...checked]));
 }
 
@@ -170,7 +180,9 @@ function paymentAccount(name: string, value: unknown): string {
   return account;
 }
 
-export function validatePaymentFingerprintInput(input: PaymentFingerprintInput): PaymentFingerprintInput {
+export function validatePaymentFingerprintInput(
+  input: PaymentFingerprintInput,
+): PaymentFingerprintInput {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new OperationValidationError('payment input must be an object');
   }
@@ -216,9 +228,14 @@ export function isHex64(value: unknown): value is string {
   return typeof value === 'string' && HEX_64.test(value);
 }
 
-export function isReference(value: unknown, maxBytes = MAX_RESULT_REFERENCE_BYTES): value is string {
-  return typeof value === 'string'
-    && value.length > 0
-    && byteLength(value) <= maxBytes
-    && REFERENCE.test(value);
+export function isReference(
+  value: unknown,
+  maxBytes = MAX_RESULT_REFERENCE_BYTES,
+): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    byteLength(value) <= maxBytes &&
+    REFERENCE.test(value)
+  );
 }

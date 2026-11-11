@@ -1,4 +1,9 @@
-import amqp, { type Channel, type ChannelModel, type ConfirmChannel, type ConsumeMessage } from 'amqplib';
+import amqp, {
+  type Channel,
+  type ChannelModel,
+  type ConfirmChannel,
+  type ConsumeMessage,
+} from 'amqplib';
 
 import type { EventBus, EventBusHealth, EventBusStatus } from './eventBus.interface.js';
 import type { InvalidationEvent } from '../types/event.types.js';
@@ -99,7 +104,9 @@ export class RabbitMQEventBus implements EventBus {
         consuming,
         error: consuming
           ? undefined
-          : new Error('RabbitMQEventBus is connected but not consuming. This instance is not receiving invalidations.'),
+          : new Error(
+              'RabbitMQEventBus is connected but not consuming. This instance is not receiving invalidations.',
+            ),
       };
     } catch (error) {
       return {
@@ -198,8 +205,11 @@ export class RabbitMQEventBus implements EventBus {
       // Keep only the bounded owned wire snapshot and the numeric delivery tag;
       // retaining the original message would keep its network buffer alive too.
       const deliveryTag = message.fields.deliveryTag;
-      const accepted = this.handlerQueue?.enqueueEncoded(message.content, decodeInvalidationEvent,
-        (error) => this.settle(channel, deliveryTag, error));
+      const accepted = this.handlerQueue?.enqueueEncoded(
+        message.content,
+        decodeInvalidationEvent,
+        (error) => this.settle(channel, deliveryTag, error),
+      );
       if (!accepted) {
         this.markDeliveryGap(new Error('RabbitMQ event handler queue overflow'));
         this.settle(channel, deliveryTag, new Error('RabbitMQ delivery rejected'));
@@ -303,7 +313,11 @@ export class RabbitMQEventBus implements EventBus {
    * connections when they are opened with an explicit `recovery` option, and it
    * never re-creates the channels or consumers that were open before the drop.
    */
-  private watchConnection(connection: ChannelModel, channel: Channel, publishChannel: ConfirmChannel): void {
+  private watchConnection(
+    connection: ChannelModel,
+    channel: Channel,
+    publishChannel: ConfirmChannel,
+  ): void {
     connection.on('error', (error) => {
       this.emitStatus('error');
       errorLog('rabbitmq event bus connection error', { exchange: this.exchange, error });
@@ -348,7 +362,10 @@ export class RabbitMQEventBus implements EventBus {
         return;
       }
 
-      errorLog('rabbitmq event bus connection closed unexpectedly', { exchange: this.exchange, error });
+      errorLog('rabbitmq event bus connection closed unexpectedly', {
+        exchange: this.exchange,
+        error,
+      });
       this.scheduleReconnect();
     });
   }
@@ -430,7 +447,8 @@ export class RabbitMQEventBus implements EventBus {
 
   private createHandlerQueue(): EventBusHandlerQueue {
     return new EventBusHandlerQueue((event) => this.handler?.(event), {
-      concurrency: this.options.handlerConcurrency ?? this.options.prefetch ?? DEFAULT_RABBITMQ_PREFETCH,
+      concurrency:
+        this.options.handlerConcurrency ?? this.options.prefetch ?? DEFAULT_RABBITMQ_PREFETCH,
       maxSize: this.options.handlerMaxSize,
       maxBytes: this.options.handlerMaxBytes,
       onError: (error) => this.markDeliveryGap(error),
@@ -446,8 +464,14 @@ export class RabbitMQEventBus implements EventBus {
   }
 
   private reconcileIfIdle(): void {
-    if (!this.needsReconciliation || this.closed || !this.consumerTag
-      || this.handlerQueue?.activeCount || this.handlerQueue?.pendingCount) return;
+    if (
+      !this.needsReconciliation ||
+      this.closed ||
+      !this.consumerTag ||
+      this.handlerQueue?.activeCount ||
+      this.handlerQueue?.pendingCount
+    )
+      return;
     this.needsReconciliation = false;
     // Subscribers conservatively clear L1 on this recovery notification.
     this.emitStatus('subscribed');
@@ -460,16 +484,23 @@ export class RabbitMQEventBus implements EventBus {
 
   private emitStatus(status: EventBusStatus): void {
     for (const listener of this.statusListeners) {
-      try { listener(status); } catch { /* observers cannot affect delivery */ }
+      try {
+        listener(status);
+      } catch {
+        /* observers cannot affect delivery */
+      }
     }
   }
 
   private async closeQuietly(step: string, close: () => Promise<unknown>): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([Promise.resolve().then(close), new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('RabbitMQ teardown deadline exceeded')), 1000);
-      })]);
+      await Promise.race([
+        Promise.resolve().then(close),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('RabbitMQ teardown deadline exceeded')), 1000);
+        }),
+      ]);
     } catch (error) {
       // Teardown must never throw: a broker that already dropped the connection
       // rejects every close, and one rejection would skip the remaining steps.
@@ -484,10 +515,15 @@ export class RabbitMQEventBus implements EventBus {
       throw new Error('RabbitMQEventBus must be initialized before publishing.');
     }
 
-    this.publishChannel.publish(this.exchange, this.options.routingKey ?? '', encodeInvalidationEvent(event), {
-      persistent: this.options.persistent ?? this.isDurable(),
-      contentType: 'application/msgpack',
-    });
+    this.publishChannel.publish(
+      this.exchange,
+      this.options.routingKey ?? '',
+      encodeInvalidationEvent(event),
+      {
+        persistent: this.options.persistent ?? this.isDurable(),
+        contentType: 'application/msgpack',
+      },
+    );
     await this.publishChannel.waitForConfirms();
     debugLog('rabbitmq event bus published', { exchange: this.exchange, type: event.type });
   }

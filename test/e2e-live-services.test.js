@@ -4,14 +4,8 @@ import { test } from 'node:test';
 
 process.env.NODE_ENV = 'production';
 
-const {
-  LazyLayersCache,
-  RedisStore,
-  RedisEventBus,
-  RabbitMQEventBus,
-  NatsEventBus,
-  setupCache,
-} = await import('../dist/index.js');
+const { LazyLayersCache, RedisStore, RedisEventBus, RabbitMQEventBus, NatsEventBus, setupCache } =
+  await import('../dist/index.js');
 
 const REDIS_URL = process.env.REDIS_URL;
 const RABBITMQ_URL = process.env.RABBITMQ_URL;
@@ -31,10 +25,7 @@ test('Live managed setup: production Redis path is ready and closes cleanly', as
     logging: { env: 'production' },
   });
 
-  assert.deepEqual(
-    await cache.prewarm('health', async () => ({ ok: true })),
-    { ok: true },
-  );
+  assert.deepEqual(await cache.prewarm('health', async () => ({ ok: true })), { ok: true });
   await cache.invalidate('health');
   assert.equal(await cache.has('health'), false);
 
@@ -167,18 +158,20 @@ test('Live Redis E2E: Distributed Lock stampede collapse across independent inst
   const prefix = `locktest:${Date.now()}:`;
   const instances = [];
   for (let i = 1; i <= 5; i++) {
-    instances.push(new LazyLayersCache({
-      source: `worker-${i}`,
-      l2: new RedisStore(client, { prefix }),
-      distributedLock: {
-        enabled: true,
-        redis: client,
-        ttlMs: 2000,
-        waitTimeoutMs: 3000,
-      },
-      ttlMs: 60_000,
-      logging: { env: 'production' },
-    }));
+    instances.push(
+      new LazyLayersCache({
+        source: `worker-${i}`,
+        l2: new RedisStore(client, { prefix }),
+        distributedLock: {
+          enabled: true,
+          redis: client,
+          ttlMs: 2000,
+          waitTimeoutMs: 3000,
+        },
+        ttlMs: 60_000,
+        logging: { env: 'production' },
+      }),
+    );
   }
 
   let loaderRuns = 0;
@@ -467,7 +460,11 @@ test('Live Cluster Monitoring: 5-Node Redis Cluster with Live Observability & Pr
       assert.equal(res.clusterId, 'prime-alpha');
       assert.equal(res.activeNodes, 5);
     }
-    assert.equal(clusterLoaderCalls, 1, 'Stampede lock must collapse loader execution to exactly 1');
+    assert.equal(
+      clusterLoaderCalls,
+      1,
+      'Stampede lock must collapse loader execution to exactly 1',
+    );
 
     // Wait for set-broadcast priming to settle across peer nodes
     await sleep(200);
@@ -504,7 +501,11 @@ test('Live Cluster Monitoring: 5-Node Redis Cluster with Live Observability & Pr
       assert.equal(overviewRes.status, 200, `Node ${i + 1} overview should return 200`);
       const overviewData = await overviewRes.json();
       assert.equal(overviewData.hits >= 1, true, `Node ${i + 1} should have recorded hits`);
-      assert.equal(overviewData.totalEvents >= 1, true, `Node ${i + 1} should have recorded events`);
+      assert.equal(
+        overviewData.totalEvents >= 1,
+        true,
+        `Node ${i + 1} should have recorded events`,
+      );
       assert.equal(typeof overviewData.uptimeMs, 'number');
 
       // B. Scrape /metrics (Prometheus format, public scrape)

@@ -27,7 +27,8 @@ function isLineTerminator(code: number): boolean {
 }
 
 function hasLineTerminator(value: string, start: number, end: number): boolean {
-  for (let index = start; index < end; index++) if (isLineTerminator(value.charCodeAt(index))) return true;
+  for (let index = start; index < end; index++)
+    if (isLineTerminator(value.charCodeAt(index))) return true;
   return false;
 }
 

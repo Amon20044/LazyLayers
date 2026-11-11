@@ -1,4 +1,9 @@
-import { COORDINATION_EXPIRING_WRITES, COORDINATION_OPERATIONS, createCoordinationCore, type CoordinationCore } from './core.js';
+import {
+  COORDINATION_EXPIRING_WRITES,
+  COORDINATION_OPERATIONS,
+  createCoordinationCore,
+  type CoordinationCore,
+} from './core.js';
 import { sqliteCoordinationStorage } from './storage.js';
 import type { CoordinationOperation, SqlStorageLike } from './types.js';
 
@@ -40,22 +45,30 @@ export interface CoordinationObjectHandler {
  * Keys live in the object's SQLite storage; the cache tier lives in memory. An alarm removes
  * expired keys while any can expire.
  */
-export function createCoordinationObject(state: CoordinationObjectStateLike, options: CoordinationObjectOptions = {}): CoordinationObjectHandler {
+export function createCoordinationObject(
+  state: CoordinationObjectStateLike,
+  options: CoordinationObjectOptions = {},
+): CoordinationObjectHandler {
   const cleanupIntervalMs = options.cleanupIntervalMs ?? 10 * 60 * 1000;
-  const core = createCoordinationCore(sqliteCoordinationStorage(state.storage.sql, options.table), { cacheBytes: options.cacheBytes });
+  const core = createCoordinationCore(sqliteCoordinationStorage(state.storage.sql, options.table), {
+    cacheBytes: options.cacheBytes,
+  });
   let cleanupPlanned = false;
 
   async function planCleanup(delayMs: number) {
     cleanupPlanned = true;
-    if ((await state.storage.getAlarm()) === null) await state.storage.setAlarm(Date.now() + delayMs);
+    if ((await state.storage.getAlarm()) === null)
+      await state.storage.setAlarm(Date.now() + delayMs);
   }
 
   return {
     core,
     async exec(op, args = []) {
-      if (!COORDINATION_OPERATIONS.has(op)) throw new TypeError(`unknown coordination operation "${String(op)}"`);
+      if (!COORDINATION_OPERATIONS.has(op))
+        throw new TypeError(`unknown coordination operation "${String(op)}"`);
       const result = (core[op] as (...values: unknown[]) => unknown)(...args);
-      if (COORDINATION_EXPIRING_WRITES.has(op) && !cleanupPlanned) await planCleanup(cleanupIntervalMs);
+      if (COORDINATION_EXPIRING_WRITES.has(op) && !cleanupPlanned)
+        await planCleanup(cleanupIntervalMs);
       return result;
     },
     async alarm() {

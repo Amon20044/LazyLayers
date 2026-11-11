@@ -36,45 +36,72 @@ export class AuditRedis {
 
   async pttl(key) {
     const entry = this.live(key);
-    return !entry ? -2 : entry.expiresAt === undefined ? -1 : Math.max(0, entry.expiresAt - Date.now());
+    return !entry
+      ? -2
+      : entry.expiresAt === undefined
+        ? -1
+        : Math.max(0, entry.expiresAt - Date.now());
   }
 
-  async exists(key) { return this.live(key) ? 1 : 0; }
+  async exists(key) {
+    return this.live(key) ? 1 : 0;
+  }
   async del(...keys) {
     let deleted = 0;
     for (const key of keys) deleted += this.values.delete(key) ? 1 : 0;
     return deleted;
   }
-  async unlink(...keys) { return this.del(...keys); }
-  async zadd() { return 1; }
-  async zrem() { return 1; }
-  async zcard() { return 0; }
+  async unlink(...keys) {
+    return this.del(...keys);
+  }
+  async zadd() {
+    return 1;
+  }
+  async zrem() {
+    return 1;
+  }
+  async zcard() {
+    return 0;
+  }
 
   pipeline() {
     const commands = [];
     const redis = this;
-    const pipeline = { async exec() {
-      const results = [];
-      for (const [command, args] of commands) {
-        try { results.push([null, await redis[command](...args)]); }
-        catch (error) { results.push([error, null]); }
-      }
-      return results;
-    } };
+    const pipeline = {
+      async exec() {
+        const results = [];
+        for (const [command, args] of commands) {
+          try {
+            results.push([null, await redis[command](...args)]);
+          } catch (error) {
+            results.push([error, null]);
+          }
+        }
+        return results;
+      },
+    };
     for (const command of ['set', 'getBuffer', 'pttl', 'del', 'unlink', 'zadd', 'zrem']) {
-      pipeline[command] = (...args) => { commands.push([command, args]); return pipeline; };
+      pipeline[command] = (...args) => {
+        commands.push([command, args]);
+        return pipeline;
+      };
     }
     return pipeline;
   }
 
   async scan(_cursor, _match, match) {
-    return ['0', [...this.values.keys()].filter((key) => this.live(key) && redisGlob(match).test(key))];
+    return [
+      '0',
+      [...this.values.keys()].filter((key) => this.live(key) && redisGlob(match).test(key)),
+    ];
   }
 
   scanStream({ match }) {
     const redis = this;
     return (async function* () {
-      const keys = [...redis.values.keys()].filter((key) => redis.live(key) && redisGlob(match).test(key));
+      const keys = [...redis.values.keys()].filter(
+        (key) => redis.live(key) && redisGlob(match).test(key),
+      );
       if (keys.length) yield keys;
     })();
   }
@@ -94,7 +121,10 @@ export class AuditRedis {
       return [Buffer.from(entry.value), ttl, bytes];
     }
     if (name === 'lazyLayersSetAndFenceV1') {
-      this.values.set(keys[0], { value: Buffer.from(argv[0]), expiresAt: Date.now() + Number(argv[1]) });
+      this.values.set(keys[0], {
+        value: Buffer.from(argv[0]),
+        expiresAt: Date.now() + Number(argv[1]),
+      });
       this.values.delete(keys[1]);
       return 1;
     }
@@ -115,7 +145,10 @@ export class AuditRedis {
       return 1;
     }
     if (name === 'lazyLayersPublishIfOwnerV1') {
-      this.values.set(keys[0], { value: Buffer.from(argv[1]), expiresAt: Date.now() + Number(argv[2]) });
+      this.values.set(keys[0], {
+        value: Buffer.from(argv[1]),
+        expiresAt: Date.now() + Number(argv[2]),
+      });
       return 1;
     }
     throw new Error(`Unexpected Redis script ${name}`);
@@ -132,11 +165,15 @@ function redisGlob(pattern) {
     else if (char === '\\' && index + 1 < pattern.length) expression += escape(pattern[++index]);
     else if (char === '[') {
       const end = pattern.indexOf(']', index + 1);
-      if (end >= 0) { expression += pattern.slice(index, end + 1); index = end; }
-      else expression += '\\[';
+      if (end >= 0) {
+        expression += pattern.slice(index, end + 1);
+        index = end;
+      } else expression += '\\[';
     } else expression += escape(char);
   }
   return new RegExp(`${expression}$`, 's');
 }
 
-function escape(char) { return /[\\^$.*+?()[\]{}|]/u.test(char) ? `\\${char}` : char; }
+function escape(char) {
+  return /[\\^$.*+?()[\]{}|]/u.test(char) ? `\\${char}` : char;
+}

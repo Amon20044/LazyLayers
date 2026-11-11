@@ -42,37 +42,32 @@ export interface CoordinationCore {
 }
 
 /** Operations a remote caller may run (the Durable Object RPC surface). */
-export const COORDINATION_OPERATIONS: ReadonlySet<CoordinationOperation> = new Set<CoordinationOperation>([
-  'get',
-  'mget',
-  'set',
-  'del',
-  'delIfEquals',
-  'incr',
-  'pttl',
-  'cacheGet',
-  'cacheSet',
-  'cacheDelete',
-  'cacheDeletePattern',
-  'cacheClear',
-  'cacheSize',
-  'info',
-  'ping',
-]);
+export const COORDINATION_OPERATIONS: ReadonlySet<CoordinationOperation> =
+  new Set<CoordinationOperation>([
+    'get',
+    'mget',
+    'set',
+    'del',
+    'delIfEquals',
+    'incr',
+    'pttl',
+    'cacheGet',
+    'cacheSet',
+    'cacheDelete',
+    'cacheDeletePattern',
+    'cacheClear',
+    'cacheSize',
+    'info',
+    'ping',
+  ]);
 
 /** Operations that may add an expiring key (a Durable Object schedules cleanup after them). */
-export const COORDINATION_EXPIRING_WRITES: ReadonlySet<CoordinationOperation> = new Set<CoordinationOperation>(['set', 'incr']);
+export const COORDINATION_EXPIRING_WRITES: ReadonlySet<CoordinationOperation> =
+  new Set<CoordinationOperation>(['set', 'incr']);
 
 /** Read-only operations: safe to repeat after a transport error. */
-export const COORDINATION_READS: ReadonlySet<CoordinationOperation> = new Set<CoordinationOperation>([
-  'get',
-  'mget',
-  'pttl',
-  'cacheGet',
-  'cacheSize',
-  'info',
-  'ping',
-]);
+export const COORDINATION_READS: ReadonlySet<CoordinationOperation> =
+  new Set<CoordinationOperation>(['get', 'mget', 'pttl', 'cacheGet', 'cacheSize', 'info', 'ping']);
 
 /** `*` matches any run of characters except line terminators; everything else is literal. */
 export function coordinationPatternMatcher(pattern: string): (key: string) => boolean {
@@ -93,7 +88,8 @@ interface CacheEntry {
 }
 
 function assertKey(key: unknown): asserts key is string {
-  if (typeof key !== 'string' || key.length === 0) throw new TypeError('coordination key must be a non-empty string');
+  if (typeof key !== 'string' || key.length === 0)
+    throw new TypeError('coordination key must be a non-empty string');
 }
 
 function positive(ms: unknown): number | undefined {
@@ -101,15 +97,20 @@ function positive(ms: unknown): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-export function createCoordinationCore(storage: CoordinationStorage, options: CoordinationCoreOptions = {}): CoordinationCore {
+export function createCoordinationCore(
+  storage: CoordinationStorage,
+  options: CoordinationCoreOptions = {},
+): CoordinationCore {
   const now = options.now ?? Date.now;
   const cacheBudget = options.cacheBytes ?? DEFAULT_COORDINATION_CACHE_BYTES;
-  if (!Number.isSafeInteger(cacheBudget) || cacheBudget < 0) throw new RangeError('cacheBytes must be a non-negative safe integer');
+  if (!Number.isSafeInteger(cacheBudget) || cacheBudget < 0)
+    throw new RangeError('cacheBytes must be a non-negative safe integer');
 
   const cache = new Map<string, CacheEntry>();
   let cacheUsed = 0;
 
-  const live = (row: CoordinationRow | null, t: number): row is CoordinationRow => row !== null && (row.exp === null || row.exp > t);
+  const live = (row: CoordinationRow | null, t: number): row is CoordinationRow =>
+    row !== null && (row.exp === null || row.exp > t);
   const expiry = (ttlMs: unknown, t: number): number | null => {
     const ms = positive(ttlMs);
     return ms === undefined ? null : t + ms;
@@ -170,7 +171,8 @@ export function createCoordinationCore(storage: CoordinationStorage, options: Co
       const row = storage.read(key);
       const isLive = live(row, t);
       const current = isLive ? Number(row.v) : 0;
-      if (!Number.isSafeInteger(current)) throw new TypeError(`coordination value of "${key}" is not an integer`);
+      if (!Number.isSafeInteger(current))
+        throw new TypeError(`coordination value of "${key}" is not an integer`);
       const value = current + by;
       const exp = isLive ? row.exp : expiry(ttlMs, t);
       storage.write(key, String(value), exp);
@@ -199,7 +201,8 @@ export function createCoordinationCore(storage: CoordinationStorage, options: Co
 
     cacheSet(key, value, ttlMs) {
       assertKey(key);
-      if (!(value instanceof Uint8Array)) throw new TypeError('cache tier values must be Uint8Array');
+      if (!(value instanceof Uint8Array))
+        throw new TypeError('cache tier values must be Uint8Array');
       cacheRemove(key);
       const bytes = value.byteLength + key.length * 2 + 64;
       if (bytes > cacheBudget) return false;
@@ -247,7 +250,12 @@ export function createCoordinationCore(storage: CoordinationStorage, options: Co
     },
 
     info() {
-      return { keys: storage.count(), cacheEntries: cache.size, cacheBytes: cacheUsed, cacheBudget };
+      return {
+        keys: storage.count(),
+        cacheEntries: cache.size,
+        cacheBytes: cacheUsed,
+        cacheBudget,
+      };
     },
 
     ping() {

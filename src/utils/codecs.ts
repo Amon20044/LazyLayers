@@ -38,7 +38,8 @@ const zstdCompress = (zlib as Partial<typeof zlib>).zstdCompressSync;
 const zstdDecompress = (zlib as Partial<typeof zlib>).zstdDecompressSync;
 
 /** zstd reached node:zlib in 22.15 and 23.8. This package still supports Node 20. */
-export const ZSTD_AVAILABLE = typeof zstdCompress === 'function' && typeof zstdDecompress === 'function';
+export const ZSTD_AVAILABLE =
+  typeof zstdCompress === 'function' && typeof zstdDecompress === 'function';
 
 /**
  * lz4 and snappy ship with the package. They are the reason the small and mid
@@ -60,13 +61,23 @@ const CODECS: Record<CodecName, Codec> = {
     name: 'gzip',
     tag: HC1_GZIP_TAG,
     compress: (input) => zlib.gzipSync(input),
-    decompress: (input, maxOutputBytes) => zlib.gunzipSync(input, maxOutputBytes === undefined ? undefined : { maxOutputLength: maxOutputBytes }),
+    decompress: (input, maxOutputBytes) =>
+      zlib.gunzipSync(
+        input,
+        maxOutputBytes === undefined ? undefined : { maxOutputLength: maxOutputBytes },
+      ),
   },
   zstd: {
     name: 'zstd',
     tag: HC1_ZSTD_TAG,
     compress: (input) => Buffer.from(zstdCompress!(input)),
-    decompress: (input, maxOutputBytes) => Buffer.from(zstdDecompress!(input, maxOutputBytes === undefined ? undefined : { maxOutputLength: maxOutputBytes })),
+    decompress: (input, maxOutputBytes) =>
+      Buffer.from(
+        zstdDecompress!(
+          input,
+          maxOutputBytes === undefined ? undefined : { maxOutputLength: maxOutputBytes },
+        ),
+      ),
   },
   lz4: {
     name: 'lz4',
@@ -75,7 +86,8 @@ const CODECS: Record<CodecName, Codec> = {
     decompress: (input, maxOutputBytes) => {
       if (maxOutputBytes !== undefined) {
         // lz4-napi's raw block API uses lz4_flex's little-endian size prefix.
-        if (input.byteLength < 4 || input.readUInt32LE(0) > maxOutputBytes) throw new RangeError('LZ4 decoded value exceeds limit');
+        if (input.byteLength < 4 || input.readUInt32LE(0) > maxOutputBytes)
+          throw new RangeError('LZ4 decoded value exceeds limit');
       }
       return lz4Uncompress(input);
     },
@@ -87,7 +99,8 @@ const CODECS: Record<CodecName, Codec> = {
     // snappy types the return as string | Buffer depending on options. We never
     // pass options, so it is always a Buffer.
     decompress: (input, maxOutputBytes) => {
-      if (maxOutputBytes !== undefined && snappyOutputLength(input) > maxOutputBytes) throw new RangeError('Snappy decoded value exceeds limit');
+      if (maxOutputBytes !== undefined && snappyOutputLength(input) > maxOutputBytes)
+        throw new RangeError('Snappy decoded value exceeds limit');
       return snappyUncompress(input) as Buffer;
     },
   },
@@ -182,8 +195,8 @@ export function validateTiers(tiers: CompressionTier[]): void {
   tiers.forEach((tier, i) => {
     if (!(tier.codec in CODECS)) {
       throw new Error(
-        `Unknown compression codec "${tier.codec}". `
-        + `Expected one of: ${Object.keys(CODECS).join(', ')}.`,
+        `Unknown compression codec "${tier.codec}". ` +
+          `Expected one of: ${Object.keys(CODECS).join(', ')}.`,
       );
     }
 
@@ -196,8 +209,8 @@ export function validateTiers(tiers: CompressionTier[]): void {
 
     if (!Number.isFinite(tier.maxBytes) || tier.maxBytes <= previous) {
       throw new Error(
-        `Compression tier ${i} has maxBytes ${tier.maxBytes}, which must be greater `
-        + `than the previous tier's ${previous}.`,
+        `Compression tier ${i} has maxBytes ${tier.maxBytes}, which must be greater ` +
+          `than the previous tier's ${previous}.`,
       );
     }
 

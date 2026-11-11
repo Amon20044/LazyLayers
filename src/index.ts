@@ -136,7 +136,13 @@ export {
   attachRedisReconnectInvalidation,
 } from './cache/index.js';
 export type { CacheLoggerOptions, CacheRuntimeEnv } from './utils/debugLog.js';
-export type { BufferInspection, CacheEncoding, SerializedCacheValue, DeserializeOptions, DecodedCacheRecord } from './utils/serializer.js';
+export type {
+  BufferInspection,
+  CacheEncoding,
+  SerializedCacheValue,
+  DeserializeOptions,
+  DecodedCacheRecord,
+} from './utils/serializer.js';
 export {
   CacheSerializationError,
   configureCompression,
@@ -219,4 +225,9 @@ export type {
 } from './event-bus/index.js';
 export { NatsEventBus, RabbitMQEventBus, RedisEventBus } from './event-bus/index.js';
 
-export type { CodecName, CompressionMode, CompressionTier, SerializeOptions } from './utils/serializer.js';
+export type {
+  CodecName,
+  CompressionMode,
+  CompressionTier,
+  SerializeOptions,
+} from './utils/serializer.js';

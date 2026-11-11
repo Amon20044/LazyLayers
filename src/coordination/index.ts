@@ -14,7 +14,12 @@ export {
 } from './core.js';
 export type { CoordinationCore, CoordinationCoreOptions } from './core.js';
 export { memoryCoordinationStorage, sqliteCoordinationStorage } from './storage.js';
-export { localCoordination, durableObjectCoordination, mongoCoordination, coordinationHash } from './clients.js';
+export {
+  localCoordination,
+  durableObjectCoordination,
+  mongoCoordination,
+  coordinationHash,
+} from './clients.js';
 export type {
   CoordinationObjectStub,
   CoordinationNamespaceLike,
@@ -23,7 +28,11 @@ export type {
   MongoCoordinationOptions,
 } from './clients.js';
 export { createCoordinationObject } from './durableObject.js';
-export type { CoordinationObjectHandler, CoordinationObjectOptions, CoordinationObjectStateLike } from './durableObject.js';
+export type {
+  CoordinationObjectHandler,
+  CoordinationObjectOptions,
+  CoordinationObjectStateLike,
+} from './durableObject.js';
 export { consumeRateLimit } from './rateLimit.js';
 export type { RateLimitOptions, RateLimitResult } from './rateLimit.js';
 export { RemoteCacheStore } from './cacheStore.js';

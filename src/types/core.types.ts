@@ -8,124 +8,137 @@ export type CacheKey = string | number;
  * rolling deployment can change this policy without a key rewrite.
  */
 export interface CacheCodecOptions {
-    /** `msgpack` is the compact production format; `json` is interoperable/debug-only. */
-    format?: 'msgpack' | 'json';
-    /** Compression is lossless and applies only to new writes in this tier. */
-    compression?: CompressionMode | CompressionTier[];
+  /** `msgpack` is the compact production format; `json` is interoperable/debug-only. */
+  format?: 'msgpack' | 'json';
+  /** Compression is lossless and applies only to new writes in this tier. */
+  compression?: CompressionMode | CompressionTier[];
 }
 
 export interface CacheLevelOptions {
-    maxEntries?: number;
-    ttlMs?: number;
-    maxMemory?: number | `${number}%` | `${number}${'B'|'KB'|'MB'|'GB'|'KiB'|'MiB'|'GiB'}`;
-    minMemory?: number | `${number}%` | `${number}${'B'|'KB'|'MB'|'GB'|'KiB'|'MiB'|'GiB'}`;
-    autoEvict?: { enabled?: boolean };
-    admission?: { enabled?: boolean; maxEntryBytes?: number };
-    /** Independent L1/L2 write representation; omitted means the package default. */
-    codec?: CacheCodecOptions;
+  maxEntries?: number;
+  ttlMs?: number;
+  maxMemory?:
+    | number
+    | `${number}%`
+    | `${number}${'B' | 'KB' | 'MB' | 'GB' | 'KiB' | 'MiB' | 'GiB'}`;
+  minMemory?:
+    | number
+    | `${number}%`
+    | `${number}${'B' | 'KB' | 'MB' | 'GB' | 'KiB' | 'MiB' | 'GiB'}`;
+  autoEvict?: { enabled?: boolean };
+  admission?: { enabled?: boolean; maxEntryBytes?: number };
+  /** Independent L1/L2 write representation; omitted means the package default. */
+  codec?: CacheCodecOptions;
 }
 
 export interface CacheLoaderContext {
-    signal: AbortSignal;
+  signal: AbortSignal;
 }
 
 export type CacheLoader<V> = (context?: CacheLoaderContext) => Promise<V | undefined>;
 
 export interface InflightEntry<K extends CacheKey, V> {
-    key: K;
-    promise: Promise<V | undefined>;
-    startedAt: number;
-    expiresAt?: number;
+  key: K;
+  promise: Promise<V | undefined>;
+  startedAt: number;
+  expiresAt?: number;
 }
 
 export type InflightStore<K extends CacheKey, V> = Map<K, InflightEntry<K, V>>;
 
 export interface InflightOptions {
-    enabled?: boolean;
-    ttlMs?: number;
-    maxEntries?: number;
-    /** Cache-wide maximum outstanding followers; default 10,000. */
-    maxWaiters?: number;
+  enabled?: boolean;
+  ttlMs?: number;
+  maxEntries?: number;
+  /** Cache-wide maximum outstanding followers; default 10,000. */
+  maxWaiters?: number;
 }
 
 /** Process-local bound on executions that reach the origin loader. */
 export interface OriginLoadOptions {
-    enabled?: boolean;
-    maxConcurrent?: number;
-    /** Maximum number of distinct keys waiting for a slot. */
-    maxQueued?: number;
-    /** How long a queued request may wait before it is rejected. */
-    queueTimeoutMs?: number;
+  enabled?: boolean;
+  maxConcurrent?: number;
+  /** Maximum number of distinct keys waiting for a slot. */
+  maxQueued?: number;
+  /** How long a queued request may wait before it is rejected. */
+  queueTimeoutMs?: number;
 }
 
 export interface NegativeCacheOptions {
-    enabled?: boolean;
-    ttlMs?: number;
-    maxEntries?: number;
+  enabled?: boolean;
+  ttlMs?: number;
+  maxEntries?: number;
 }
 
 export interface FailSafeOptions {
-    enabled?: boolean;
-    staleTtlMs?: number;
-    maxEntries?: number;
-    maxBytes?: number;
+  enabled?: boolean;
+  staleTtlMs?: number;
+  maxEntries?: number;
+  maxBytes?: number;
 }
 
 export interface TimeoutOptions {
-    softMs?: number;
-    hardMs?: number;
+  softMs?: number;
+  hardMs?: number;
 }
 
 export interface VersioningOptions {
-    enabled?: boolean;
+  enabled?: boolean;
 }
 
 export interface DistributedLockOptions {
-    enabled?: boolean;
-    ttlMs?: number;
-    /** Defaults to max(lock ttlMs, loader hardMs) + pollMs. */
-    waitTimeoutMs?: number;
-    pollMs?: number;
-    /** On contention timeout, use eligible stale data or throw (default), or explicitly allow an unlocked load. */
-    onTimeout?: 'throw' | 'load';
+  enabled?: boolean;
+  ttlMs?: number;
+  /** Defaults to max(lock ttlMs, loader hardMs) + pollMs. */
+  waitTimeoutMs?: number;
+  pollMs?: number;
+  /** On contention timeout, use eligible stale data or throw (default), or explicitly allow an unlocked load. */
+  onTimeout?: 'throw' | 'load';
 }
 
 export interface CacheOptions {
-    memoryBudget?: import('../cache/memoryBudget.js').MemoryBudget;
-    /** Constructor read limits for built-in encoded stores; defaults to 25 MiB. */
-    decodeLimits?: DeserializeOptions;
-    ttlMs?: number;
-    levels?: Partial<Record<CacheLevel, CacheLevelOptions>>;
-    inflight?: InflightOptions;
-    originLoad?: OriginLoadOptions;
-    negativeCache?: NegativeCacheOptions;
-    failSafe?: FailSafeOptions;
-    timeouts?: TimeoutOptions;
-    versioning?: VersioningOptions;
-    distributedLock?: DistributedLockOptions;
+  memoryBudget?: import('../cache/memoryBudget.js').MemoryBudget;
+  /** Constructor read limits for built-in encoded stores; defaults to 25 MiB. */
+  decodeLimits?: DeserializeOptions;
+  ttlMs?: number;
+  levels?: Partial<Record<CacheLevel, CacheLevelOptions>>;
+  inflight?: InflightOptions;
+  originLoad?: OriginLoadOptions;
+  negativeCache?: NegativeCacheOptions;
+  failSafe?: FailSafeOptions;
+  timeouts?: TimeoutOptions;
+  versioning?: VersioningOptions;
+  distributedLock?: DistributedLockOptions;
 }
 
 export interface CacheEntry<V> {
-    value: V;
-    expiresAt?: number;
+  value: V;
+  expiresAt?: number;
 }
 
 export interface CacheStore<K extends CacheKey, V> {
-    set(key: K, value: V, options?: CacheOptions): Promise<void>;
-    get(key: K): Promise<V | undefined>;
-    getOrSet(key: K, loader: CacheLoader<V>, options?: CacheOptions): Promise<V | undefined>;
-    has(key: K): Promise<boolean>;
-    delete(key: K): Promise<void>;
-    deleteByPattern(pattern: string): Promise<void>;
-    clear(): Promise<void>;
-    size(): Promise<number>;
+  set(key: K, value: V, options?: CacheOptions): Promise<void>;
+  get(key: K): Promise<V | undefined>;
+  getOrSet(key: K, loader: CacheLoader<V>, options?: CacheOptions): Promise<V | undefined>;
+  has(key: K): Promise<boolean>;
+  delete(key: K): Promise<void>;
+  deleteByPattern(pattern: string): Promise<void>;
+  clear(): Promise<void>;
+  size(): Promise<number>;
 }
 
 /** Optional internal capability for stores that retain the serializer wire value. */
 export interface EncodedCacheStore<K extends CacheKey, V> extends CacheStore<K, V> {
-    readonly encodedFormat: 'lazy-layers-hc1';
-    setEncoded(key: K, buffer: Uint8Array, options?: CacheOptions, originalBytes?: number): Promise<void>;
-    getEncoded(key: K): Promise<{ buffer: Buffer; ttlRemainingMs: number; originalBytes?: number } | undefined>;
+  readonly encodedFormat: 'lazy-layers-hc1';
+  setEncoded(
+    key: K,
+    buffer: Uint8Array,
+    options?: CacheOptions,
+    originalBytes?: number,
+  ): Promise<void>;
+  getEncoded(
+    key: K,
+  ): Promise<{ buffer: Buffer; ttlRemainingMs: number; originalBytes?: number } | undefined>;
 }
 
 /**
@@ -147,71 +160,71 @@ export type AtomicPublicationResult = 'published' | 'not-owner';
  * uncommitted value as an atomic write.
  */
 export interface AtomicPublishStore<K extends CacheKey = CacheKey> {
-    /** False means the adapter intentionally selected its compatibility path. */
-    readonly atomicPublicationSupported?: boolean;
-    publishIfOwner(
-        key: K,
-        token: string,
-        buffer: Uint8Array,
-        options?: CacheOptions | number,
-    ): Promise<AtomicPublicationResult>;
+  /** False means the adapter intentionally selected its compatibility path. */
+  readonly atomicPublicationSupported?: boolean;
+  publishIfOwner(
+    key: K,
+    token: string,
+    buffer: Uint8Array,
+    options?: CacheOptions | number,
+  ): Promise<AtomicPublicationResult>;
 }
 
 /** Options for a single page of read-only store introspection (observability). */
 export interface StoreInspectOptions {
-    /** Opaque cursor returned by a previous page (`'0'`/undefined = start). */
-    cursor?: string;
-    /** Max keys to return in this page. */
-    limit?: number;
-    /** Glob pattern (e.g. `user:*`) to scope the scan. */
-    match?: string;
-    /** When false, return only metadata (no decoded values). */
-    includeValues?: boolean;
-    /** Decoded values larger than this many bytes are truncated. */
-    maxValueBytes?: number;
+  /** Opaque cursor returned by a previous page (`'0'`/undefined = start). */
+  cursor?: string;
+  /** Max keys to return in this page. */
+  limit?: number;
+  /** Glob pattern (e.g. `user:*`) to scope the scan. */
+  match?: string;
+  /** When false, return only metadata (no decoded values). */
+  includeValues?: boolean;
+  /** Decoded values larger than this many bytes are truncated. */
+  maxValueBytes?: number;
 }
 
 /** One key's read-only snapshot for the dashboard. */
 export interface KeyInspection {
-    key: string;
-    /** Remaining TTL in ms; `undefined` when unknown, `-1` when no expiry. */
-    ttlRemainingMs?: number;
-    /** Bytes on the wire (L2: actual stored buffer; L1: prospective wire size). */
-    serializedBytes: number;
-    /** Estimated decoded/in-memory size of the value (UTF-8 JSON byte length). */
-    deserializedBytes: number;
-    /** Saved fraction of wire vs decoded size in [0, 1) — higher = more compact. */
-    compressionRatio: number;
-    /** Wire encoding (`legacy` = unprefixed buffer). */
-    encoding:
-        | 'msgpack'
-        | 'msgpack-gzip'
-        | 'msgpack-zstd'
-        | 'msgpack-lz4'
-        | 'msgpack-snappy'
-        | 'json'
-        | 'legacy';
-    /** Decoded value (omitted when includeValues is false or value truncated). */
-    value?: unknown;
-    /** True when the value was omitted because it exceeded maxValueBytes. */
-    truncated?: boolean;
+  key: string;
+  /** Remaining TTL in ms; `undefined` when unknown, `-1` when no expiry. */
+  ttlRemainingMs?: number;
+  /** Bytes on the wire (L2: actual stored buffer; L1: prospective wire size). */
+  serializedBytes: number;
+  /** Estimated decoded/in-memory size of the value (UTF-8 JSON byte length). */
+  deserializedBytes: number;
+  /** Saved fraction of wire vs decoded size in [0, 1) — higher = more compact. */
+  compressionRatio: number;
+  /** Wire encoding (`legacy` = unprefixed buffer). */
+  encoding:
+    | 'msgpack'
+    | 'msgpack-gzip'
+    | 'msgpack-zstd'
+    | 'msgpack-lz4'
+    | 'msgpack-snappy'
+    | 'json'
+    | 'legacy';
+  /** Decoded value (omitted when includeValues is false or value truncated). */
+  value?: unknown;
+  /** True when the value was omitted because it exceeded maxValueBytes. */
+  truncated?: boolean;
 }
 
 /** One page of store introspection. */
 export interface StoreInspection {
-    /** Total entries the layer reports (may be approximate for L2). */
-    size: number;
-    /** Cursor for the next page; absent/`'0'` means the scan is complete. */
-    cursor?: string;
-    keys: KeyInspection[];
+  /** Total entries the layer reports (may be approximate for L2). */
+  size: number;
+  /** Cursor for the next page; absent/`'0'` means the scan is complete. */
+  cursor?: string;
+  keys: KeyInspection[];
 }
 
 /** A store that can be safely introspected without disturbing its state. */
 export interface InspectableStore {
-    inspect(options?: StoreInspectOptions): Promise<StoreInspection>;
+  inspect(options?: StoreInspectOptions): Promise<StoreInspection>;
 }
 
 /** Type guard for {@link InspectableStore}. */
 export function isInspectableStore(store: unknown): store is InspectableStore {
-    return typeof (store as InspectableStore | undefined)?.inspect === 'function';
+  return typeof (store as InspectableStore | undefined)?.inspect === 'function';
 }

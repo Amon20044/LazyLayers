@@ -111,7 +111,9 @@ test('a value written by one version is read by the other', { skip: skipReason }
   }
 });
 
-test('null, numbers, strings and collections survive the trip in both directions', { skip: skipReason }, async (t) => {
+test('null, numbers, strings and collections survive the trip in both directions', {
+  skip: skipReason,
+}, async (t) => {
   const pair = await startPair(t);
   const values = [null, 0, 42.5, '', 'text', [1, 2, 3], { deep: { empty: [] } }];
 
@@ -126,7 +128,9 @@ test('null, numbers, strings and collections survive the trip in both directions
   }
 });
 
-test('a delete on one version removes the value from the other', { skip: skipReason }, async (t) => {
+test('a delete on one version removes the value from the other', {
+  skip: skipReason,
+}, async (t) => {
   const pair = await startPair(t);
 
   for (const { name, writer, reader } of bothDirections(pair)) {
@@ -137,12 +141,16 @@ test('a delete on one version removes the value from the other', { skip: skipRea
 
     await writer.cache.delete(key);
 
-    await waitFor(`${name}: reader stops serving the deleted key`, async () =>
-      (await reader.cache.get(key)) === undefined);
+    await waitFor(
+      `${name}: reader stops serving the deleted key`,
+      async () => (await reader.cache.get(key)) === undefined,
+    );
   }
 });
 
-test('a pattern invalidation on one version clears matching keys on the other', { skip: skipReason }, async (t) => {
+test('a pattern invalidation on one version clears matching keys on the other', {
+  skip: skipReason,
+}, async (t) => {
   const pair = await startPair(t);
 
   for (const { name, writer, reader } of bothDirections(pair)) {
@@ -156,14 +164,23 @@ test('a pattern invalidation on one version clears matching keys on the other', 
 
     await writer.cache.deleteByPattern(`${family}:*`);
 
-    await waitFor(`${name}: reader drops the whole family`, async () =>
-      (await reader.cache.get(`${family}:1`)) === undefined
-      && (await reader.cache.get(`${family}:2`)) === undefined);
-    assert.deepEqual(await reader.cache.get(`keep:${writer.label}`), { item: 'kept' }, `${name}: unrelated key kept`);
+    await waitFor(
+      `${name}: reader drops the whole family`,
+      async () =>
+        (await reader.cache.get(`${family}:1`)) === undefined &&
+        (await reader.cache.get(`${family}:2`)) === undefined,
+    );
+    assert.deepEqual(
+      await reader.cache.get(`keep:${writer.label}`),
+      { item: 'kept' },
+      `${name}: unrelated key kept`,
+    );
   }
 });
 
-test('a load on one version primes the local layer of the other', { skip: skipReason }, async (t) => {
+test('a load on one version primes the local layer of the other', {
+  skip: skipReason,
+}, async (t) => {
   const pair = await startPair(t);
 
   for (const { name, writer, reader } of bothDirections(pair)) {
@@ -172,12 +189,15 @@ test('a load on one version primes the local layer of the other', { skip: skipRe
     await writer.cache.getOrSet(key, async () => ({ loadedBy: writer.label }));
 
     await waitFor(`${name}: reader receives the peer set event`, async () =>
-      reader.events.some((event) => event.type === 'set:received' && event.key === key));
+      reader.events.some((event) => event.type === 'set:received' && event.key === key),
+    );
     assert.deepEqual(await reader.cache.get(key), { loadedBy: writer.label }, name);
   }
 });
 
-test('concurrent cold loads across versions run the loader once', { skip: skipReason }, async (t) => {
+test('concurrent cold loads across versions run the loader once', {
+  skip: skipReason,
+}, async (t) => {
   const { older, newer } = await startPair(t);
   const key = 'herd:shared';
   let loaderCalls = 0;

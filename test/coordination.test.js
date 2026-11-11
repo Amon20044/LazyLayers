@@ -4,10 +4,20 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const {
-  createCoordinationCore, memoryCoordinationStorage, sqliteCoordinationStorage, localCoordination,
-  durableObjectCoordination, mongoCoordination, createCoordinationObject, consumeRateLimit,
-  RemoteCacheStore, BroadcastEventBus, MongoChangeStreamEventBus, coordinationPatternMatcher,
-  coordinationHash, COORDINATION_OPERATIONS,
+  createCoordinationCore,
+  memoryCoordinationStorage,
+  sqliteCoordinationStorage,
+  localCoordination,
+  durableObjectCoordination,
+  mongoCoordination,
+  createCoordinationObject,
+  consumeRateLimit,
+  RemoteCacheStore,
+  BroadcastEventBus,
+  MongoChangeStreamEventBus,
+  coordinationPatternMatcher,
+  coordinationHash,
+  COORDINATION_OPERATIONS,
 } = await import('../dist/coordination/index.js');
 const { LazyLayersCache, MemoryStore } = await import('../dist/cache/index.js');
 
@@ -40,7 +50,11 @@ function clock(start = 1_000_000) {
 }
 
 const storages = [['memory', () => memoryCoordinationStorage()]];
-if (sqlite) storages.push(['sqlite', () => sqliteCoordinationStorage(sqlOn(new sqlite.DatabaseSync(':memory:')))]);
+if (sqlite)
+  storages.push([
+    'sqlite',
+    () => sqliteCoordinationStorage(sqlOn(new sqlite.DatabaseSync(':memory:'))),
+  ]);
 
 for (const [name, makeStorage] of storages) {
   test(`core on ${name} storage: values, expiry, locks, conditional delete`, () => {
@@ -61,7 +75,11 @@ for (const [name, makeStorage] of storages) {
     assert.equal(core.delIfEquals('lock', 'u2'), false, 'another owner cannot release it');
     assert.equal(core.get('lock'), 'u1');
     c.advance(5000);
-    assert.equal(core.set('lock', 'u2', { ifAbsent: true, ttlMs: 5000 }), true, 'an expired lock can be taken');
+    assert.equal(
+      core.set('lock', 'u2', { ifAbsent: true, ttlMs: 5000 }),
+      true,
+      'an expired lock can be taken',
+    );
     assert.equal(core.delIfEquals('lock', 'u2'), true);
     assert.equal(core.get('lock'), null);
 
@@ -78,7 +96,11 @@ for (const [name, makeStorage] of storages) {
     const core = createCoordinationCore(makeStorage(), { now: c.now });
     assert.deepEqual(core.incr('rl', { ttlMs: 60_000 }), { value: 1, expiresAt: c.now() + 60_000 });
     c.advance(30_000);
-    assert.deepEqual(core.incr('rl', { ttlMs: 60_000 }), { value: 2, expiresAt: c.now() + 30_000 }, 'existing window kept');
+    assert.deepEqual(
+      core.incr('rl', { ttlMs: 60_000 }),
+      { value: 2, expiresAt: c.now() + 30_000 },
+      'existing window kept',
+    );
     assert.equal(core.incr('rl', { by: -1 }).value, 1);
     c.advance(30_000);
     assert.equal(core.incr('rl', { ttlMs: 60_000 }).value, 1, 'a new window after expiry');
@@ -120,7 +142,10 @@ if (sqlite) {
 
 test('cache tier: LRU by bytes, TTL, pattern deletes (no line terminators), sizes', () => {
   const c = clock();
-  const core = createCoordinationCore(memoryCoordinationStorage(), { now: c.now, cacheBytes: 1000 });
+  const core = createCoordinationCore(memoryCoordinationStorage(), {
+    now: c.now,
+    cacheBytes: 1000,
+  });
   const bytes = (n) => new Uint8Array(n);
   assert.equal(core.cacheSet('a', bytes(300), 1000), true);
   assert.equal(core.cacheSet('b', bytes(300), 1000), true);
@@ -132,7 +157,8 @@ test('cache tier: LRU by bytes, TTL, pattern deletes (no line terminators), size
   c.advance(1000);
   assert.equal(core.cacheGet('a'), null, 'expired');
   assert.equal(core.cacheSize(), 0);
-  for (const key of ['user:1:profile', 'user:2:profile', 'team:1', 'user:\n:profile']) core.cacheSet(key, bytes(10), 1000);
+  for (const key of ['user:1:profile', 'user:2:profile', 'team:1', 'user:\n:profile'])
+    core.cacheSet(key, bytes(10), 1000);
   assert.equal(core.cacheDeletePattern('user:*:profile'), 2);
   assert.equal(core.cacheSize(), 2);
   assert.equal(coordinationPatternMatcher('a*')('a\nb'), false);
@@ -180,7 +206,8 @@ function fakeNamespace({ failOnce } = {}) {
     calls,
     idFromName: (name) => ({ name }),
     get(id, options) {
-      if (!objects.has(id.name)) objects.set(id.name, createCoordinationCore(memoryCoordinationStorage()));
+      if (!objects.has(id.name))
+        objects.set(id.name, createCoordinationCore(memoryCoordinationStorage()));
       const core = objects.get(id.name);
       return {
         async exec(op, args) {
@@ -198,12 +225,17 @@ function fakeNamespace({ failOnce } = {}) {
 
 test('Durable Object coordination: keys spread over shards, grouped calls, fan-out, read retry only', async () => {
   const ns = fakeNamespace();
-  const coordination = durableObjectCoordination({ namespace: ns, shards: 4, locationHint: 'apac' });
+  const coordination = durableObjectCoordination({
+    namespace: ns,
+    shards: 4,
+    locationHint: 'apac',
+  });
   assert.equal(coordination.backend, 'durable-objects');
   const keys = Array.from({ length: 40 }, (_, i) => `key:${i}`);
   for (const key of keys) await coordination.set(key, key, { ttlMs: 60_000 });
   assert.equal(ns.objects.size, 4, 'every shard holds keys');
-  for (const key of keys) assert.equal(ns.objects.get(`coordinator-${coordinationHash(key) % 4}`).get(key), key);
+  for (const key of keys)
+    assert.equal(ns.objects.get(`coordinator-${coordinationHash(key) % 4}`).get(key), key);
   ns.calls.length = 0;
   assert.deepEqual(await coordination.mget([...keys, 'missing']), [...keys, null]);
   assert.ok(ns.calls.length <= 4, 'one call per shard');
@@ -212,33 +244,58 @@ test('Durable Object coordination: keys spread over shards, grouped calls, fan-o
   assert.equal(await coordination.set('lock', 'a', { ifAbsent: true }), true);
   assert.equal(await coordination.set('lock', 'b', { ifAbsent: true }), false);
   assert.equal(await coordination.delIfEquals('lock', 'a'), true);
-  assert.deepEqual(await coordination.incr('n', { ttlMs: 1000 }), { value: 1, expiresAt: (await coordination.incr('n')).expiresAt });
+  assert.deepEqual(await coordination.incr('n', { ttlMs: 1000 }), {
+    value: 1,
+    expiresAt: (await coordination.incr('n')).expiresAt,
+  });
   assert.equal(await coordination.ping(), true);
 
   const tier = coordination.cacheTier();
-  for (const id of ['1', '2', '3']) await tier.set(`user:${id}`, new Uint8Array([Number(id)]), 60_000);
+  for (const id of ['1', '2', '3'])
+    await tier.set(`user:${id}`, new Uint8Array([Number(id)]), 60_000);
   assert.deepEqual([...(await tier.get('user:2'))], [2]);
   assert.equal(await tier.size(), 3);
   assert.equal(await tier.deletePattern('user:*'), 3);
   assert.equal(await tier.size(), 0);
 
   const flaky = fakeNamespace({ failOnce: true });
-  assert.equal(await durableObjectCoordination({ namespace: flaky, shards: 2 }).get('x'), null, 'a read is retried');
+  assert.equal(
+    await durableObjectCoordination({ namespace: flaky, shards: 2 }).get('x'),
+    null,
+    'a read is retried',
+  );
   const flakyWrite = fakeNamespace({ failOnce: true });
-  await assert.rejects(durableObjectCoordination({ namespace: flakyWrite, shards: 2 }).set('x', '1'), /Network connection lost/);
+  await assert.rejects(
+    durableObjectCoordination({ namespace: flakyWrite, shards: 2 }).set('x', '1'),
+    /Network connection lost/,
+  );
   assert.throws(() => durableObjectCoordination({ namespace: {} }), /namespace binding/);
 });
 
 test('fixed-window rate limit: shared by instances, resets with the window', async () => {
   const c = clock();
-  const shared = localCoordination(createCoordinationCore(memoryCoordinationStorage(), { now: c.now }));
+  const shared = localCoordination(
+    createCoordinationCore(memoryCoordinationStorage(), { now: c.now }),
+  );
   const results = [];
-  for (let i = 0; i < 6; i++) results.push(await consumeRateLimit(shared, 'rl:auth:203.0.113.7', { limit: 5, windowMs: 60_000 }));
-  assert.deepEqual(results.map((r) => r.allowed), [true, true, true, true, true, false]);
-  assert.deepEqual(results.map((r) => r.remaining), [4, 3, 2, 1, 0, 0]);
+  for (let i = 0; i < 6; i++)
+    results.push(
+      await consumeRateLimit(shared, 'rl:auth:203.0.113.7', { limit: 5, windowMs: 60_000 }),
+    );
+  assert.deepEqual(
+    results.map((r) => r.allowed),
+    [true, true, true, true, true, false],
+  );
+  assert.deepEqual(
+    results.map((r) => r.remaining),
+    [4, 3, 2, 1, 0, 0],
+  );
   assert.equal(results[0].resetAt, c.now() + 60_000);
   c.advance(60_000);
-  assert.equal((await consumeRateLimit(shared, 'rl:auth:203.0.113.7', { limit: 5, windowMs: 60_000 })).allowed, true);
+  assert.equal(
+    (await consumeRateLimit(shared, 'rl:auth:203.0.113.7', { limit: 5, windowMs: 60_000 })).allowed,
+    true,
+  );
   await assert.rejects(consumeRateLimit(shared, 'k', { limit: 5, windowMs: 0 }), /windowMs/);
 });
 
@@ -249,7 +306,9 @@ test('two caches sharing a RemoteCacheStore L2 and a BroadcastEventBus: fills an
     const b = new BroadcastEventBus({
       transport: 'test',
       send: async (payload) => {
-        await Promise.all(buses.filter((other) => other !== b).map((other) => other.deliver(payload)));
+        await Promise.all(
+          buses.filter((other) => other !== b).map((other) => other.deliver(payload)),
+        );
       },
     });
     buses.push(b);
@@ -277,10 +336,18 @@ test('two caches sharing a RemoteCacheStore L2 and a BroadcastEventBus: fills an
     return { name: 'one', at };
   };
   assert.deepEqual(await a.getOrSet('profile:1', loader), { name: 'one', at });
-  assert.deepEqual(await b.getOrSet('profile:1', loader), { name: 'one', at }, 'b gets the fill (broadcast or shared L2)');
+  assert.deepEqual(
+    await b.getOrSet('profile:1', loader),
+    { name: 'one', at },
+    'b gets the fill (broadcast or shared L2)',
+  );
   assert.equal(loads, 1, 'the origin is loaded once for both instances');
   await a.delete('profile:1');
-  assert.equal(await b.get('profile:1'), undefined, 'a delete reaches b (its L1 and the shared L2)');
+  assert.equal(
+    await b.get('profile:1'),
+    undefined,
+    'a delete reaches b (its L1 and the shared L2)',
+  );
   assert.equal(await shared.cacheTier().size(), 0);
 
   await a.getOrSet('team:1', async () => 'x');
@@ -294,7 +361,11 @@ test('two caches sharing a RemoteCacheStore L2 and a BroadcastEventBus: fills an
   const statuses = [];
   buses[1].onStatus((s) => statuses.push(s));
   await buses[1].deliver(new Uint8Array([1, 2, 3]));
-  assert.deepEqual(statuses, ['error', 'subscribed'], 'an unreadable event is a gap: L1 is reconciled');
+  assert.deepEqual(
+    statuses,
+    ['error', 'subscribed'],
+    'an unreadable event is a gap: L1 is reconciled',
+  );
   await a.close();
   await b.close();
   assert.throws(() => new BroadcastEventBus({}), /send/);
@@ -334,7 +405,10 @@ try {
 }
 const { MongoClient } = mongoMemory ? await import('mongodb') : {};
 
-test('MongoDB coordination: atomic locks and counters under concurrency, expiry, conditional delete', { skip: !mongoMemory, timeout: 120_000 }, async () => {
+test('MongoDB coordination: atomic locks and counters under concurrency, expiry, conditional delete', {
+  skip: !mongoMemory,
+  timeout: 120_000,
+}, async () => {
   const server = await mongoMemory.MongoMemoryServer.create();
   const client = await new MongoClient(server.getUri()).connect();
   try {
@@ -345,32 +419,56 @@ test('MongoDB coordination: atomic locks and counters under concurrency, expiry,
     assert.equal(coordination.backend, 'mongo');
     assert.equal(coordination.cacheTier(), null);
 
-    const wins = await Promise.all(Array.from({ length: 20 }, (_, i) => coordination.set('username:lock:ace', `u${i}`, { ifAbsent: true, ttlMs: 300_000 })));
+    const wins = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        coordination.set('username:lock:ace', `u${i}`, { ifAbsent: true, ttlMs: 300_000 }),
+      ),
+    );
     assert.equal(wins.filter(Boolean).length, 1, 'exactly one process gets the lock');
     const owner = await coordination.get('username:lock:ace');
     assert.equal(await coordination.delIfEquals('username:lock:ace', 'someone-else'), false);
     assert.equal(await coordination.delIfEquals('username:lock:ace', owner), true);
 
-    const counts = await Promise.all(Array.from({ length: 50 }, () => coordination.incr('rl:auth:ip', { ttlMs: 60_000 })));
-    assert.deepEqual(counts.map((r) => r.value).sort((x, y) => x - y), Array.from({ length: 50 }, (_, i) => i + 1));
-    assert.ok(counts.every((r) => r.expiresAt === counts[0].expiresAt), 'one window for all of them');
+    const counts = await Promise.all(
+      Array.from({ length: 50 }, () => coordination.incr('rl:auth:ip', { ttlMs: 60_000 })),
+    );
+    assert.deepEqual(
+      counts.map((r) => r.value).sort((x, y) => x - y),
+      Array.from({ length: 50 }, (_, i) => i + 1),
+    );
+    assert.ok(
+      counts.every((r) => r.expiresAt === counts[0].expiresAt),
+      'one window for all of them',
+    );
     assert.equal((await coordination.incr('rl:auth:ip', { by: -1 })).value, 49);
 
     await coordination.set('reset:1', 'admin', { ttlMs: 1000 });
     assert.equal(await coordination.pttl('reset:1'), 1000);
     c.advance(1000);
     assert.equal(await coordination.get('reset:1'), null, 'expired before the TTL monitor runs');
-    assert.equal(await coordination.set('reset:1', 'again', { ifAbsent: true, ttlMs: 1000 }), true, 'an expired key can be taken');
+    assert.equal(
+      await coordination.set('reset:1', 'again', { ifAbsent: true, ttlMs: 1000 }),
+      true,
+      'an expired key can be taken',
+    );
     assert.equal((await coordination.incr('reset:counter', { ttlMs: 10 })).value, 1);
     c.advance(10);
-    assert.equal((await coordination.incr('reset:counter', { ttlMs: 10 })).value, 1, 'expired counter restarts');
+    assert.equal(
+      (await coordination.incr('reset:counter', { ttlMs: 10 })).value,
+      1,
+      'expired counter restarts',
+    );
 
     await coordination.set('a', '1');
     await coordination.set('b', '2', { ttlMs: 5 });
     c.advance(5);
     assert.deepEqual(await coordination.mget(['a', 'b', 'c']), ['1', null, null]);
     assert.equal(await coordination.del(['a', 'b', 'c']), 1);
-    assert.equal(await collection.countDocuments({ _id: { $in: ['a', 'b'] } }), 0, 'expired leftovers removed too');
+    assert.equal(
+      await collection.countDocuments({ _id: { $in: ['a', 'b'] } }),
+      0,
+      'expired leftovers removed too',
+    );
     assert.equal(await coordination.pttl('missing'), -2);
     assert.equal(await coordination.ping(), true);
     await coordination.set('text', 'abc');
@@ -388,29 +486,44 @@ test('MongoDB coordination: atomic locks and counters under concurrency, expiry,
   }
 });
 
-test('MongoDB change-stream bus: other instances receive events, not the sender; standalone servers stay off', { skip: !mongoMemory, timeout: 180_000 }, async () => {
-  const replSet = await mongoMemory.MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+test('MongoDB change-stream bus: other instances receive events, not the sender; standalone servers stay off', {
+  skip: !mongoMemory,
+  timeout: 180_000,
+}, async () => {
+  const replSet = await mongoMemory.MongoMemoryReplSet.create({
+    replSet: { count: 1, storageEngine: 'wiredTiger' },
+  });
   const client = await new MongoClient(replSet.getUri()).connect();
   try {
     const events = client.db('coord').collection('cache_events');
     const received = { a: [], b: [] };
     const statuses = [];
     const a = new MongoChangeStreamEventBus({ collection: () => events, source: 'a' });
-    const b = new MongoChangeStreamEventBus({ collection: () => events, source: 'b', ready: () => client.db('admin').command({ ping: 1 }) });
+    const b = new MongoChangeStreamEventBus({
+      collection: () => events,
+      source: 'b',
+      ready: () => client.db('admin').command({ ping: 1 }),
+    });
     b.onStatus((s) => statuses.push(s));
     await a.subscribe((event) => received.a.push(event));
     await b.subscribe((event) => received.b.push(event));
     const deadline = Date.now() + 30_000;
-    while ((await b.healthCheck()).status !== 'subscribed' || (await a.healthCheck()).status !== 'subscribed') {
+    while (
+      (await b.healthCheck()).status !== 'subscribed' ||
+      (await a.healthCheck()).status !== 'subscribed'
+    ) {
       if (Date.now() > deadline) throw new Error('change streams did not open');
-      await events.insertOne({ payload: Buffer.alloc(0), source: 'probe', at: new Date() }).catch(() => {});
+      await events
+        .insertOne({ payload: Buffer.alloc(0), source: 'probe', at: new Date() })
+        .catch(() => {});
       await new Promise((r) => setTimeout(r, 100));
     }
     received.a.length = 0;
     received.b.length = 0;
     await a.publish({ id: 'e1', type: 'del', keys: ['profile:1'], source: 'a', ts: Date.now() });
     const until = Date.now() + 10_000;
-    while (received.b.length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    while (received.b.length === 0 && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 50));
     assert.equal(received.b.length, 1);
     assert.deepEqual(received.b[0].keys, ['profile:1']);
     assert.equal(received.a.length, 0, 'the sender does not receive its own event');
@@ -427,7 +540,11 @@ test('MongoDB change-stream bus: other instances receive events, not the sender;
   const single = await new MongoClient(standalone.getUri()).connect();
   try {
     const errors = [];
-    const bus = new MongoChangeStreamEventBus({ collection: () => single.db('coord').collection('cache_events'), onError: (e) => errors.push(e), retry: { minDelayMs: 10 } });
+    const bus = new MongoChangeStreamEventBus({
+      collection: () => single.db('coord').collection('cache_events'),
+      onError: (e) => errors.push(e),
+      retry: { minDelayMs: 10 },
+    });
     await bus.subscribe(() => {});
     const until = Date.now() + 10_000;
     while (errors.length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
@@ -447,8 +564,24 @@ test('broadcast events keep every field a set event carries (dates, binary, 64-b
   const sender = new BroadcastEventBus({ send: async (payload) => (sent = payload) });
   const receiver = new BroadcastEventBus({ send: async () => {} });
   await receiver.subscribe((event) => received.push(event));
-  const value = { at: new Date('2026-01-01T00:00:00Z'), bytes: new Uint8Array([1, 2, 3]), big: 2n ** 40n, list: [{ a: null }, 'x'], nested: { deep: { n: -1.5 } } };
-  const event = { id: 'e1', type: 'set', keys: ['k'], value, ttlMs: 1000, source: 'a', ts: 1, generation: 3, keyTypes: ['string'] };
+  const value = {
+    at: new Date('2026-01-01T00:00:00Z'),
+    bytes: new Uint8Array([1, 2, 3]),
+    big: 2n ** 40n,
+    list: [{ a: null }, 'x'],
+    nested: { deep: { n: -1.5 } },
+  };
+  const event = {
+    id: 'e1',
+    type: 'set',
+    keys: ['k'],
+    value,
+    ttlMs: 1000,
+    source: 'a',
+    ts: 1,
+    generation: 3,
+    keyTypes: ['string'],
+  };
   await sender.publish(event);
   await receiver.deliver(sent);
   assert.deepEqual(received, [event]);

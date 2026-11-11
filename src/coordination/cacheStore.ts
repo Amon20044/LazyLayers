@@ -15,8 +15,14 @@ export class RemoteCacheStore<V> implements CacheStore<CacheKey, V> {
   ) {}
 
   private ttl(options: CacheOptions = {}): number {
-    const ms = options.levels?.L2?.ttlMs ?? options.ttlMs ?? this.options.levels?.L2?.ttlMs ?? this.options.ttlMs ?? DEFAULT_CACHE_TTL_MS;
-    if (!Number.isFinite(ms) || ms <= 0) throw new RangeError('RemoteCacheStore TTL must be a positive number');
+    const ms =
+      options.levels?.L2?.ttlMs ??
+      options.ttlMs ??
+      this.options.levels?.L2?.ttlMs ??
+      this.options.ttlMs ??
+      DEFAULT_CACHE_TTL_MS;
+    if (!Number.isFinite(ms) || ms <= 0)
+      throw new RangeError('RemoteCacheStore TTL must be a positive number');
     return ms;
   }
 
@@ -31,10 +37,16 @@ export class RemoteCacheStore<V> implements CacheStore<CacheKey, V> {
   async get(key: CacheKey): Promise<V | undefined> {
     const bytes = await this.tier.get(String(key));
     if (!bytes) return undefined;
-    return (await deserializeCacheValue(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))) as V;
+    return (await deserializeCacheValue(
+      bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),
+    )) as V;
   }
 
-  async getOrSet(key: CacheKey, loader: CacheLoader<V>, options?: CacheOptions): Promise<V | undefined> {
+  async getOrSet(
+    key: CacheKey,
+    loader: CacheLoader<V>,
+    options?: CacheOptions,
+  ): Promise<V | undefined> {
     const cached = await this.get(key);
     if (cached !== undefined) return cached;
     const value = await loader();

@@ -1,4 +1,3 @@
-
 import { isUtf8 } from 'node:buffer';
 import { pack, unpack, Unpackr } from 'msgpackr';
 import {
@@ -56,12 +55,15 @@ export const NULL_SENTINEL = CACHE_NULL_SENTINEL;
 export class CacheSerializationError extends Error {
   readonly valueType: string;
 
-  constructor(value: unknown, readonly cause: unknown) {
+  constructor(
+    value: unknown,
+    readonly cause: unknown,
+  ) {
     const type = value === null ? 'null' : typeof value;
     super(
-      `LazyLayers cannot serialize a value of type ${type}. `
-      + 'Common causes are circular references, functions and class instances '
-      + 'with custom prototypes. The value was not written to L2 or broadcast.',
+      `LazyLayers cannot serialize a value of type ${type}. ` +
+        'Common causes are circular references, functions and class instances ' +
+        'with custom prototypes. The value was not written to L2 or broadcast.',
     );
     this.name = 'CacheSerializationError';
     this.valueType = type;
@@ -235,10 +237,7 @@ export function shouldGzip(packedLength: number, compressedLength: number): bool
 }
 
 function isDebugJsonMode(): boolean {
-  return (
-    process.env.CACHE_FORMAT === 'json' ||
-    process.env.CACHE_DEBUG_SERIALIZATION === 'true'
-  );
+  return process.env.CACHE_FORMAT === 'json' || process.env.CACHE_DEBUG_SERIALIZATION === 'true';
 }
 
 function withPrefix(prefix: Buffer, payload: Buffer | Uint8Array): Buffer {
@@ -249,7 +248,10 @@ function withPrefix(prefix: Buffer, payload: Buffer | Uint8Array): Buffer {
 /**
  * Serialize and return rich stats. `serialize` is just a convenience wrapper around `.buffer`.
  */
-export function serializeWithStats(value: unknown, options: SerializeOptions = {}): SerializedCacheValue {
+export function serializeWithStats(
+  value: unknown,
+  options: SerializeOptions = {},
+): SerializedCacheValue {
   if (options.format !== undefined && options.format !== 'json' && options.format !== 'msgpack') {
     throw new TypeError('format must be json or msgpack');
   }
@@ -436,9 +438,14 @@ const DECODE_MISS: DecodedCacheRecord = Object.freeze({ hit: false });
 // Binary views must not expose a retained cache buffer to caller mutation.
 // Public one-argument deserialize continues using the legacy unpacker below.
 const strictUnpackr = new Unpackr({ useRecords: false, structuredClone: false, copyBuffers: true });
-const validUtf8Range = (input: Uint8Array, start: number, end: number): boolean => isUtf8(input.subarray(start, end));
+const validUtf8Range = (input: Uint8Array, start: number, end: number): boolean =>
+  isUtf8(input.subarray(start, end));
 
-function unpackChecked(payload: Buffer, limits: ResolvedDecodeLimits, legacySentinel = false): DecodedCacheRecord {
+function unpackChecked(
+  payload: Buffer,
+  limits: ResolvedDecodeLimits,
+  legacySentinel = false,
+): DecodedCacheRecord {
   if (!isSafeMessagePack(payload, limits, validUtf8Range)) return DECODE_MISS;
   const value = strictUnpackr.unpack(payload);
   return { hit: true, value: legacySentinel ? unwrapSentinel(value) : value };
@@ -449,10 +456,15 @@ function unpackChecked(payload: Buffer, limits: ResolvedDecodeLimits, legacySent
  * a valid null is a hit. Limits and structural lengths are checked before a
  * native decoder or msgpackr can allocate from untrusted metadata.
  */
-export function decodeCacheRecord(raw: Uint8Array, options: DeserializeOptions = {}): DecodedCacheRecord {
+export function decodeCacheRecord(
+  raw: Uint8Array,
+  options: DeserializeOptions = {},
+): DecodedCacheRecord {
   const limits = resolveDecodeLimits(options);
   if (!(raw instanceof Uint8Array) || raw.byteLength > limits.maxEncodedBytes) return DECODE_MISS;
-  const buffer = Buffer.isBuffer(raw) ? raw : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  const buffer = Buffer.isBuffer(raw)
+    ? raw
+    : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
   try {
     if (buffer.byteLength >= PREFIX_LEN) {
       const tag = buffer.toString('ascii', 0, PREFIX_LEN);
@@ -470,7 +482,9 @@ export function decodeCacheRecord(raw: Uint8Array, options: DeserializeOptions =
         return unpackChecked(body, limits);
       }
       if (tag === HC1_JSON_TAG) {
-        return isSafeJson(body, limits) && isUtf8(body) ? { hit: true, value: JSON.parse(body.toString('utf8')) } : DECODE_MISS;
+        return isSafeJson(body, limits) && isUtf8(body)
+          ? { hit: true, value: JSON.parse(body.toString('utf8')) }
+          : DECODE_MISS;
       }
     }
     if (hasPrefix(buffer, PREFIX_FAMILY)) return DECODE_MISS;
@@ -479,11 +493,15 @@ export function decodeCacheRecord(raw: Uint8Array, options: DeserializeOptions =
     try {
       const result = unpackChecked(buffer, limits, true);
       if (result.hit) return result;
-    } catch { /* a JSON record may still be valid */ }
+    } catch {
+      /* a JSON record may still be valid */
+    }
     return isSafeJson(buffer, limits) && isUtf8(buffer)
       ? { hit: true, value: unwrapSentinel(JSON.parse(buffer.toString('utf8'))) }
       : DECODE_MISS;
-  } catch { return DECODE_MISS; }
+  } catch {
+    return DECODE_MISS;
+  }
 }
 
 /**
@@ -509,7 +527,11 @@ export function deserialize(raw: unknown, options?: DeserializeOptions): unknown
       const bytes = Buffer.from(raw, 'utf8');
       if (raw === NULL_SENTINEL) return null;
       if (!isSafeJson(bytes, limits)) return null;
-      try { return unwrapSentinel(JSON.parse(raw)); } catch { return raw; }
+      try {
+        return unwrapSentinel(JSON.parse(raw));
+      } catch {
+        return raw;
+      }
     }
   }
   if (raw === null || raw === undefined) return null;

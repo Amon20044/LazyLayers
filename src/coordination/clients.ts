@@ -80,7 +80,11 @@ export interface DurableObjectCoordinationOptions {
  */
 export function durableObjectCoordination(options: DurableObjectCoordinationOptions): Coordination {
   const { namespace, locationHint } = options;
-  if (!namespace || typeof namespace.get !== 'function' || typeof namespace.idFromName !== 'function') {
+  if (
+    !namespace ||
+    typeof namespace.get !== 'function' ||
+    typeof namespace.idFromName !== 'function'
+  ) {
     throw new TypeError('durableObjectCoordination needs a Durable Object namespace binding');
   }
   const shards = Math.max(1, Math.floor(options.shards ?? 4));
@@ -91,16 +95,22 @@ export function durableObjectCoordination(options: DurableObjectCoordinationOpti
   async function call<T>(index: number, op: CoordinationOperation, args: unknown[]): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return (await namespace.get(namespace.idFromName(objectName(index)), stubOptions).exec(op, args)) as T;
+        return (await namespace
+          .get(namespace.idFromName(objectName(index)), stubOptions)
+          .exec(op, args)) as T;
       } catch (error) {
         const e = error as { retryable?: boolean; overloaded?: boolean };
-        if (attempt >= 2 || !COORDINATION_READS.has(op) || !e?.retryable || e?.overloaded) throw error;
+        if (attempt >= 2 || !COORDINATION_READS.has(op) || !e?.retryable || e?.overloaded)
+          throw error;
       }
     }
   }
 
   /** One call per shard that holds some of the keys; results come back per shard. */
-  async function grouped<T>(op: CoordinationOperation, keys: string[]): Promise<{ positions: number[]; result: T }[]> {
+  async function grouped<T>(
+    op: CoordinationOperation,
+    keys: string[],
+  ): Promise<{ positions: number[]; result: T }[]> {
     const groups = new Map<number, { keys: string[]; positions: number[] }>();
     keyList(keys).forEach((key, position) => {
       const index = shardOf(key);
@@ -110,7 +120,10 @@ export function durableObjectCoordination(options: DurableObjectCoordinationOpti
       group.positions.push(position);
     });
     return Promise.all(
-      [...groups.entries()].map(async ([index, group]) => ({ positions: group.positions, result: await call<T>(index, op, [group.keys]) })),
+      [...groups.entries()].map(async ([index, group]) => ({
+        positions: group.positions,
+        result: await call<T>(index, op, [group.keys]),
+      })),
     );
   }
 
@@ -121,7 +134,8 @@ export function durableObjectCoordination(options: DurableObjectCoordinationOpti
     get: (key) => call<Uint8Array | null>(shardOf(key), 'cacheGet', [key]),
     set: (key, value, ttlMs) => call<boolean>(shardOf(key), 'cacheSet', [key, value, ttlMs]),
     delete: async (keys) => sum((await grouped<number>('cacheDelete', keys)).map((g) => g.result)),
-    deletePattern: async (pattern) => sum(await everyShard<number>('cacheDeletePattern', [pattern])),
+    deletePattern: async (pattern) =>
+      sum(await everyShard<number>('cacheDeletePattern', [pattern])),
     clear: async () => sum(await everyShard<number>('cacheClear', [])),
     size: async () => sum(await everyShard<number>('cacheSize', [])),
   };
@@ -138,10 +152,12 @@ export function durableObjectCoordination(options: DurableObjectCoordinationOpti
       }
       return values;
     },
-    set: (key, value, setOptions?: CoordinationSetOptions) => call<boolean>(shardOf(key), 'set', [key, String(value), setOptions ?? {}]),
+    set: (key, value, setOptions?: CoordinationSetOptions) =>
+      call<boolean>(shardOf(key), 'set', [key, String(value), setOptions ?? {}]),
     del: async (keys) => sum((await grouped<number>('del', keys)).map((g) => g.result)),
     delIfEquals: (key, value) => call<boolean>(shardOf(key), 'delIfEquals', [key, String(value)]),
-    incr: (key, counterOptions?: CoordinationCounterOptions) => call<CoordinationCounter>(shardOf(key), 'incr', [key, counterOptions ?? {}]),
+    incr: (key, counterOptions?: CoordinationCounterOptions) =>
+      call<CoordinationCounter>(shardOf(key), 'incr', [key, counterOptions ?? {}]),
     pttl: (key) => call<number>(shardOf(key), 'pttl', [key]),
     ping: async () => (await everyShard<string>('ping', [])).every((reply) => reply === 'PONG'),
     cacheTier: () => tier,
@@ -188,7 +204,10 @@ export function mongoCoordination(options: MongoCoordinationOptions): Coordinati
     backend: 'mongo',
 
     async get(key) {
-      const doc = await collection().findOne({ _id: key, ...liveFilter(now()) }, { projection: { v: 1 } });
+      const doc = await collection().findOne(
+        { _id: key, ...liveFilter(now()) },
+        { projection: { v: 1 } },
+      );
       return doc ? String(doc.v) : null;
     },
 
@@ -210,7 +229,9 @@ export function mongoCoordination(options: MongoCoordinationOptions): Coordinati
       }
       // Matches only an expired key; a live one makes the upsert collide on _id (= held).
       try {
-        await collection().updateOne({ _id: key, exp: { $lte: new Date(t) } }, update, { upsert: true });
+        await collection().updateOne({ _id: key, exp: { $lte: new Date(t) } }, update, {
+          upsert: true,
+        });
         return true;
       } catch (error) {
         if ((error as { code?: number })?.code === 11000) return false;
@@ -220,13 +241,20 @@ export function mongoCoordination(options: MongoCoordinationOptions): Coordinati
 
     async del(keys) {
       if (!keyList(keys).length) return 0;
-      const { deletedCount } = await collection().deleteMany({ _id: { $in: keys }, ...liveFilter(now()) });
+      const { deletedCount } = await collection().deleteMany({
+        _id: { $in: keys },
+        ...liveFilter(now()),
+      });
       await collection().deleteMany({ _id: { $in: keys } }); // expired leftovers
       return deletedCount;
     },
 
     async delIfEquals(key, value) {
-      const { deletedCount } = await collection().deleteOne({ _id: key, v: String(value), ...liveFilter(now()) });
+      const { deletedCount } = await collection().deleteOne({
+        _id: key,
+        v: String(value),
+        ...liveFilter(now()),
+      });
       return deletedCount === 1;
     },
 
@@ -234,7 +262,10 @@ export function mongoCoordination(options: MongoCoordinationOptions): Coordinati
       if (!Number.isSafeInteger(by)) throw new TypeError('incr "by" must be a safe integer');
       const t = now();
       const isLive = {
-        $and: [{ $ne: [{ $type: '$exp' }, 'missing'] }, { $or: [{ $eq: ['$exp', null] }, { $gt: ['$exp', new Date(t)] }] }],
+        $and: [
+          { $ne: [{ $type: '$exp' }, 'missing'] },
+          { $or: [{ $eq: ['$exp', null] }, { $gt: ['$exp', new Date(t)] }] },
+        ],
       };
       const update = [
         { $set: { _live: isLive } },
@@ -248,10 +279,17 @@ export function mongoCoordination(options: MongoCoordinationOptions): Coordinati
       ];
       for (let attempt = 1; ; attempt++) {
         try {
-          const doc = await collection().findOneAndUpdate({ _id: key }, update, { upsert: true, returnDocument: 'after', projection: { v: 1, exp: 1 } });
+          const doc = await collection().findOneAndUpdate({ _id: key }, update, {
+            upsert: true,
+            returnDocument: 'after',
+            projection: { v: 1, exp: 1 },
+          });
           // Drivers before v6 wrap the document as { value }.
           const result = doc && 'v' in doc ? doc : doc?.value;
-          return { value: Number(result.v), expiresAt: result.exp ? new Date(result.exp).getTime() : null };
+          return {
+            value: Number(result.v),
+            expiresAt: result.exp ? new Date(result.exp).getTime() : null,
+          };
         } catch (error) {
           // Two first increments of one key race to insert it; the loser retries as an update.
           if ((error as { code?: number })?.code !== 11000 || attempt >= 3) throw error;
@@ -261,7 +299,10 @@ export function mongoCoordination(options: MongoCoordinationOptions): Coordinati
 
     async pttl(key) {
       const t = now();
-      const doc = await collection().findOne({ _id: key, ...liveFilter(t) }, { projection: { exp: 1 } });
+      const doc = await collection().findOne(
+        { _id: key, ...liveFilter(t) },
+        { projection: { exp: 1 } },
+      );
       if (!doc) return -2;
       return doc.exp ? new Date(doc.exp).getTime() - t : -1;
     },
