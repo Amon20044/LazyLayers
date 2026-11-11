@@ -30,16 +30,28 @@ export class FrequencySketch {
 
   /** Count one access to `key`. */
   record(key: string | number): void {
+    this.recordIndex(sketchIndex(key));
+  }
+
+  /**
+   * Count one access to the key at `index` (from {@link sketchIndex}). Lets a
+   * store hash a resident key once and count its hits without hashing again.
+   */
+  recordIndex(index: number): void {
     this.accesses += 1;
     if (this.accesses % DECAY_INTERVAL === 0) this.decay();
-    const index = hashKey(key);
     const count = this.counters[index] as number;
     if (count < 255) this.counters[index] = count + 1;
   }
 
   /** Estimated recent accesses to `key`, at least 1. */
   estimate(key: string | number): number {
-    return Math.max(1, this.counters[hashKey(key)] as number);
+    return this.estimateIndex(sketchIndex(key));
+  }
+
+  /** Estimated recent accesses to the key at `index` (from {@link sketchIndex}), at least 1. */
+  estimateIndex(index: number): number {
+    return Math.max(1, this.counters[index] as number);
   }
 
   private decay(): void {
@@ -51,7 +63,8 @@ export class FrequencySketch {
   }
 }
 
-function hashKey(key: string | number): number {
+/** The counter a key maps to. Stable for a key; fits in 16 bits. */
+export function sketchIndex(key: string | number): number {
   const text = String(key);
   let hash = typeof key === 'number' ? FNV_OFFSET_NUMBER : FNV_OFFSET_STRING;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), FNV_PRIME);
