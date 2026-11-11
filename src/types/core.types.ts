@@ -36,6 +36,24 @@ export interface CacheLevelOptions {
    * or a factory such as `sievePolicy({ maxVisits: 3 })`.
    */
   policy?: EvictionPolicyOption;
+  /**
+   * L1 only. `'encoded'` (default) keeps values in wire form: every read returns
+   * a private copy and byte accounting is exact. `'reference'` keeps the object
+   * itself and returns that same object to every caller without decoding,
+   * which is several times faster; callers must not modify returned values.
+   */
+  valueMode?: 'encoded' | 'reference';
+  /**
+   * L1 `reference` mode only. Estimated bytes of a value, charged to the memory
+   * budget. Defaults to the value's encoded size, measured once when stored.
+   */
+  sizeOf?: (value: unknown) => number;
+  /**
+   * L1 `reference` mode only. Deep-freeze stored values so an accidental
+   * mutation fails loudly instead of changing what other callers read.
+   * Defaults to true unless `NODE_ENV` is `production`.
+   */
+  freezeValues?: boolean;
 }
 
 export interface CacheLoaderContext {
@@ -204,6 +222,7 @@ export interface KeyInspection {
   compressionRatio: number;
   /** Wire encoding (`legacy` = unprefixed buffer). */
   encoding:
+    | 'reference'
     | 'msgpack'
     | 'msgpack-gzip'
     | 'msgpack-zstd'

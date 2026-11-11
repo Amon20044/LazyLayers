@@ -88,6 +88,7 @@ export type {
   MemoryLimit,
   MemoryStoreStats,
   EncodedEntry,
+  L1ValueMode,
   BuiltInEvictionPolicyName,
   EvictionPolicy,
   EvictionPolicyFactory,

@@ -53,7 +53,7 @@ export {
   OriginLoadOverloadError,
 } from './originLoadGate.js';
 export { MemoryStore } from './memoryStore.js';
-export type { EncodedEntry, MemoryStoreStats } from './memoryStore.js';
+export type { EncodedEntry, L1ValueMode, MemoryStoreStats } from './memoryStore.js';
 export {
   DEFAULT_EVICTION_POLICY,
   FifoPolicy,

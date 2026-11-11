@@ -1,4 +1,5 @@
 import { coarseNow } from '../memory/coarseClock.js';
+import { deepFreeze } from '../memory/deepFreeze.js';
 import { FREQUENCY_SKETCH_BYTES, FrequencySketch, sketchIndex } from '../memory/frequencySketch.js';
 import { resolveEvictionPolicy } from '../memory/policies/registry.js';
 import type { EvictionPolicy } from '../memory/policies/types.js';
@@ -53,6 +54,23 @@ const ENCODING_BY_TAG: Readonly<Record<string, KeyInspection['encoding']>> = {
   HC1S: 'msgpack-snappy',
 };
 
+/** Outcome of {@link MemoryStore.makeRoom}. */
+const REJECTED = -1;
+const INSERTED = 0;
+const REPLACED = 1;
+type RoomOutcome = typeof REJECTED | typeof INSERTED | typeof REPLACED;
+
+/**
+ * How the built-in L1 keeps values.
+ *
+ * - `encoded`: in HC1 wire form. Every read decodes a private copy, so callers
+ *   can never affect each other or the cache, and byte accounting is exact.
+ * - `reference`: the object itself. A read returns the same object to every
+ *   caller with no decoding, which is several times faster. Callers must
+ *   treat returned values as read-only; see `freezeValues`.
+ */
+export type L1ValueMode = 'encoded' | 'reference';
+
 export interface MemoryStoreStats {
   retainedBytes: number;
   entries: number;
@@ -84,6 +102,13 @@ const now = coarseNow;
 export const storeTrustedEncoded: unique symbol = Symbol('lazy-layers.storeTrustedEncoded');
 
 /**
+ * Package-internal write of an already-decoded value. In `reference` mode the
+ * object is stored as is; in `encoded` mode it is encoded first.
+ * `payloadBytes`, when known, is the value's encoded size and saves measuring it.
+ */
+export const storeReference: unique symbol = Symbol('lazy-layers.storeReference');
+
+/**
  * The built-in L1: encoded values in process memory, bounded by entry count
  * and by a byte budget shared with every other store in the process.
  *
@@ -100,7 +125,11 @@ export class MemoryStore<K extends CacheKey, V>
   readonly encodedFormat = 'lazy-layers-hc1' as const;
   readonly memoryBudget: MemoryBudget;
 
-  private readonly table: SlotTable<K, Buffer>;
+  /** How values are kept; see {@link L1ValueMode}. */
+  readonly valueMode: L1ValueMode;
+
+  /** Stored bytes (`encoded` mode) or the values themselves (`reference` mode). */
+  private readonly table: SlotTable<K, unknown>;
   /** Uncompressed size of each entry, or 0 when unknown. */
   private originalBytes: Float64Array;
   /** 1 when the slot's bytes are known to be well formed; see {@link storeTrustedEncoded}. */
@@ -112,6 +141,8 @@ export class MemoryStore<K extends CacheKey, V>
   private readonly maxEntryBytes: number | undefined;
   private readonly admissionEnabled: boolean;
   private readonly decodeLimits: ResolvedDecodeLimits;
+  private readonly sizeOf: ((value: unknown) => number) | undefined;
+  private readonly freezeValues: boolean;
   private readonly unregister: () => void;
   private sketch: FrequencySketch | undefined;
   private sweepCursor = 1;
@@ -132,10 +163,14 @@ export class MemoryStore<K extends CacheKey, V>
     this.maxEntries = validateMaxEntries(l1?.maxEntries ?? DEFAULT_L1_MAX_ENTRIES);
     this.maxEntryBytes = validateMaxEntryBytes(l1?.admission?.maxEntryBytes);
     this.admissionEnabled = l1?.admission?.enabled !== false;
+    this.valueMode = validateValueMode(l1?.valueMode);
+    this.sizeOf = l1?.sizeOf;
+    this.freezeValues =
+      this.valueMode === 'reference' && (l1?.freezeValues ?? process.env.NODE_ENV !== 'production');
     this.ttl({});
 
     const createPolicy = resolveEvictionPolicy(l1?.policy);
-    this.table = new SlotTable<K, Buffer>(this.maxEntries, (capacity) => this.growSlots(capacity));
+    this.table = new SlotTable<K, unknown>(this.maxEntries, (capacity) => this.growSlots(capacity));
     this.originalBytes = new Float64Array(this.table.capacity);
     this.trusted = new Uint8Array(this.table.capacity);
     this.sketchSlots = new Uint16Array(this.table.capacity);
@@ -156,6 +191,12 @@ export class MemoryStore<K extends CacheKey, V>
    */
   lastReadBuffer: Buffer | undefined;
 
+  /**
+   * Encoded (uncompressed) size of the entry returned by the last successful
+   * {@link getSync}, or 0 when unknown. Package-internal, like {@link lastReadBuffer}.
+   */
+  lastReadBytes = 0;
+
   /** Name of the configured eviction policy. */
   get policyName(): string {
     return this.policy.name;
@@ -166,6 +207,10 @@ export class MemoryStore<K extends CacheKey, V>
     this.ttl(options);
     if (value === undefined) {
       this.removeKey(key);
+      return;
+    }
+    if (this.valueMode === 'reference') {
+      this.storeValue(key, value, options, undefined);
       return;
     }
 
@@ -186,6 +231,16 @@ export class MemoryStore<K extends CacheKey, V>
     options: CacheOptions = {},
     originalBytes?: number,
   ): Promise<void> {
+    if (this.valueMode === 'reference') {
+      const decoded = decodeCacheRecord(buffer, this.decodeLimits);
+      if (!decoded.hit) {
+        this.removeKey(key);
+        this.rejected += 1;
+        return;
+      }
+      this.storeValue(key, decoded.value, options, originalBytes ?? buffer.byteLength);
+      return;
+    }
     this.storeEncoded(key, buffer, options, originalBytes, false);
   }
 
@@ -196,7 +251,45 @@ export class MemoryStore<K extends CacheKey, V>
     options: CacheOptions = {},
     originalBytes?: number,
   ): void {
+    if (this.valueMode === 'reference') {
+      const value = decodeTrustedRecord(
+        Buffer.isBuffer(buffer)
+          ? buffer
+          : Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength),
+        this.decodeLimits.maxDecodedBytes,
+      );
+      if (value === UNDECODABLE) {
+        this.removeKey(key);
+        this.rejected += 1;
+        return;
+      }
+      this.storeValue(key, value, options, originalBytes ?? buffer.byteLength);
+      return;
+    }
     this.storeEncoded(key, buffer, options, originalBytes, true);
+  }
+
+  /** See {@link storeReference}. Synchronous: the entry is committed when this returns. */
+  [storeReference](key: K, value: V, options: CacheOptions = {}, payloadBytes?: number): void {
+    if (this.closed) return;
+    this.ttl(options);
+    if (value === undefined) {
+      this.removeKey(key);
+      return;
+    }
+    if (this.valueMode === 'reference') {
+      this.storeValue(key, value, options, payloadBytes);
+      return;
+    }
+    let encoded: SerializedCacheValue;
+    try {
+      encoded = serializeWithStats(value, this.codecOptions(options));
+    } catch {
+      this.removeKey(key);
+      this.rejected += 1;
+      return;
+    }
+    this.storeEncoded(key, encoded.buffer, options, encoded.originalBytes, true);
   }
 
   async get(key: K): Promise<V | undefined> {
@@ -214,6 +307,8 @@ export class MemoryStore<K extends CacheKey, V>
     this.lastReadBuffer = undefined;
     const slot = this.liveSlot(key, true);
     if (slot === 0) return undefined;
+    this.lastReadBytes = this.originalBytes[slot] as number;
+    if (this.valueMode === 'reference') return this.table.values[slot] as V;
     const buffer = this.table.values[slot] as Buffer;
 
     if (this.trusted[slot] === 1) {
@@ -244,6 +339,20 @@ export class MemoryStore<K extends CacheKey, V>
     if (slot === 0) return undefined;
     const table = this.table;
     const original = this.originalBytes[slot] as number;
+    if (this.valueMode === 'reference') {
+      // Encoded on demand; a value that cannot be encoded has no wire form to share.
+      let encoded: SerializedCacheValue;
+      try {
+        encoded = serializeWithStats(table.values[slot], this.codecOptions({}));
+      } catch {
+        return undefined;
+      }
+      return {
+        buffer: encoded.buffer,
+        ttlRemainingMs: remainingMs(table.expiresAt[slot] as number),
+        originalBytes: encoded.originalBytes,
+      };
+    }
     return {
       buffer: Buffer.from(table.values[slot] as Buffer),
       ttlRemainingMs: remainingMs(table.expiresAt[slot] as number),
@@ -258,8 +367,15 @@ export class MemoryStore<K extends CacheKey, V>
    * buffer belongs to the store: it must not be modified or retained.
    */
   readBufferSync(key: K): Buffer | undefined {
+    if (this.valueMode === 'reference') return undefined;
     const slot = this.liveSlot(key, true);
     return slot === 0 ? undefined : (this.table.values[slot] as Buffer);
+  }
+
+  /** Encoded (uncompressed) size of a live entry, or 0 when absent or unknown. Not a hit. */
+  payloadBytesOf(key: K): number {
+    const slot = this.table.slotOf(key);
+    return slot === 0 ? 0 : (this.originalBytes[slot] as number);
   }
 
   async getOrSet(
@@ -365,17 +481,73 @@ export class MemoryStore<K extends CacheKey, V>
   ): void {
     if (this.closed) return;
     const ttlMs = this.ttl(options);
-    const budget = this.memoryBudget;
-    const table = this.table;
-    const bytes = buffer.byteLength + Buffer.byteLength(String(key)) * 2 + ENTRY_OVERHEAD_BYTES;
-    const target = budget.targetBytes;
+    const bytes = chargedBytes(key, buffer.byteLength);
+    const outcome = this.makeRoom(key, bytes);
+    if (outcome === REJECTED) return;
 
-    // Reject before allocating or evicting anything. A rejected replacement
-    // must not leave the previous value readable.
-    if (bytes > this.entryByteLimit() || bytes > target || budget.pressureState !== 'normal') {
+    let owned: Buffer;
+    try {
+      // An unpooled, exact-size copy: a small view must not keep a larger
+      // backing allocation alive, and callers keep ownership of their buffer.
+      owned = Buffer.allocUnsafeSlow(buffer.byteLength);
+      owned.set(buffer);
+    } catch (error) {
+      this.memoryBudget.release(bytes, 'fresh');
+      throw error;
+    }
+    this.insertEntry(key, owned, ttlMs, bytes, validOriginalBytes(originalBytes), trusted, outcome);
+  }
+
+  private storeValue(
+    key: K,
+    value: unknown,
+    options: CacheOptions,
+    payloadBytes: number | undefined,
+  ): void {
+    if (this.closed) return;
+    const ttlMs = this.ttl(options);
+    const size = payloadBytes ?? this.measure(value);
+    if (size === undefined) {
       this.removeKey(key);
       this.rejected += 1;
       return;
+    }
+    const bytes = chargedBytes(key, size);
+    const outcome = this.makeRoom(key, bytes);
+    if (outcome === REJECTED) return;
+    if (this.freezeValues) deepFreeze(value);
+    this.insertEntry(key, value, ttlMs, bytes, size, true, outcome);
+  }
+
+  /** Estimated bytes of a reference-mode value: `sizeOf`, else its encoded size. */
+  private measure(value: unknown): number | undefined {
+    if (this.sizeOf) {
+      const size = this.sizeOf(value);
+      return Number.isFinite(size) && size >= 0 ? Math.ceil(size) : undefined;
+    }
+    try {
+      return serializeWithStats(value, UNCOMPRESSED).originalBytes;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Decide whether an entry of `bytes` can be stored under `key`, and make room
+   * for it: remove the previous entry, evict, and reserve the bytes.
+   *
+   * Rejection happens before anything is allocated or evicted, and a rejected
+   * replacement removes the previous value, so it can never be read again.
+   */
+  private makeRoom(key: K, bytes: number): RoomOutcome {
+    const budget = this.memoryBudget;
+    const table = this.table;
+    const target = budget.targetBytes;
+
+    if (bytes > this.entryByteLimit() || bytes > target || budget.pressureState !== 'normal') {
+      this.removeKey(key);
+      this.rejected += 1;
+      return REJECTED;
     }
 
     const priorSlot = this.liveSlot(key, false);
@@ -390,38 +562,38 @@ export class MemoryStore<K extends CacheKey, V>
       !this.worthAdmitting(key, bytes)
     ) {
       this.rejected += 1;
-      return;
+      return REJECTED;
     }
 
     if (priorSlot !== 0) this.removeSlot(priorSlot);
     this.sweepExpired(EXPIRY_SWEEP_SLOTS_PER_WRITE);
     if (table.size >= this.maxEntries && !this.evictOne()) {
       this.rejected += 1;
-      return;
+      return REJECTED;
     }
     if (!this.reserveWithEviction(bytes)) {
       this.rejected += 1;
-      return;
+      return REJECTED;
     }
+    return priorSlot === 0 ? INSERTED : REPLACED;
+  }
 
-    let owned: Buffer;
-    try {
-      // An unpooled, exact-size copy: a small view must not keep a larger
-      // backing allocation alive, and callers keep ownership of their buffer.
-      owned = Buffer.allocUnsafeSlow(buffer.byteLength);
-      owned.set(buffer);
-    } catch (error) {
-      budget.release(bytes, 'fresh');
-      throw error;
-    }
-
-    const slot = table.insert(key, owned, now() + ttlMs, bytes);
-    this.originalBytes[slot] = validOriginalBytes(originalBytes);
+  private insertEntry(
+    key: K,
+    stored: unknown,
+    ttlMs: number,
+    bytes: number,
+    originalBytes: number,
+    trusted: boolean,
+    outcome: RoomOutcome,
+  ): void {
+    const slot = this.table.insert(key, stored, now() + ttlMs, bytes);
+    this.originalBytes[slot] = originalBytes;
     this.trusted[slot] = trusted ? 1 : 0;
     if (this.sketch) this.sketchSlots[slot] = sketchIndex(key);
     this.policy.onInsert(slot);
     // An overwrite is a use of the key: it keeps the popularity it had.
-    if (priorSlot !== 0) this.policy.onHit(slot);
+    if (outcome === REPLACED) this.policy.onHit(slot);
     this.bytes += bytes;
     this.admitted += 1;
   }
@@ -559,6 +731,9 @@ export class MemoryStore<K extends CacheKey, V>
     includeValues: boolean,
     maxValueBytes: number,
   ): KeyInspection {
+    if (this.valueMode === 'reference') {
+      return this.describeReference(rawKey, slot, clock, includeValues, maxValueBytes);
+    }
     const buffer = this.table.values[slot] as Buffer;
     const knownOriginal = this.originalBytes[slot] as number;
     const originalBytes = knownOriginal > 0 ? knownOriginal : buffer.byteLength;
@@ -592,6 +767,32 @@ export class MemoryStore<K extends CacheKey, V>
     return inspection;
   }
 
+  private describeReference(
+    rawKey: K,
+    slot: number,
+    clock: number,
+    includeValues: boolean,
+    maxValueBytes: number,
+  ): KeyInspection {
+    const size = this.originalBytes[slot] as number;
+    const remaining = (this.table.expiresAt[slot] as number) - clock;
+    const inspection: KeyInspection = {
+      key: String(rawKey),
+      ttlRemainingMs: Number.isFinite(remaining) ? remaining : -1,
+      serializedBytes: size,
+      deserializedBytes: size,
+      compressionRatio: 0,
+      encoding: 'reference',
+    };
+    if (!includeValues) return inspection;
+    if (!Number.isFinite(maxValueBytes) || maxValueBytes < 1 || size > maxValueBytes) {
+      inspection.truncated = true;
+    } else {
+      inspection.value = this.table.values[slot];
+    }
+    return inspection;
+  }
+
   private entryByteLimit(): number {
     return (
       this.maxEntryBytes ??
@@ -615,6 +816,19 @@ export class MemoryStore<K extends CacheKey, V>
   private codecOptions(options: CacheOptions): SerializeOptions {
     return options.levels?.L1?.codec ?? this.options.levels?.L1?.codec ?? {};
   }
+}
+
+/** Measures a reference-mode value at its plain encoded size; compression would understate memory. */
+const UNCOMPRESSED: SerializeOptions = { compression: 'none' };
+
+/** Bytes charged for an entry: its payload, the key (UTF-16 in memory) and fixed overhead. */
+function chargedBytes(key: CacheKey, payloadBytes: number): number {
+  return payloadBytes + Buffer.byteLength(String(key)) * 2 + ENTRY_OVERHEAD_BYTES;
+}
+
+function validateValueMode(mode: L1ValueMode | undefined): L1ValueMode {
+  if (mode === undefined || mode === 'encoded' || mode === 'reference') return mode ?? 'encoded';
+  throw new RangeError("L1 valueMode must be 'encoded' or 'reference'");
 }
 
 function sharedBudgetFor(options: CacheOptions): MemoryBudget {
