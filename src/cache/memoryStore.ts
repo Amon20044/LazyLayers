@@ -10,6 +10,7 @@ import type {
   EncodedCacheStore,
   InspectableStore,
   KeyInspection,
+  StoreDescription,
   StoreInspectOptions,
   StoreInspection,
 } from '../types/index.js';
@@ -200,6 +201,19 @@ export class MemoryStore<K extends CacheKey, V>
   /** Name of the configured eviction policy. */
   get policyName(): string {
     return this.policy.name;
+  }
+
+  describe(): StoreDescription {
+    return {
+      kind: 'memory',
+      label: `In-process memory (${this.policy.name}, ${this.valueMode})`,
+      details: {
+        policy: this.policy.name,
+        valueMode: this.valueMode,
+        maxEntries: this.maxEntries,
+        admission: this.admissionEnabled,
+      },
+    };
   }
 
   async set(key: K, value: V, options: CacheOptions = {}): Promise<void> {

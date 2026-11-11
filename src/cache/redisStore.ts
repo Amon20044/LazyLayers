@@ -1,6 +1,7 @@
 import type { Redis as RedisClient } from 'ioredis';
 
 import type {
+  StoreDescription,
   AtomicPublicationResult,
   CacheKey,
   CacheOptions,
@@ -274,6 +275,18 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     // multi-key contract, even when the client happens to expose
     // `defineCommand`.
     this.atomicPublicationSupported = this.useVersionedKeys && (hasEval || allScriptsRegistered);
+  }
+
+  describe(): StoreDescription {
+    return {
+      kind: 'redis',
+      label: 'Redis',
+      details: {
+        prefix: this.prefix,
+        keyLayout: this.keyLayout,
+        atomicPublication: this.atomicPublicationSupported,
+      },
+    };
   }
 
   async set(key: CacheKey, value: V, options: CacheOptions = {}): Promise<void> {

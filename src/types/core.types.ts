@@ -269,3 +269,33 @@ export interface InspectableStore {
 export function isInspectableStore(store: unknown): store is InspectableStore {
   return typeof (store as InspectableStore | undefined)?.inspect === 'function';
 }
+
+/** What a store reports about itself, for dashboards and configuration views. */
+export interface StoreDescription {
+  /** Short machine-readable kind, for example `memory`, `redis` or `cloudflare-kv`. */
+  kind: string;
+  /** Human-readable label, for example `In-process memory (sieve)`. */
+  label: string;
+  /** Plain-data settings worth showing; never credentials or values. */
+  details?: Record<string, string | number | boolean>;
+}
+
+/** Optional capability: a store that can describe itself. */
+export interface DescribableStore {
+  describe(): StoreDescription;
+}
+
+/** A store's description, or one derived from its class name when it has none. */
+export function describeStore(store: unknown): StoreDescription | undefined {
+  if (store === undefined || store === null) return undefined;
+  const describe = (store as Partial<DescribableStore>).describe;
+  if (typeof describe === 'function') {
+    try {
+      return describe.call(store);
+    } catch {
+      // fall through to the class name
+    }
+  }
+  const name = (store as object).constructor?.name ?? 'custom';
+  return { kind: 'custom', label: name };
+}

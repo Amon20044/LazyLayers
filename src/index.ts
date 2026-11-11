@@ -50,10 +50,12 @@ export type {
   KeyInspection,
   PatternEvent,
   SetEvent,
+  StoreDescription,
+  DescribableStore,
   StoreInspectOptions,
   StoreInspection,
 } from './types/index.js';
-export { isInspectableStore } from './types/index.js';
+export { describeStore, isInspectableStore } from './types/index.js';
 export type {
   CacheLayer,
   RedisCapabilityClient,
@@ -208,6 +210,8 @@ export {
   DEFAULT_OBSERVABILITY_ROUTE,
   OBSERVABILITY_SESSION_COOKIE,
   ObservabilityCollector,
+  Histogram,
+  LATENCY_BUCKETS_SECONDS,
   ObservabilityInspector,
   TELEMETRY_CHANNEL_NAME,
   createObservabilityHandler,

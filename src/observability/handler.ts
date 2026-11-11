@@ -101,6 +101,13 @@ export function createObservabilityHandler(
         case `${base}/api/overview`:
           sendJson(res, 200, collector.overview());
           return;
+        case `${base}/api/gauges`:
+          sendJson(res, 200, {
+            ...(await inspector.gauges()),
+            loaderLatency: collector.loaderLatency(),
+            staleHitsByReason: collector.staleHitsByReason(),
+          });
+          return;
         case `${base}/api/reset`:
           collector.reset();
           sendJson(res, 200, { message: 'metrics reset', ok: true });
@@ -129,7 +136,7 @@ export function createObservabilityHandler(
             sendJson(res, 404, { error: 'prometheus disabled' });
             return;
           }
-          const gauges = await inspector.sizes();
+          const gauges = await inspector.gauges();
           res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
           res.end(renderPrometheus(collector, options.prometheus.prefix, gauges));
           return;

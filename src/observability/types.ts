@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { CacheEvent } from '../cache/events.js';
+import type { StoreDescription } from '../types/index.js';
 
 /** Default route the dashboard is served under. */
 export const DEFAULT_OBSERVABILITY_ROUTE = '/__lazylayers';
@@ -280,10 +281,17 @@ export interface ConfigSnapshot {
   source: string;
   route: string;
   layers: {
-    l1: { enabled: boolean; inspectable: boolean; maxEntries?: number; ttlMs?: number };
+    l1: {
+      enabled: boolean;
+      inspectable: boolean;
+      description?: StoreDescription;
+      maxEntries?: number;
+      ttlMs?: number;
+    };
     l2: {
       enabled: boolean;
       inspectable: boolean;
+      description?: StoreDescription;
       prefix?: string;
       ttlMs?: number;
       useIndex?: boolean;

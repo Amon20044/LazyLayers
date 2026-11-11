@@ -6,8 +6,8 @@
  * - Theme Switcher (Light / Dark Mode with persistent localStorage)
  * - Official LazyLayers SVG mark in header
  * - Shadcn-grade Interactive Charts with real-time mouse-tracking crosshairs & floating tooltips
- * - Live Tier Traffic Distribution visualizer (L1 Memory vs L2 Redis vs In-Flight vs DB)
- * - Real-time auto-refreshing L1 Memory LRU Inspector & L2 Redis Explorer (with Table/Tree toggle)
+ * - Live Tier Traffic Distribution visualizer (L1 vs L2 vs In-Flight vs origin)
+ * - Real-time auto-refreshing L1 and L2 key explorers (with Table/Tree toggle), labelled by each store's describe()
  * - Millisecond-precision Live Event Stream with instant event-type filter badges
  * - Compression savings gauge and Lucide vector SVG icons
  * - Interactive hover tooltips on every single metric card
@@ -793,11 +793,11 @@ export function renderDashboard(base: string): string {
       </button>
       <button data-tab="l1">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-        <span>L1 / Memory LRU</span>
+        <span>L1 / <span class="layer-l1-label">Memory</span></span>
       </button>
       <button data-tab="l2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-        <span>L2 / Redis Store</span>
+        <span>L2 / <span class="layer-l2-label">Shared store</span></span>
       </button>
       <button data-tab="events">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/></svg>
@@ -877,14 +877,14 @@ export function renderDashboard(base: string): string {
           <span id="dist-total-label" style="font-size:11.5px; color:var(--text-muted);">0 total requests</span>
         </div>
         <div class="stacked-bar-container">
-          <div class="stacked-seg seg-l1" id="seg-l1" style="width: 0%;" title="L1 In-Memory Hits"></div>
-          <div class="stacked-seg seg-l2" id="seg-l2" style="width: 0%;" title="L2 Redis Hits"></div>
+          <div class="stacked-seg seg-l1" id="seg-l1" style="width: 0%;" title="L1 Hits"></div>
+          <div class="stacked-seg seg-l2" id="seg-l2" style="width: 0%;" title="L2 Hits"></div>
           <div class="stacked-seg seg-inflight" id="seg-inflight" style="width: 0%;" title="In-Flight Mutex Coalesced"></div>
           <div class="stacked-seg seg-db" id="seg-db" style="width: 0%;" title="Origin DB Cold Queries"></div>
         </div>
         <div class="dist-legend">
-          <div class="dist-legend-item"><span class="dist-legend-dot seg-l1"></span><span id="label-l1">L1 Memory: 0 (0%)</span></div>
-          <div class="dist-legend-item"><span class="dist-legend-dot seg-l2"></span><span id="label-l2">L2 Redis: 0 (0%)</span></div>
+          <div class="dist-legend-item"><span class="dist-legend-dot seg-l1"></span><span id="label-l1">L1: 0 (0%)</span></div>
+          <div class="dist-legend-item"><span class="dist-legend-dot seg-l2"></span><span id="label-l2">L2: 0 (0%)</span></div>
           <div class="dist-legend-item"><span class="dist-legend-dot seg-inflight"></span><span id="label-inflight">In-Flight: 0 (0%)</span></div>
           <div class="dist-legend-item"><span class="dist-legend-dot seg-db"></span><span id="label-db">Origin DB: 0 (0%)</span></div>
         </div>
@@ -892,14 +892,20 @@ export function renderDashboard(base: string): string {
 
       <!-- Secondary Metric Grid -->
       <div class="secondary-grid" id="secondary-grid"></div>
+
+      <!-- Engine: L1 policy, memory budget, loads in flight, loader latency -->
+      <div class="table-box" style="padding:16px; margin-top:14px;">
+        <div style="font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Engine</div>
+        <div class="secondary-grid" id="engine-grid"></div>
+      </div>
     </section>
 
     <!-- 2. L1 MEMORY INSPECTOR -->
     <section id="l1" class="section">
       <div class="header">
         <div class="header-title">
-          <h2>L1 In-Memory LRU Inspector</h2>
-          <p>Live peek into keys stored in RAM cache without altering LRU recency.</p>
+          <h2>L1 Inspector</h2>
+          <p><span class="layer-l1-label">In-process memory</span>. Read-only: inspecting keys does not count as a hit or change eviction order.</p>
         </div>
         <div class="header-actions">
           <button class="btn btn-sm" onclick="loadL1(true)">🔄 Refresh L1</button>
@@ -933,8 +939,8 @@ export function renderDashboard(base: string): string {
     <section id="l2" class="section">
       <div class="header">
         <div class="header-title">
-          <h2>L2 Redis Remote Store Explorer</h2>
-          <p>Real-time keys stored in Redis with size metrics and compression breakdown.</p>
+          <h2>L2 Explorer</h2>
+          <p><span class="layer-l2-label">Shared store</span>: keys with size metrics and compression breakdown.</p>
         </div>
         <div class="header-actions">
           <button class="btn btn-sm" id="l2-view-btn" onclick="toggleL2View()">Toggle View: Table</button>
@@ -1283,8 +1289,8 @@ window.__OBS_BASE__ = ${baseJson};
       document.getElementById("seg-db").style.width = dbPct.toFixed(1) + "%";
 
       document.getElementById("dist-total-label").textContent = totalHandled.toLocaleString() + " total requests";
-      document.getElementById("label-l1").textContent = "L1 Memory: " + l1Hits + " (" + l1Pct.toFixed(1) + "%)";
-      document.getElementById("label-l2").textContent = "L2 Redis: " + l2Hits + " (" + l2Pct.toFixed(1) + "%)";
+      document.getElementById("label-l1").textContent = "L1: " + l1Hits + " (" + l1Pct.toFixed(1) + "%)";
+      document.getElementById("label-l2").textContent = "L2: " + l2Hits + " (" + l2Pct.toFixed(1) + "%)";
       document.getElementById("label-inflight").textContent = "In-Flight: " + inflightSaved + " (" + infPct.toFixed(1) + "%)";
       document.getElementById("label-db").textContent = "Origin DB: " + originQueries + " (" + dbPct.toFixed(1) + "%)";
 
@@ -1300,9 +1306,9 @@ window.__OBS_BASE__ = ${baseJson};
         "Percentage of total read traffic resolved entirely from L1/L2 memory or in-flight deduplication without touching your database.",
         "(Hits + Inflight) / Total × 100%", shieldSvg);
 
-      heroHtml += heroCard("Direct Cache Hits", directHits.toLocaleString(), "L1 RAM / L2 Redis lookups",
+      heroHtml += heroCard("Direct Cache Hits", directHits.toLocaleString(), "L1 / L2 lookups",
         "Direct Cache Hits",
-        "Sub-millisecond reads served immediately from in-memory L1 LRU (<0.1ms) or remote L2 Redis (<1.5ms).",
+        "Reads served from the in-process L1 or the shared L2 without calling the origin.",
         "L1 Hits + L2 Hits", zapSvg);
 
       heroHtml += heroCard("In-Flight Coalesced", inflightSaved.toLocaleString(), "Thundering herd queries saved",
@@ -1344,10 +1350,10 @@ window.__OBS_BASE__ = ${baseJson};
         "Negative Caching (404s)", "Non-existent records cached to protect origin database against penetration attacks.");
 
       secHtml += metricItem("Circuit Breaker", c.l2Error > 0 ? "TRIPPED" : "CLOSED", "Resilience state",
-        "Circuit Breaker Status", "Fail-open resilience protecting Redis and Event Buses from cascading failures.");
+        "Circuit Breaker Status", "Fail-open resilience protecting the shared store and event bus from cascading failures.");
 
       secHtml += metricItem("Cluster Events", c.invalidationReceived.toLocaleString(), "Event bus messages",
-        "Cluster Sync Messages", "Cross-instance sync events received via Redis Pub/Sub, RabbitMQ, or NATS.");
+        "Cluster Sync Messages", "Cross-instance sync events received through the configured event bus.");
 
       document.getElementById("secondary-grid").innerHTML = secHtml;
 
@@ -1403,7 +1409,7 @@ window.__OBS_BASE__ = ${baseJson};
     });
   };
 
-  // ── L2 Redis Explorer (Table & Tree Views) ──
+  // ── L2 Explorer (Table & Tree Views) ──
   var l2Keys = [];
   window.toggleL2View = function () {
     l2ViewMode = l2ViewMode === "table" ? "tree" : "table";
@@ -1414,12 +1420,12 @@ window.__OBS_BASE__ = ${baseJson};
   function renderL2View() {
     var container = document.getElementById("l2-content");
     if (!l2Keys || l2Keys.length === 0) {
-      container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--text-muted);">No keys found in L2 Redis.</div>';
+      container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--text-muted);">No keys found in L2.</div>';
       return;
     }
 
     if (l2ViewMode === "table") {
-      var html = '<table><thead><tr><th>Redis Key</th><th>Encoding</th><th>Wire Size</th><th>Memory Size</th><th>Compression Savings</th><th>TTL Remaining</th><th>Value Preview</th></tr></thead><tbody>';
+      var html = '<table><thead><tr><th>Key</th><th>Encoding</th><th>Wire Size</th><th>Memory Size</th><th>Compression Savings</th><th>TTL Remaining</th><th>Value Preview</th></tr></thead><tbody>';
       html += l2Keys.map(rowFor).join("");
       html += '</tbody></table>';
       container.innerHTML = html;
@@ -1472,7 +1478,7 @@ window.__OBS_BASE__ = ${baseJson};
     var q = "/api/l2?limit=100" + (m ? "&match=" + encodeURIComponent(m) : "");
     api(q).then(function (r) {
       if (!r || !r.keys) {
-        document.getElementById("l2-info").textContent = "L2 Redis empty or not configured";
+        document.getElementById("l2-info").textContent = "L2 empty or not configured";
         l2Keys = [];
         renderL2View();
         return;
@@ -1481,7 +1487,7 @@ window.__OBS_BASE__ = ${baseJson};
       document.getElementById("l2-info").textContent = l2Keys.length + " keys loaded (total: " + r.size + ")";
       renderL2View();
     }).catch(function () {
-      document.getElementById("l2-info").textContent = "L2 Redis unavailable";
+      document.getElementById("l2-info").textContent = "L2 unavailable";
     });
   };
 
@@ -1565,10 +1571,58 @@ window.__OBS_BASE__ = ${baseJson};
     });
   }
 
+  // ── Layer labels from each store's describe() ──
+  function loadLayerLabels() {
+    api("/api/config").then(function (c) {
+      var labels = { l1: c.layers.l1.description, l2: c.layers.l2.description };
+      ["l1", "l2"].forEach(function (layer) {
+        var text = labels[layer] ? labels[layer].label : (c.layers[layer].enabled ? "Custom store" : "Not configured");
+        document.querySelectorAll(".layer-" + layer + "-label").forEach(function (el) { el.textContent = text; });
+      });
+    }).catch(function () {});
+  }
+
+  // ── Engine gauges ──
+  function ms(seconds) {
+    if (seconds == null) return "—";
+    if (!isFinite(seconds)) return "> 10 s";
+    return seconds < 1 ? (seconds * 1000).toFixed(seconds < 0.01 ? 1 : 0) + " ms" : seconds.toFixed(1) + " s";
+  }
+  function loadEngine() {
+    api("/api/gauges").then(function (g) {
+      var html = "";
+      if (g.l1) {
+        html += metricItem("Eviction policy", esc(g.l1.policy), esc(g.l1.valueMode || "encoded") + " values",
+          "L1 eviction policy", "Which resident entry leaves when L1 needs room. Configure with levels.L1.policy.");
+        html += metricItem("L1 memory", bytes(g.l1.retainedBytes), "of " + bytes(g.l1.budget.target) + " target",
+          "Bytes charged by L1", "Bytes L1 entries charge to the shared memory budget; the target drops under memory pressure.");
+        html += metricItem("Memory pressure", esc(g.l1.budget.pressureState), bytes(g.l1.budget.hardCap) + " cap",
+          "Memory pressure state", "normal, pressure or critical, from container and system memory signals.");
+        html += metricItem("L1 admissions", (g.l1.admitted || 0).toLocaleString(), (g.l1.rejected || 0).toLocaleString() + " rejected",
+          "Admission outcomes", "Writes L1 stored, and writes it declined to protect more valuable entries or the budget.");
+      }
+      if (g.runtime) {
+        html += metricItem("Loads in flight", g.runtime.inflightKeys.toLocaleString(), g.runtime.inflightFollowers.toLocaleString() + " waiting",
+          "In-flight loads", "Keys being loaded right now and the callers sharing those loads.");
+        html += metricItem("Invalidation", g.runtime.invalidationTrusted ? "trusted" : "reconciling", g.runtime.staleEntries.toLocaleString() + " fail-safe snapshots",
+          "Invalidation trust", "While the event bus is reconnecting, L1 is not read so a missed invalidation cannot be served.");
+      }
+      var lat = g.loaderLatency;
+      if (lat) {
+        html += metricItem("Loader p95", ms(lat.p95), "p50 " + ms(lat.p50) + " · p99 " + ms(lat.p99),
+          "Loader latency", "How long origin loads took, from bucketed measurements.");
+      }
+      document.getElementById("engine-grid").innerHTML = html;
+    }).catch(function () {});
+  }
+
   // ── Boot ──
   setTimeout(resizeCanvas, 60);
+  loadLayerLabels();
   loadOverview();
+  loadEngine();
   setInterval(loadOverview, 2000);
+  setInterval(loadEngine, 4000);
   connectSSE();
 })();
 </script>
