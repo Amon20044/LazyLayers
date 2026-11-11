@@ -134,6 +134,21 @@ export interface CacheOptions {
   timeouts?: TimeoutOptions;
   versioning?: VersioningOptions;
   distributedLock?: DistributedLockOptions;
+  /**
+   * Spread expiry: each write's TTL is scaled by a random factor in
+   * `[1 - ttlJitter, 1 + ttlJitter]`, the same factor for every layer. Keys
+   * written together then expire at different moments instead of all missing
+   * at once. A fraction from 0 (default, off) to below 1; 0.1 is typical.
+   */
+  ttlJitter?: number;
+  /**
+   * Serve a recently seen value immediately when it has expired, and refresh it
+   * once in the background. Callers never wait for the origin while a usable
+   * snapshot exists. The snapshot window is `failSafe.staleTtlMs` (30 s by
+   * default) from the last read; fail-safe must be enabled. Invalidated keys
+   * are never served this way. Default false.
+   */
+  staleWhileRevalidate?: boolean;
 }
 
 export interface CacheEntry<V> {

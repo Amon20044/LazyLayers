@@ -5,9 +5,15 @@ export interface CacheLoggerOptions {
   enabled?: boolean;
 }
 
-let loggerOptions: CacheLoggerOptions = {
-  env: process.env.NODE_ENV === 'production' ? 'production' : 'development',
-};
+let loggerOptions: CacheLoggerOptions = {};
+
+/**
+ * Debug lines are opt-in: `logging: { enabled: true }`, `logging: { env:
+ * 'development' }`, or the `LAZY_LAYERS_DEBUG` environment variable. Before 8.0
+ * they were printed whenever `NODE_ENV` was not `production`, which wrote a
+ * line for every cache hit.
+ */
+const DEBUG_FROM_ENVIRONMENT = /^(1|true|yes)$/i.test(process.env.LAZY_LAYERS_DEBUG ?? '');
 
 export function configureCacheLogger(options: CacheLoggerOptions = {}): void {
   loggerOptions = {
@@ -16,7 +22,9 @@ export function configureCacheLogger(options: CacheLoggerOptions = {}): void {
   };
 }
 
-export const isDebugEnabled = () => loggerOptions.enabled ?? loggerOptions.env !== 'production';
+export const isDebugEnabled = (): boolean =>
+  loggerOptions.enabled ??
+  (loggerOptions.env === undefined ? DEBUG_FROM_ENVIRONMENT : loggerOptions.env !== 'production');
 
 /**
  * Errors are never suppressed by the env switch. Production silences debug
