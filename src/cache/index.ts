@@ -114,3 +114,5 @@ export type {
   RedisCapabilityState,
   RedisCapabilityStateRecord,
 } from './redisCapabilities.js';
+export { CacheNamespace, NAMESPACE_SEPARATOR } from './namespace.js';
+export type { BatchLoader, BatchLoaderResult } from './hybridCache.js';

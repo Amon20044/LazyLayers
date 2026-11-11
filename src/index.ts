@@ -35,6 +35,7 @@ export type {
   CacheLevel,
   CacheLevelOptions,
   CacheLoader,
+  CacheLoaderContext,
   CacheOptions,
   CacheStore,
   EncodedCacheStore,
@@ -70,6 +71,8 @@ export type {
   DistributedLock,
   DistributedLockOptions,
   HybridCacheOptions,
+  BatchLoader,
+  BatchLoaderResult,
   HybridCacheResilienceOptions,
   LazyLayersCacheOptions,
   RedisStoreOptions,
@@ -105,6 +108,8 @@ export {
   DEFAULT_L1_MAX_ENTRIES,
   CacheClosedError,
   HybridCache,
+  CacheNamespace,
+  NAMESPACE_SEPARATOR,
   InflightOverloadError,
   LazyLayersCache,
   OriginLoadClosedError,
@@ -154,6 +159,9 @@ export {
   attachRedisReconnectInvalidation,
 } from './cache/index.js';
 export type { CacheLoggerOptions, CacheRuntimeEnv } from './utils/debugLog.js';
+export type { CacheLogger, LogFields, LogMethod } from './utils/logger.js';
+export { ms } from './utils/duration.js';
+export type { Duration, DurationString, DurationUnit } from './utils/duration.js';
 export type {
   BufferInspection,
   CacheEncoding,

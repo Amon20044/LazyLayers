@@ -9,6 +9,7 @@ import type {
   CacheKey,
   CacheLevel,
   CacheLoader,
+  CacheLoaderContext,
   CacheOptions,
   CacheStore,
   EncodedCacheStore,
@@ -16,7 +17,8 @@ import type {
 } from '../types/index.js';
 import { decodeCacheRecord, serializeWithStats } from '../utils/serializer.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
-import { debugLog, errorLog, isDebugEnabled } from '../utils/debugLog.js';
+import { CacheLog, type CacheLogger } from '../utils/logger.js';
+import { CacheNamespace } from './namespace.js';
 import { CircuitBreaker, type CircuitBreakerOptions } from './circuitBreaker.js';
 import {
   DEFAULT_CACHE_TTL_MS,
@@ -155,6 +157,12 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
   eventDedupeMaxEntries?: number;
   eventDedupeTtlMs?: number;
   logging?: CacheLoggerOptions;
+  /**
+   * Where this cache writes log lines, for example a pino logger. When set, the
+   * package-wide `logging` switch does not apply to this cache: the logger's
+   * own levels decide. Debug lines are only built when the logger has `debug`.
+   */
+  logger?: CacheLogger;
   broadcastSet?: boolean;
   broadcastSetMaxBytes?: number;
   /**
@@ -213,6 +221,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private observabilityHandler?: ObservabilityRequestHandler;
   private observabilityServer?: ObservabilityServerHandle;
   private readonly originGate: OriginLoadGate<K>;
+  private readonly log: CacheLog;
   private readonly l2Gate: L2OperationGate;
 
   constructor(private readonly options: HybridCacheOptions<K, V> = {}) {
@@ -231,6 +240,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       throw new TypeError('eventNamespace must be a well-formed Unicode string of at most 64 KiB');
     }
     configureCacheLogger(options.logging);
+    this.log = new CacheLog(options.logger);
     this.ownsL1 = options.l1 === undefined;
     this.l1 = options.l1 === false ? undefined : (options.l1 ?? new MemoryStore<K, V>(options));
     this.syncL1 = unmodifiedMemoryStore(this.l1);
@@ -266,7 +276,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         if (status === 'subscribed')
           void this.restoreInvalidationTrust().catch((error) => {
             this.markInvalidationUntrusted();
-            errorLog('failed to reconcile L1 after event-bus recovery', { error });
+            this.log.error('failed to reconcile L1 after event-bus recovery', { error });
           });
       });
       this.readyPromise = options.eventBus
@@ -306,7 +316,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           }
 
           this.emit({ type: 'invalidation:received', eventId, eventType: event.type });
-          debugLog('event-bus invalidation received', event);
+          this.log.debug('event-bus invalidation received', { event });
 
           try {
             if (event.type === 'del') {
@@ -330,7 +340,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         })
         .catch((error) => {
           this.subscriptionError = error;
-          errorLog('event-bus subscription failed', { error });
+          this.log.error('event-bus subscription failed', { error });
           throw error;
         });
       this.readyPromise = this.readyPromise.then(() => this.restoreInvalidationTrust());
@@ -389,9 +399,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           port: resolved.server.port,
           route: resolved.route,
         });
-        debugLog('observability dashboard listening', { url: this.observabilityServer.url });
+        this.log.debug('observability dashboard listening', { url: this.observabilityServer.url });
       } catch (error) {
-        errorLog('observability server failed to start', { error });
+        this.log.error('observability server failed to start', { error });
       }
     }
 
@@ -552,7 +562,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     validateCacheBudgets(options);
     const guard = this.observeKey(key, true);
     try {
-      await this.writeValue(key, value, options, guard);
+      await this.writeValue(key, value, this.withTtlJitter(options), guard);
     } finally {
       this.releaseKey(guard);
     }
@@ -623,7 +633,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.removeNegative(key);
 
     this.emit({ type: 'set', key, levels: this.getActiveLevels() });
-    debugLog('cache set', { key, levels: this.getActiveLevels() });
+    this.log.debug('cache set', { key, levels: this.getActiveLevels() });
     return true;
   }
 
@@ -677,7 +687,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.referenceL1) this.rememberStaleReference(key, value, this.syncL1?.lastReadBytes ?? 0);
     else this.rememberStale(key, value, this.options, storedBytes, true);
     if (this.hasEventListeners()) this.emit({ type: 'hit', key, level: 'L1' });
-    if (isDebugEnabled()) debugLog('cache hit', { key, level: 'L1' });
+    if (this.log.debugEnabled) this.log.debug('cache hit', { key, level: 'L1' });
   }
 
   /** True when an emitted event would reach anyone, so hot paths can skip building it. */
@@ -703,7 +713,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     if (l1Checked) {
       if (this.hasEventListeners()) this.emit({ type: 'miss', key, level: 'L1' });
-      if (isDebugEnabled()) debugLog('cache miss', { key, level: 'L1' });
+      if (this.log.debugEnabled) this.log.debug('cache miss', { key, level: 'L1' });
     } else if (this.invalidationTrusted && this.l1) {
       let l1Encoded: { buffer: Buffer; ttlRemainingMs: number; originalBytes?: number } | undefined;
       let corruptL1 = false;
@@ -727,12 +737,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         if (!this.isCurrent(guard) || !this.invalidationTrusted) return l1Value;
         this.rememberStale(key, l1Value, this.options, l1Encoded?.buffer);
         if (this.hasEventListeners()) this.emit({ type: 'hit', key, level: 'L1' });
-        if (isDebugEnabled()) debugLog('cache hit', { key, level: 'L1' });
+        if (this.log.debugEnabled) this.log.debug('cache hit', { key, level: 'L1' });
         return l1Value;
       }
 
       if (this.hasEventListeners()) this.emit({ type: 'miss', key, level: 'L1' });
-      if (isDebugEnabled()) debugLog('cache miss', { key, level: 'L1' });
+      if (this.log.debugEnabled) this.log.debug('cache miss', { key, level: 'L1' });
     }
 
     let encodedL2: { buffer: Buffer; ttlRemainingMs: number } | undefined;
@@ -765,13 +775,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       }
       this.snapshotForFailSafe(key, storageKey, l2Value, this.options, encodedL2?.buffer);
       this.emit({ type: 'hit', key, level: 'L2' });
-      debugLog('cache hit', { key, level: 'L2', promotedTo: promoted ? 'L1' : undefined });
+      this.log.debug('cache hit', { key, level: 'L2', promotedTo: promoted ? 'L1' : undefined });
       return l2Value;
     }
 
     if (this.l2) {
       this.emit({ type: 'miss', key, level: 'L2' });
-      debugLog('cache miss', { key, level: 'L2' });
+      this.log.debug('cache miss', { key, level: 'L2' });
     }
 
     return undefined;
@@ -788,8 +798,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       if (this.inflight.size !== 0) this.pruneInflightKey(key);
       const existing = this.inflight.size === 0 ? undefined : this.inflight.get(key);
       if (existing && !this.isInflightExpired(existing)) {
+        const stale = this.serveStaleWhileRevalidating(key, loader, options);
+        if (stale !== undefined) return stale;
         this.emit({ type: 'inflight:reuse', key });
-        debugLog('cache inflight reuse', { key });
+        this.log.debug('cache inflight reuse', { key });
         return this.joinInflight(key, existing, options);
       }
     }
@@ -805,8 +817,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       return undefined;
     }
 
+    const stale = this.serveStaleWhileRevalidating(key, loader, options);
+    if (stale !== undefined) return stale;
+
     if (this.inflightDisabled(options)) {
-      debugLog('cache lazy load', { key, inflight: false });
+      this.log.debug('cache lazy load', { key, inflight: false });
       return this.loadWithDistributedLock(key, loader, options);
     }
 
@@ -816,16 +831,16 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     if (existing && !this.isInflightExpired(existing)) {
       this.emit({ type: 'inflight:reuse', key });
-      debugLog('cache inflight reuse', { key });
+      this.log.debug('cache inflight reuse', { key });
       return this.joinInflight(key, existing, options);
     }
 
-    debugLog('cache inflight start', { key });
+    this.log.debug('cache inflight start', { key });
 
     const bytes = this.reserveInflight(key);
     if (bytes === undefined) {
       this.emit({ type: 'inflight:bypass', key, reason: 'maxEntries' });
-      debugLog('cache inflight bypassed', { key, reason: 'maxEntries' });
+      this.log.debug('cache inflight bypassed', { key, reason: 'maxEntries' });
       return this.loadWithDistributedLock(key, loader, options);
     }
 
@@ -838,7 +853,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         if (this.inflight.get(key)?.promise === promise) {
           this.removeInflight(key);
         }
-        debugLog('cache inflight complete', { key });
+        this.log.debug('cache inflight complete', { key });
       });
 
     this.inflight.set(key, {
@@ -859,6 +874,224 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     options: CacheOptions = {},
   ): Promise<V | undefined> {
     return this.getOrSet(key, loader, options);
+  }
+
+  /**
+   * Stale-while-revalidate: when enabled and a fail-safe snapshot exists, return
+   * it at once and refresh the key in the background through the ordinary load
+   * path (deduplicated, gated and guarded like any `getOrSet` load).
+   */
+  private serveStaleWhileRevalidating(
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions,
+  ): V | undefined {
+    if ((options.staleWhileRevalidate ?? this.options.staleWhileRevalidate) !== true)
+      return undefined;
+    if (!this.failSafeEnabled(options)) return undefined;
+    const stale = this.getStale(key);
+    if (stale === undefined) return undefined;
+
+    const refreshing = this.inflight.get(key);
+    if (refreshing === undefined || this.isInflightExpired(refreshing)) {
+      const refreshOptions = { ...options, staleWhileRevalidate: false };
+      void this.getOrSet(key, loader, refreshOptions).catch((error: unknown) => {
+        // The stale value was already served; the loader events report the failure.
+        this.log.debug('background revalidation failed', { key, error });
+      });
+    }
+    if (this.hasEventListeners()) this.emit({ type: 'stale:hit', key, reason: 'revalidate' });
+    return stale;
+  }
+
+  /** Scale this write's TTLs by one random factor when `ttlJitter` is set. */
+  private withTtlJitter(options: CacheOptions): CacheOptions {
+    const jitter = options.ttlJitter ?? this.options.ttlJitter;
+    if (jitter === undefined || jitter === 0) return options;
+    const factor = 1 + (Math.random() * 2 - 1) * jitter;
+    const scale = (ttlMs: number): number => Math.max(1, Math.round(ttlMs * factor));
+    const own = this.options;
+    const l1 =
+      options.levels?.L1?.ttlMs ??
+      options.ttlMs ??
+      own.levels?.L1?.ttlMs ??
+      own.ttlMs ??
+      DEFAULT_CACHE_TTL_MS;
+    const l2 =
+      options.levels?.L2?.ttlMs ??
+      options.ttlMs ??
+      own.levels?.L2?.ttlMs ??
+      own.ttlMs ??
+      DEFAULT_CACHE_TTL_MS;
+    return {
+      ...options,
+      ttlJitter: 0,
+      levels: {
+        ...options.levels,
+        L1: { ...options.levels?.L1, ttlMs: scale(l1) },
+        L2: { ...options.levels?.L2, ttlMs: scale(l2) },
+      },
+    };
+  }
+
+  // ── Batches ───────────────────────────────────────────────────────────────
+
+  /** Read several keys. Results follow the order of `keys`; a miss is undefined. */
+  async getMany(keys: readonly K[]): Promise<(V | undefined)[]> {
+    this.ensureOpen();
+    return mapInBatches(keys, (key) => this.get(key));
+  }
+
+  /** Write several entries with the same options. */
+  async setMany(entries: Iterable<readonly [K, V]>, options: CacheOptions = {}): Promise<void> {
+    this.ensureOpen();
+    await mapInBatches([...entries], ([key, value]) => this.set(key, value, options));
+  }
+
+  /** Delete several keys from every layer and from peers. */
+  async deleteMany(keys: readonly K[]): Promise<void> {
+    this.ensureOpen();
+    await mapInBatches(keys, (key) => this.delete(key));
+  }
+
+  /**
+   * Read several keys, loading every miss with one call to `loader`.
+   *
+   * `loader` receives the distinct keys that missed and returns their values,
+   * either as a Map or as an array in the same order. A key it leaves out (or
+   * returns as undefined) is a miss and is remembered by the negative cache.
+   * Keys already being loaded by another call in this process are joined
+   * rather than loaded again, and concurrent `getOrSet` calls for keys in this
+   * batch join it. A batch takes no cross-process lease: two instances may
+   * load the same missing key at the same time.
+   *
+   * A fill never overwrites a write or delete that happened while it loaded.
+   */
+  async getOrSetMany(
+    keys: readonly K[],
+    loader: BatchLoader<K, V>,
+    options: CacheOptions = {},
+  ): Promise<(V | undefined)[]> {
+    this.ensureOpen();
+    validateCacheBudgets(options);
+    const results = await this.getMany(keys);
+    const pending = new Map<K, Promise<V | undefined>>();
+    const toLoad: K[] = [];
+
+    for (const [index, key] of keys.entries()) {
+      if (results[index] !== undefined || pending.has(key)) continue;
+      if (this.invalidationTrusted && this.hasNegative(key)) {
+        pending.set(key, Promise.resolve(undefined));
+        continue;
+      }
+      const existing = this.inflight.get(key);
+      if (existing && !this.isInflightExpired(existing)) {
+        pending.set(key, this.joinInflight(key, existing, options));
+        continue;
+      }
+      pending.set(key, Promise.resolve(undefined));
+      toLoad.push(key);
+    }
+
+    if (toLoad.length > 0) {
+      const batch = this.loadBatch(toLoad, loader, this.withTtlJitter(options));
+      for (const key of toLoad) pending.set(key, this.trackBatchKey(key, batch, options));
+    }
+
+    // Await every key together: one failed batch rejects all of its keys, and
+    // each rejection must be observed.
+    const order = [...pending.keys()];
+    const settled = await Promise.all(order.map((key) => pending.get(key)));
+    const loaded = new Map(order.map((key, index) => [key, settled[index]]));
+    for (const [index, key] of keys.entries()) {
+      if (results[index] === undefined) results[index] = loaded.get(key);
+    }
+    return results;
+  }
+
+  /** Register one key of a batch load as in flight, so concurrent `getOrSet` calls join it. */
+  private trackBatchKey(
+    key: K,
+    batch: Promise<ReadonlyMap<K, V | undefined>>,
+    options: CacheOptions,
+  ): Promise<V | undefined> {
+    const promise = batch.then((values) => values.get(key));
+    if (this.inflightDisabled(options)) return promise;
+    const bytes = this.reserveInflight(key);
+    if (bytes === undefined) return promise;
+    const tracked = promise.finally(() => {
+      if (this.inflight.get(key)?.promise === tracked) this.removeInflight(key);
+    });
+    this.inflight.set(key, {
+      key,
+      promise: tracked,
+      bytes,
+      startedAt: Date.now(),
+      expiresAt: this.getInflightExpiresAt(options),
+    });
+    return tracked;
+  }
+
+  /** Run one batch loader call and store what it returns. */
+  private async loadBatch(
+    keys: K[],
+    loader: BatchLoader<K, V>,
+    options: CacheOptions,
+  ): Promise<ReadonlyMap<K, V | undefined>> {
+    const guards = keys.map((key) => this.observeKey(key));
+    const controller = new AbortController();
+    const hardMs =
+      options.timeouts?.hardMs ?? this.options.timeouts?.hardMs ?? DEFAULT_LOADER_HARD_TIMEOUT_MS;
+    const startedAt = Date.now();
+    let release: (() => void) | undefined;
+    try {
+      // One batch is one origin call, so it takes one origin slot.
+      if (this.originLoadEnabled(options)) {
+        release = await this.originGate.acquire(keys[0] as K, controller.signal);
+      }
+      for (const key of keys) this.emit({ type: 'loader:start', key });
+      const loaded = Promise.resolve().then(() => loader(keys, { signal: controller.signal }));
+      const outcome = await raceWithTimeout(loaded, hardMs, 'hard-timeout', controller.signal);
+      if (outcome.timedOut) {
+        controller.abort();
+        for (const key of keys) this.emit({ type: 'loader:timeout', key, timeoutMs: hardMs });
+        throw new LoaderTimeoutError('hard-timeout');
+      }
+      if (outcome.value === undefined) {
+        throw new TypeError('A batch loader must return a Map or an array');
+      }
+      const values = batchResultToMap(keys, outcome.value);
+      const durationMs = Date.now() - startedAt;
+      for (const [index, key] of keys.entries()) {
+        const guard = guards[index] as MutationGuard<K>;
+        const value = values.get(key);
+        this.emit({ type: 'loader:success', key, durationMs });
+        if (value === undefined) {
+          if (this.isCurrent(guard)) this.setNegative(key, options);
+          continue;
+        }
+        if (!(await this.writeValue(key, value, options, guard))) values.set(key, undefined);
+      }
+      return values;
+    } catch (error) {
+      const durationMs = Date.now() - startedAt;
+      for (const key of keys) this.emit({ type: 'loader:error', key, durationMs, error });
+      throw error;
+    } finally {
+      release?.();
+      for (const guard of guards) this.releaseKey(guard);
+    }
+  }
+
+  // ── Namespaces ────────────────────────────────────────────────────────────
+
+  /**
+   * A view of this cache in which every key is prefixed with `name:`. It shares
+   * this cache's layers, memory budget and connections. `clear()` on the view
+   * invalidates only its own keys, here and on peers.
+   */
+  namespace(this: HybridCache<string, V>, name: string): CacheNamespace<V> {
+    return new CacheNamespace<V>(this, name);
   }
 
   async has(key: K): Promise<boolean> {
@@ -885,7 +1118,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   async delete(key: K): Promise<void> {
     this.ensureOpen();
     await this.deleteLocal(key);
-    debugLog('cache delete', { key });
+    this.log.debug('cache delete', { key });
 
     await this.publishInvalidation({
       id: createEventId(),
@@ -908,7 +1141,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   async deleteByPattern(pattern: string): Promise<void> {
     this.ensureOpen();
     await this.deleteByPatternLocal(pattern);
-    debugLog('cache delete pattern', { pattern });
+    this.log.debug('cache delete pattern', { pattern });
 
     await this.publishInvalidation({
       id: createEventId(),
@@ -997,7 +1230,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       const stale = this.getStale(key);
 
       this.emit({ type: 'loader:error', key, durationMs, error });
-      errorLog('cache loader failed', { key, error });
+      this.log.error('cache loader failed', { key, error });
 
       if (stale !== undefined && this.failSafeEnabled(options)) {
         this.emit({
@@ -1116,7 +1349,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         this.snapshotForFailSafe(key, guard.storageKey, value, options, encodedL1 ?? encodedL2);
         this.removeNegative(key);
         this.emit({ type: 'set', key, levels: this.getActiveLevels() });
-        debugLog('cache set', { key, levels: this.getActiveLevels(), publication: 'atomic' });
+        this.log.debug('cache set', { key, levels: this.getActiveLevels(), publication: 'atomic' });
       }
     } else {
       /* Custom lock stores from earlier releases do not expose an atomic
@@ -1152,7 +1385,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         encodedBytes = encodeInvalidationEvent(event).byteLength;
       } catch (error) {
         this.emit({ type: 'set:broadcast-skipped', key, reason: 'encode-failed' });
-        errorLog('cache set broadcast skipped because the value could not be encoded', {
+        this.log.error('cache set broadcast skipped because the value could not be encoded', {
           key,
           error,
         });
@@ -1169,7 +1402,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           bytes: encodedBytes,
           maxBytes,
         });
-        debugLog('cache set broadcast skipped because payload is too large', {
+        this.log.debug('cache set broadcast skipped because payload is too large', {
           key,
           bytes: encodedBytes,
           maxBytes,
@@ -1195,6 +1428,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       if (stale !== undefined && this.failSafeEnabled(options)) return stale;
       throw new OriginLoadOverloadError(key);
     }
+    options = this.withTtlJitter(options);
     const controller = new AbortController();
     const guard = this.observeKey(key);
     guard.signal = controller.signal;
@@ -1409,7 +1643,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     if (!this.eventBusCircuitBreaker.canCall()) {
-      debugLog('event-bus publish skipped because circuit is open', {
+      this.log.debug('event-bus publish skipped because circuit is open', {
         type: event.type,
         state: this.eventBusCircuitBreaker.currentState,
       });
@@ -1431,7 +1665,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     } catch (error) {
       const state = this.eventBusCircuitBreaker.recordFailure();
       this.emit({ type: 'event-bus:publish-error', eventType: event.type, state, error });
-      errorLog('event-bus publish failed open', { type: event.type, state, error });
+      this.log.error('event-bus publish failed open', { type: event.type, state, error });
     }
   }
 
@@ -1459,7 +1693,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     if (!this.l2CircuitBreaker.canCall()) {
-      debugLog('l2 cache operation skipped because circuit is open', {
+      this.log.debug('l2 cache operation skipped because circuit is open', {
         operation,
         key: keyOrPattern,
         state: this.l2CircuitBreaker.currentState,
@@ -1510,7 +1744,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     } catch (error) {
       const state = this.l2CircuitBreaker.recordFailure(epoch);
       this.emit({ type: 'l2:error', operation, key: keyOrPattern, state, error });
-      errorLog('l2 cache operation failed open', { operation, key: keyOrPattern, state, error });
+      this.log.error('l2 cache operation failed open', {
+        operation,
+        key: keyOrPattern,
+        state,
+        error,
+      });
       return fallback;
     }
   }
@@ -2107,7 +2346,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'coordination-metadata'))))
     ) {
       void this.saturateGenerationTracking('budget-or-invalid-generation').catch((error) =>
-        errorLog('failed to clear L1 after generation saturation', { error }),
+        this.log.error('failed to clear L1 after generation saturation', { error }),
       );
       return;
     }
@@ -2124,7 +2363,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearInflight();
     this.clearNegative();
     this.clearStale();
-    debugLog('generation tracking unsafe; versioned cache requires recreation', {
+    this.log.debug('generation tracking unsafe; versioned cache requires recreation', {
       reason,
       generationEntries: this.generations.size,
       generationBytes: this.generationBytes,
@@ -2217,7 +2456,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearStale();
     void this.l1
       ?.deleteByPattern('*')
-      .catch((error) => errorLog('failed to flush untrusted L1', { error }));
+      .catch((error) => this.log.error('failed to flush untrusted L1', { error }));
     this.emit({ type: 'invalidation:untrusted' });
   }
 
@@ -2245,7 +2484,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       try {
         handler(event);
       } catch (error) {
-        errorLog('cache event handler failed', { event: event.type, error });
+        this.log.error('cache event handler failed', { event: event.type, error });
       }
     }
 
@@ -2344,7 +2583,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       generation: event.generation,
       localGeneration,
     });
-    debugLog('event-bus invalidation ignored because generation is stale', {
+    this.log.debug('event-bus invalidation ignored because generation is stale', {
       eventId,
       eventType: event.type,
       key,
@@ -2458,7 +2697,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         this.removeInflight(key);
         if (promoted) {
           this.emit({ type: 'set:received', key, level: 'L1' });
-          debugLog('cache set:received', { key, level: 'L1' });
+          this.log.debug('cache set:received', { key, level: 'L1' });
         }
       } finally {
         this.releaseKey(guard);
@@ -2541,6 +2780,12 @@ function validateCacheBudgets(options: CacheOptions): void {
   if (options.ttlMs !== undefined && (!Number.isFinite(options.ttlMs) || options.ttlMs <= 0)) {
     throw new RangeError('ttlMs must be positive and finite');
   }
+  if (
+    options.ttlJitter !== undefined &&
+    (!Number.isFinite(options.ttlJitter) || options.ttlJitter < 0 || options.ttlJitter >= 1)
+  ) {
+    throw new RangeError('ttlJitter must be a fraction from 0 up to, but not including, 1');
+  }
   if (options.inflight) {
     assertBudget('inflight.maxEntries', options.inflight.maxEntries, true);
     assertBudget('inflight.maxWaiters', options.inflight.maxWaiters, true);
@@ -2566,6 +2811,44 @@ function validateCacheBudgets(options: CacheOptions): void {
     assertBudget('originLoad.maxQueued', options.originLoad.maxQueued, true);
     assertBudget('originLoad.queueTimeoutMs', options.originLoad.queueTimeoutMs, true, 2 ** 31 - 1);
   }
+}
+
+/** Values for a batch of keys: a Map, or an array in the order of the keys. */
+export type BatchLoaderResult<K, V> = ReadonlyMap<K, V | undefined> | readonly (V | undefined)[];
+
+/** Loads every key in `keys` with one call. */
+export type BatchLoader<K, V> = (
+  keys: K[],
+  context: CacheLoaderContext,
+) => Promise<BatchLoaderResult<K, V>>;
+
+/** Concurrent operations a batch method starts at once, so a large batch cannot flood L2. */
+const BATCH_CONCURRENCY = 64;
+
+async function mapInBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  for (let start = 0; start < items.length; start += BATCH_CONCURRENCY) {
+    const end = Math.min(items.length, start + BATCH_CONCURRENCY);
+    const chunk: Promise<R>[] = [];
+    for (let index = start; index < end; index++) chunk.push(run(items[index] as T));
+    const settled = await Promise.all(chunk);
+    for (let index = start; index < end; index++) results[index] = settled[index - start] as R;
+  }
+  return results;
+}
+
+function batchResultToMap<K, V>(
+  keys: readonly K[],
+  result: BatchLoaderResult<K, V>,
+): Map<K, V | undefined> {
+  if (result instanceof Map) return new Map(result);
+  if (Array.isArray(result)) {
+    if (result.length !== keys.length) {
+      throw new TypeError('A batch loader array must have one entry per requested key');
+    }
+    return new Map(keys.map((key, index) => [key, result[index]]));
+  }
+  throw new TypeError('A batch loader must return a Map or an array');
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

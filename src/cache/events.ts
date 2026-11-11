@@ -16,7 +16,7 @@ export type CacheEvent =
   | {
       type: 'stale:hit';
       key: CacheKey;
-      reason: 'loader-error' | 'soft-timeout' | 'hard-timeout' | 'lock-timeout';
+      reason: 'loader-error' | 'soft-timeout' | 'hard-timeout' | 'lock-timeout' | 'revalidate';
     }
   | { type: 'lock:timeout'; key: CacheKey; timeoutMs: number; onTimeout: 'throw' | 'load' }
   | { type: 'negative:set'; key: CacheKey; ttlMs: number }

@@ -5,6 +5,7 @@ export type {
   CacheLevel,
   CacheLevelOptions,
   CacheLoader,
+  CacheLoaderContext,
   CacheOptions,
   CacheStore,
   AtomicPublicationResult,
