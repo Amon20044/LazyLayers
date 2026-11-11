@@ -1,0 +1,815 @@
+{
+  "metadata": {
+    "node": "v24.21.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "Darwin 27.0.0",
+    "seed": 20250911,
+    "iterations": 200,
+    "generatedAt": "2026-11-11T21:50:01.302Z",
+    "processIsolation": "per release and workload"
+  },
+  "runs": [
+    {
+      "label": "v0.5.1",
+      "skipped": true,
+      "reason": "Set LAZY_BASELINE_MODULE to an installed v0.5.1 ESM entry point"
+    },
+    {
+      "label": "v0.5.2",
+      "module": "file:///Users/apple/Desktop/LazyLayers/dist/index.js",
+      "results": [
+        {
+          "name": "hot-key-reads",
+          "operations": 200,
+          "elapsedMs": 4.982416999999998,
+          "throughputPerSec": 40141.16040467911,
+          "latencyMs": {
+            "p50": 0.006915999999989708,
+            "p95": 0.03191599999999539,
+            "p99": 0.06933300000000031
+          },
+          "cpuMs": {
+            "user": 10.343,
+            "system": 0.383,
+            "total": 10.726
+          },
+          "eventLoopDelayMs": null,
+          "memory": {
+            "before": {
+              "rss": 92422144,
+              "heapUsed": 12499992,
+              "external": 4496355,
+              "arrayBuffers": 291905
+            },
+            "peak": {
+              "rss": 93110272,
+              "heapUsed": 14101632,
+              "external": 4496355,
+              "arrayBuffers": 291921
+            },
+            "after": {
+              "rss": 93110272,
+              "heapUsed": 14101632,
+              "external": 4299727,
+              "arrayBuffers": 291921
+            },
+            "delta": {
+              "rss": 688128,
+              "heapUsed": 1601640,
+              "external": -196628,
+              "arrayBuffers": 16
+            }
+          },
+          "errors": 0,
+          "telemetry": {
+            "l1Hits": 200,
+            "l2Hits": 0,
+            "staleHits": 0,
+            "promotionBypasses": 0,
+            "overloads": 0
+          },
+          "origin": {
+            "active": 0,
+            "queued": 0,
+            "queuedBytes": 0,
+            "rejected": 0,
+            "maxObserved": 0,
+            "closed": false
+          },
+          "memoryBudget": {
+            "retainedBytes": 180,
+            "entries": 1,
+            "admitted": 1,
+            "rejected": 0,
+            "budget": {
+              "hardCap": 3435973836,
+              "target": 3435973836,
+              "accountedBytes": 4376,
+              "pressureState": "normal",
+              "categories": {
+                "metadata": 4096,
+                "coordination-metadata": 0,
+                "fresh": 180,
+                "stale": 100
+              },
+              "clients": 2,
+              "signals": {
+                "hostBytes": 17179869184,
+                "effectiveBytes": 17179869184,
+                "availableBytes": 3157655552,
+                "rssBytes": 91668480,
+                "heapUsedBytes": 19221560,
+                "heapTotalBytes": 31948800,
+                "heapLimitBytes": 4496293888,
+                "available": {
+                  "hostBytes": true,
+                  "effectiveBytes": true,
+                  "availableBytes": true,
+                  "rssBytes": true,
+                  "heapUsedBytes": true,
+                  "heapTotalBytes": true,
+                  "heapLimitBytes": true,
+                  "cgroupBytes": false,
+                  "psiSomeAvg10": false
+                }
+              },
+              "evictions": 0,
+              "admissions": 404,
+              "failedAdmissions": 0
+            }
+          }
+        },
+        {
+          "name": "concurrent-distinct-key-surge",
+          "operations": 200,
+          "elapsedMs": 40.459959000000026,
+          "throughputPerSec": 4943.158741213749,
+          "latencyMs": {
+            "p50": 12.033041999999995,
+            "p95": 24.44954199999998,
+            "p99": 25.711208
+          },
+          "cpuMs": {
+            "user": 21.426,
+            "system": 1.158,
+            "total": 22.584
+          },
+          "eventLoopDelayMs": {
+            "p50": 10.313727,
+            "p99": 10.346495
+          },
+          "memory": {
+            "before": {
+              "rss": 92717056,
+              "heapUsed": 12497936,
+              "external": 4496355,
+              "arrayBuffers": 291905
+            },
+            "peak": {
+              "rss": 93290496,
+              "heapUsed": 18821600,
+              "external": 4496355,
+              "arrayBuffers": 291921
+            },
+            "after": {
+              "rss": 93290496,
+              "heapUsed": 18821600,
+              "external": 4299727,
+              "arrayBuffers": 291921
+            },
+            "delta": {
+              "rss": 573440,
+              "heapUsed": 6323664,
+              "external": -196628,
+              "arrayBuffers": 16
+            }
+          },
+          "errors": 0,
+          "loaderCalls": 200,
+          "maxActualLoaderConcurrency": 16,
+          "telemetry": {
+            "l1Hits": 0,
+            "l2Hits": 0,
+            "staleHits": 0,
+            "promotionBypasses": 0,
+            "overloads": 0
+          },
+          "origin": {
+            "active": 0,
+            "queued": 0,
+            "queuedBytes": 0,
+            "rejected": 0,
+            "maxObserved": 16,
+            "closed": false
+          },
+          "memoryBudget": {
+            "retainedBytes": 36052,
+            "entries": 200,
+            "admitted": 200,
+            "rejected": 0,
+            "budget": {
+              "hardCap": 3435973836,
+              "target": 3435973836,
+              "accountedBytes": 60200,
+              "pressureState": "normal",
+              "categories": {
+                "metadata": 4096,
+                "coordination-metadata": 0,
+                "queue": 0,
+                "fresh": 36052,
+                "stale": 20052
+              },
+              "clients": 2,
+              "signals": {
+                "hostBytes": 17179869184,
+                "effectiveBytes": 17179869184,
+                "availableBytes": 3147415552,
+                "rssBytes": 91947008,
+                "heapUsedBytes": 19261048,
+                "heapTotalBytes": 31948800,
+                "heapLimitBytes": 4496293888,
+                "available": {
+                  "hostBytes": true,
+                  "effectiveBytes": true,
+                  "availableBytes": true,
+                  "rssBytes": true,
+                  "heapUsedBytes": true,
+                  "heapTotalBytes": true,
+                  "heapLimitBytes": true,
+                  "cgroupBytes": false,
+                  "psiSomeAvg10": false
+                }
+              },
+              "evictions": 0,
+              "admissions": 1169,
+              "failedAdmissions": 0
+            }
+          }
+        },
+        {
+          "name": "incompressible-oversized-scan",
+          "operations": 64,
+          "elapsedMs": 36.126874999999984,
+          "throughputPerSec": 1771.5343494282313,
+          "latencyMs": {
+            "p50": 0.4005420000000015,
+            "p95": 0.837208000000004,
+            "p99": 1.8472909999999843
+          },
+          "cpuMs": {
+            "user": 65.618,
+            "system": 10.943,
+            "total": 76.561
+          },
+          "eventLoopDelayMs": null,
+          "memory": {
+            "before": {
+              "rss": 101875712,
+              "heapUsed": 12507944,
+              "external": 5020643,
+              "arrayBuffers": 816193
+            },
+            "peak": {
+              "rss": 206012416,
+              "heapUsed": 13403040,
+              "external": 104539502,
+              "arrayBuffers": 100531696
+            },
+            "after": {
+              "rss": 206012416,
+              "heapUsed": 13403040,
+              "external": 104539502,
+              "arrayBuffers": 100531696
+            },
+            "delta": {
+              "rss": 104136704,
+              "heapUsed": 895096,
+              "external": 99518859,
+              "arrayBuffers": 99715503
+            }
+          },
+          "errors": 0,
+          "payloadBytes": 524288,
+          "retainedEntries": 0,
+          "telemetry": {
+            "l1Hits": 0,
+            "l2Hits": 0,
+            "staleHits": 0,
+            "promotionBypasses": 0,
+            "overloads": 0
+          },
+          "memoryBudget": {
+            "retainedBytes": 0,
+            "entries": 0,
+            "admitted": 0,
+            "rejected": 64,
+            "budget": {
+              "hardCap": 4194304,
+              "target": 4194304,
+              "accountedBytes": 3674819,
+              "pressureState": "normal",
+              "categories": {
+                "metadata": 4096,
+                "coordination-metadata": 0,
+                "stale": 3670723
+              },
+              "clients": 2,
+              "signals": {
+                "hostBytes": 17179869184,
+                "effectiveBytes": 17179869184,
+                "availableBytes": 3150135296,
+                "rssBytes": 92012544,
+                "heapUsedBytes": 19531448,
+                "heapTotalBytes": 32210944,
+                "heapLimitBytes": 4496293888,
+                "available": {
+                  "hostBytes": true,
+                  "effectiveBytes": true,
+                  "availableBytes": true,
+                  "rssBytes": true,
+                  "heapUsedBytes": true,
+                  "heapTotalBytes": true,
+                  "heapLimitBytes": true,
+                  "cgroupBytes": false,
+                  "psiSomeAvg10": false
+                }
+              },
+              "evictions": 0,
+              "admissions": 72,
+              "failedAdmissions": 57
+            }
+          }
+        },
+        {
+          "name": "changing-hot-set",
+          "operations": 200,
+          "elapsedMs": 9.858082999999993,
+          "throughputPerSec": 20287.92007533312,
+          "latencyMs": {
+            "p50": 0.01991600000002336,
+            "p95": 0.12237499999997681,
+            "p99": 0.23929100000000858
+          },
+          "cpuMs": {
+            "user": 16.488,
+            "system": 0.358,
+            "total": 16.846
+          },
+          "eventLoopDelayMs": null,
+          "memory": {
+            "before": {
+              "rss": 92651520,
+              "heapUsed": 12499400,
+              "external": 4496355,
+              "arrayBuffers": 291905
+            },
+            "peak": {
+              "rss": 93274112,
+              "heapUsed": 16397024,
+              "external": 4496355,
+              "arrayBuffers": 292282
+            },
+            "after": {
+              "rss": 93274112,
+              "heapUsed": 16397024,
+              "external": 4300088,
+              "arrayBuffers": 292282
+            },
+            "delta": {
+              "rss": 622592,
+              "heapUsed": 3897624,
+              "external": -196267,
+              "arrayBuffers": 377
+            }
+          },
+          "errors": 0,
+          "telemetry": {
+            "l1Hits": 110,
+            "l2Hits": 0,
+            "staleHits": 0,
+            "promotionBypasses": 0,
+            "overloads": 0
+          },
+          "memoryBudget": {
+            "retainedBytes": 6114,
+            "entries": 32,
+            "admitted": 64,
+            "rejected": 26,
+            "budget": {
+              "hardCap": 3435973836,
+              "target": 3435973836,
+              "accountedBytes": 17222,
+              "pressureState": "normal",
+              "categories": {
+                "metadata": 4096,
+                "coordination-metadata": 0,
+                "fresh": 6114,
+                "stale": 7012
+              },
+              "clients": 2,
+              "signals": {
+                "hostBytes": 17179869184,
+                "effectiveBytes": 17179869184,
+                "availableBytes": 3127246848,
+                "rssBytes": 91848704,
+                "heapUsedBytes": 19293144,
+                "heapTotalBytes": 32210944,
+                "heapLimitBytes": 4496293888,
+                "available": {
+                  "hostBytes": true,
+                  "effectiveBytes": true,
+                  "availableBytes": true,
+                  "rssBytes": true,
+                  "heapUsedBytes": true,
+                  "heapTotalBytes": true,
+                  "heapLimitBytes": true,
+                  "cgroupBytes": false,
+                  "psiSomeAvg10": false
+                }
+              },
+              "evictions": 0,
+              "admissions": 645,
+              "failedAdmissions": 0
+            }
+          }
+        },
+        {
+          "name": "uneven-three-replica-routing",
+          "operations": 200,
+          "elapsedMs": 9.601166000000006,
+          "throughputPerSec": 20830.803258687523,
+          "latencyMs": {
+            "p50": 0.023500000000012733,
+            "p95": 0.11245800000000372,
+            "p99": 0.23400000000000887
+          },
+          "cpuMs": {
+            "user": 17.125,
+            "system": 0.491,
+            "total": 17.616
+          },
+          "eventLoopDelayMs": null,
+          "memory": {
+            "before": {
+              "rss": 93093888,
+              "heapUsed": 12522608,
+              "external": 4504547,
+              "arrayBuffers": 300097
+            },
+            "peak": {
+              "rss": 93650944,
+              "heapUsed": 16257832,
+              "external": 4504547,
+              "arrayBuffers": 300113
+            },
+            "after": {
+              "rss": 93650944,
+              "heapUsed": 16257832,
+              "external": 4307919,
+              "arrayBuffers": 300113
+            },
+            "delta": {
+              "rss": 557056,
+              "heapUsed": 3735224,
+              "external": -196628,
+              "arrayBuffers": 16
+            }
+          },
+          "errors": 0,
+          "routed": [
+            137,
+            45,
+            18
+          ],
+          "replicas": [
+            {
+              "telemetry": {
+                "l1Hits": 89,
+                "l2Hits": 0,
+                "staleHits": 0,
+                "promotionBypasses": 0,
+                "overloads": 0
+              },
+              "origin": {
+                "active": 0,
+                "queued": 0,
+                "queuedBytes": 0,
+                "rejected": 0,
+                "maxObserved": 1,
+                "closed": false
+              },
+              "memoryBudget": {
+                "retainedBytes": 8479,
+                "entries": 48,
+                "admitted": 48,
+                "rejected": 0,
+                "budget": {
+                  "hardCap": 3435973836,
+                  "target": 3435973836,
+                  "accountedBytes": 37992,
+                  "pressureState": "normal",
+                  "categories": {
+                    "metadata": 12288,
+                    "coordination-metadata": 0,
+                    "fresh": 16612,
+                    "stale": 9092
+                  },
+                  "clients": 6,
+                  "signals": {
+                    "hostBytes": 17179869184,
+                    "effectiveBytes": 17179869184,
+                    "availableBytes": 3084042240,
+                    "rssBytes": 92192768,
+                    "heapUsedBytes": 19539976,
+                    "heapTotalBytes": 32473088,
+                    "heapLimitBytes": 4496293888,
+                    "available": {
+                      "hostBytes": true,
+                      "effectiveBytes": true,
+                      "availableBytes": true,
+                      "rssBytes": true,
+                      "heapUsedBytes": true,
+                      "heapTotalBytes": true,
+                      "heapLimitBytes": true,
+                      "cgroupBytes": false,
+                      "psiSomeAvg10": false
+                    }
+                  },
+                  "evictions": 0,
+                  "admissions": 685,
+                  "failedAdmissions": 0
+                }
+              }
+            },
+            {
+              "telemetry": {
+                "l1Hits": 15,
+                "l2Hits": 0,
+                "staleHits": 0,
+                "promotionBypasses": 0,
+                "overloads": 0
+              },
+              "origin": {
+                "active": 0,
+                "queued": 0,
+                "queuedBytes": 0,
+                "rejected": 0,
+                "maxObserved": 1,
+                "closed": false
+              },
+              "memoryBudget": {
+                "retainedBytes": 5304,
+                "entries": 30,
+                "admitted": 30,
+                "rejected": 0,
+                "budget": {
+                  "hardCap": 3435973836,
+                  "target": 3435973836,
+                  "accountedBytes": 37992,
+                  "pressureState": "normal",
+                  "categories": {
+                    "metadata": 12288,
+                    "coordination-metadata": 0,
+                    "fresh": 16612,
+                    "stale": 9092
+                  },
+                  "clients": 6,
+                  "signals": {
+                    "hostBytes": 17179869184,
+                    "effectiveBytes": 17179869184,
+                    "availableBytes": 3084042240,
+                    "rssBytes": 92192768,
+                    "heapUsedBytes": 19539976,
+                    "heapTotalBytes": 32473088,
+                    "heapLimitBytes": 4496293888,
+                    "available": {
+                      "hostBytes": true,
+                      "effectiveBytes": true,
+                      "availableBytes": true,
+                      "rssBytes": true,
+                      "heapUsedBytes": true,
+                      "heapTotalBytes": true,
+                      "heapLimitBytes": true,
+                      "cgroupBytes": false,
+                      "psiSomeAvg10": false
+                    }
+                  },
+                  "evictions": 0,
+                  "admissions": 685,
+                  "failedAdmissions": 0
+                }
+              }
+            },
+            {
+              "telemetry": {
+                "l1Hits": 2,
+                "l2Hits": 0,
+                "staleHits": 0,
+                "promotionBypasses": 0,
+                "overloads": 0
+              },
+              "origin": {
+                "active": 0,
+                "queued": 0,
+                "queuedBytes": 0,
+                "rejected": 0,
+                "maxObserved": 1,
+                "closed": false
+              },
+              "memoryBudget": {
+                "retainedBytes": 2829,
+                "entries": 16,
+                "admitted": 16,
+                "rejected": 0,
+                "budget": {
+                  "hardCap": 3435973836,
+                  "target": 3435973836,
+                  "accountedBytes": 37992,
+                  "pressureState": "normal",
+                  "categories": {
+                    "metadata": 12288,
+                    "coordination-metadata": 0,
+                    "fresh": 16612,
+                    "stale": 9092
+                  },
+                  "clients": 6,
+                  "signals": {
+                    "hostBytes": 17179869184,
+                    "effectiveBytes": 17179869184,
+                    "availableBytes": 3084042240,
+                    "rssBytes": 92192768,
+                    "heapUsedBytes": 19539976,
+                    "heapTotalBytes": 32473088,
+                    "heapLimitBytes": 4496293888,
+                    "available": {
+                      "hostBytes": true,
+                      "effectiveBytes": true,
+                      "availableBytes": true,
+                      "rssBytes": true,
+                      "heapUsedBytes": true,
+                      "heapTotalBytes": true,
+                      "heapLimitBytes": true,
+                      "cgroupBytes": false,
+                      "psiSomeAvg10": false
+                    }
+                  },
+                  "evictions": 0,
+                  "admissions": 685,
+                  "failedAdmissions": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "l2-outage-fault-injection",
+          "operations": 200,
+          "elapsedMs": 10.768374999999992,
+          "throughputPerSec": 18572.904454014664,
+          "latencyMs": {
+            "p50": 0.02579099999999812,
+            "p95": 0.10358299999998621,
+            "p99": 0.21495899999999324
+          },
+          "cpuMs": {
+            "user": 18.914,
+            "system": 0.52,
+            "total": 19.434
+          },
+          "eventLoopDelayMs": null,
+          "memory": {
+            "before": {
+              "rss": 92766208,
+              "heapUsed": 12501560,
+              "external": 4496355,
+              "arrayBuffers": 291905
+            },
+            "peak": {
+              "rss": 93356032,
+              "heapUsed": 18675424,
+              "external": 4496355,
+              "arrayBuffers": 291921
+            },
+            "after": {
+              "rss": 93356032,
+              "heapUsed": 18675424,
+              "external": 4299727,
+              "arrayBuffers": 291921
+            },
+            "delta": {
+              "rss": 589824,
+              "heapUsed": 6173864,
+              "external": -196628,
+              "arrayBuffers": 16
+            }
+          },
+          "errors": 0,
+          "telemetry": {
+            "l1Hits": 0,
+            "l2Hits": 0,
+            "staleHits": 0,
+            "promotionBypasses": 0,
+            "overloads": 0
+          },
+          "origin": {
+            "active": 0,
+            "queued": 0,
+            "queuedBytes": 0,
+            "rejected": 0,
+            "maxObserved": 1,
+            "closed": false
+          },
+          "note": "Injected CacheStore failures; live Redis compatibility is covered by integration tests."
+        },
+        {
+          "name": "synthetic-memory-pressure",
+          "operations": 128,
+          "elapsedMs": 2.458708999999999,
+          "throughputPerSec": 52059.84116054403,
+          "latencyMs": {
+            "p50": 0.00637499999999136,
+            "p95": 0.033375000000006594,
+            "p99": 0.07641700000002061
+          },
+          "cpuMs": {
+            "user": 4.906,
+            "system": 0.343,
+            "total": 5.249
+          },
+          "eventLoopDelayMs": null,
+          "memory": {
+            "before": {
+              "rss": 92815360,
+              "heapUsed": 12455568,
+              "external": 4494307,
+              "arrayBuffers": 291905
+            },
+            "peak": {
+              "rss": 94027776,
+              "heapUsed": 12952504,
+              "external": 5346255,
+              "arrayBuffers": 1340497
+            },
+            "after": {
+              "rss": 94027776,
+              "heapUsed": 12952504,
+              "external": 5346255,
+              "arrayBuffers": 1340497
+            },
+            "delta": {
+              "rss": 1212416,
+              "heapUsed": 496936,
+              "external": 851948,
+              "arrayBuffers": 1048592
+            }
+          },
+          "errors": 0,
+          "memoryPressure": {
+            "before": {
+              "hardCap": 262144,
+              "target": 262144,
+              "accountedBytes": 260832,
+              "pressureState": "normal",
+              "categories": {
+                "metadata": 4096,
+                "fresh": 256736
+              },
+              "clients": 1,
+              "signals": {
+                "hostBytes": 17179869184,
+                "effectiveBytes": 17179869184,
+                "availableBytes": 3078438912,
+                "rssBytes": 92127232,
+                "heapUsedBytes": 19344360,
+                "heapTotalBytes": 31948800,
+                "heapLimitBytes": 4496293888,
+                "available": {
+                  "hostBytes": true,
+                  "effectiveBytes": true,
+                  "availableBytes": true,
+                  "rssBytes": true,
+                  "heapUsedBytes": true,
+                  "heapTotalBytes": true,
+                  "heapLimitBytes": true,
+                  "cgroupBytes": false,
+                  "psiSomeAvg10": false
+                }
+              },
+              "evictions": 0,
+              "admissions": 129,
+              "failedAdmissions": 68
+            },
+            "after": {
+              "hardCap": 262144,
+              "target": 183500,
+              "accountedBytes": 179550,
+              "pressureState": "critical",
+              "categories": {
+                "metadata": 4096,
+                "fresh": 175454
+              },
+              "clients": 1,
+              "signals": {
+                "effectiveBytes": 262144,
+                "availableBytes": 4096,
+                "available": {
+                  "effectiveBytes": true,
+                  "availableBytes": true
+                }
+              },
+              "evictions": 19,
+              "admissions": 129,
+              "failedAdmissions": 68
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "ok": true,
+    "failedWorkloads": [],
+    "failedGates": []
+  }
+}

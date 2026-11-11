@@ -1,0 +1,19 @@
+{
+  "command": [
+    "node",
+    "benchmarks/audit-policies.mjs"
+  ],
+  "wallTimeMs": 24751,
+  "budgets": {
+    "seconds": 180,
+    "rssMiB": 768,
+    "maxOutputBytes": 16777216,
+    "childHeapMiB": 512
+  },
+  "rssMonitoringAvailable": true,
+  "peakSampledRssBytes": 327237632,
+  "isolatedRedis": false,
+  "code": 0,
+  "signal": null,
+  "aborted": null
+}
