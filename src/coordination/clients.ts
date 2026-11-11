@@ -115,7 +115,10 @@ export function durableObjectCoordination(options: DurableObjectCoordinationOpti
     keyList(keys).forEach((key, position) => {
       const index = shardOf(key);
       let group = groups.get(index);
-      if (!group) groups.set(index, (group = { keys: [], positions: [] }));
+      if (!group) {
+        group = { keys: [], positions: [] };
+        groups.set(index, group);
+      }
       group.keys.push(key);
       group.positions.push(position);
     });

@@ -58,7 +58,7 @@ for (const original of before.rows) {
 const output = process.env.LAZY_AUDIT_COMPARISON_OUTPUT ?? 'audit/raw/performance-comparison.json';
 await writeFile(
   output,
-  JSON.stringify(
+  `${JSON.stringify(
     {
       before: beforeFile,
       after: afterFile,
@@ -68,7 +68,7 @@ await writeFile(
     },
     null,
     2,
-  ) + '\n',
+  )}\n`,
 );
 for (const row of rows)
   console.log(

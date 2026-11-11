@@ -241,7 +241,7 @@ try {
     signal: result.signal,
     interrupted: stopReason ?? null,
   };
-  await writeFile(`${output}.meta.json`, JSON.stringify(metadata, null, 2) + '\n');
+  await writeFile(`${output}.meta.json`, `${JSON.stringify(metadata, null, 2)}\n`);
   console.log(result.stdout.slice(-2500));
   if (result.stderr) console.log(result.stderr.slice(-1500));
   console.log(`Raw live-service results: ${output}`);

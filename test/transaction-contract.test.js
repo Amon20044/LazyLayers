@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
 
 const tx = await import('../dist/transactions/index.js');

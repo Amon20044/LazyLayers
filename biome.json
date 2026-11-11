@@ -14,7 +14,7 @@
       "biome.json",
       "tsconfig.json",
       "tsconfig.cjs.json",
-      "!benchmarks/results/**",
+      "!benchmarks/results",
       "!benchmarks/*.json"
     ]
   },
@@ -36,7 +36,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true
+      "preset": "recommended"
     }
   },
   "assist": {

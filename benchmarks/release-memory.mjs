@@ -15,7 +15,10 @@ if (!Number.isSafeInteger(iterations) || iterations < 32)
 
 function rng(initial) {
   let state = initial >>> 0;
-  return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
 }
 function percentile(values, fraction) {
   if (!values.length) return null;

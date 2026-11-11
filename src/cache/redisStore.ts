@@ -4,7 +4,6 @@ import type {
   AtomicPublicationResult,
   CacheKey,
   CacheOptions,
-  CacheStore,
   EncodedCacheStore,
   InspectableStore,
   KeyInspection,

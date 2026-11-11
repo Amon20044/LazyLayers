@@ -2,7 +2,6 @@ import { fork, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
-import { performance } from 'node:perf_hooks';
 
 if (!/^lazy-layers-audit-[a-f0-9]{8}$/.test(process.env.LAZY_AUDIT_PROJECT ?? ''))
   throw new Error('Run through scripts/audit-services.mjs benchmark with disposable resources');
@@ -322,7 +321,7 @@ try {
     `audit/raw/e2e-${process.env.LAZY_AUDIT_LABEL ?? 'current'}.json`;
   await writeFile(
     output,
-    JSON.stringify(
+    `${JSON.stringify(
       {
         metadata: {
           generatedAt: new Date().toISOString(),
@@ -358,7 +357,7 @@ try {
       },
       null,
       2,
-    ) + '\n',
+    )}\n`,
   );
   console.log(`Raw E2E results: ${output}`);
 }

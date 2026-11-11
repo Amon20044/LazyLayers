@@ -75,7 +75,7 @@ function cgroupDirectories(
         const parent = posix.dirname(directory);
         if (
           parent === directory ||
-          !parent.startsWith(mountPoint === '/' ? '/' : mountPoint + '/')
+          !parent.startsWith(mountPoint === '/' ? '/' : `${mountPoint}/`)
         ) {
           if (parent === mountPoint) directories.add(parent);
           break;

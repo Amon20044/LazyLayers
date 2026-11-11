@@ -45,7 +45,7 @@ const result = {
   trees,
 };
 await mkdir(resolve(output, '..'), { recursive: true });
-await writeFile(output, JSON.stringify(result, null, 2) + '\n');
+await writeFile(output, `${JSON.stringify(result, null, 2)}\n`);
 console.log(
   JSON.stringify({
     output,

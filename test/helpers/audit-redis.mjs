@@ -162,18 +162,19 @@ function redisGlob(pattern) {
     const char = pattern[index];
     if (char === '*') expression += '.*';
     else if (char === '?') expression += '.';
-    else if (char === '\\' && index + 1 < pattern.length) expression += escape(pattern[++index]);
+    else if (char === '\\' && index + 1 < pattern.length)
+      expression += escapeRegexChar(pattern[++index]);
     else if (char === '[') {
       const end = pattern.indexOf(']', index + 1);
       if (end >= 0) {
         expression += pattern.slice(index, end + 1);
         index = end;
       } else expression += '\\[';
-    } else expression += escape(char);
+    } else expression += escapeRegexChar(char);
   }
   return new RegExp(`${expression}$`, 's');
 }
 
-function escape(char) {
+function escapeRegexChar(char) {
   return /[\\^$.*+?()[\]{}|]/u.test(char) ? `\\${char}` : char;
 }

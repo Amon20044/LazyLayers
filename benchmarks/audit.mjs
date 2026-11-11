@@ -323,6 +323,6 @@ if (process.env.LAZY_AUDIT_CHILD) {
   };
   const output = process.env.LAZY_AUDIT_OUTPUT ?? 'audit/raw/benchmark-current.json';
   await mkdir(new URL('../audit/raw/', import.meta.url), { recursive: true });
-  await writeFile(output, JSON.stringify(result, null, 2) + '\n');
+  await writeFile(output, `${JSON.stringify(result, null, 2)}\n`);
   console.log(`Raw results: ${output}`);
 }

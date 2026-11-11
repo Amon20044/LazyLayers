@@ -12,6 +12,7 @@ import {
   decodeCacheRecord,
   serializeWithStats,
   sizeSavings,
+  type SerializedCacheValue,
   type SerializeOptions,
 } from '../utils/serializer.js';
 import { resolveDecodeLimits, type ResolvedDecodeLimits } from '../utils/serializerPolicy.js';
@@ -103,7 +104,7 @@ export class MemoryStore<K extends CacheKey, V>
       await this.delete(key);
       return;
     }
-    let encoded;
+    let encoded: SerializedCacheValue;
     try {
       encoded = serializeWithStats(value, this.codecOptions(options));
     } catch {

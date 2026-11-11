@@ -489,7 +489,7 @@ test('Live Cluster Monitoring: 5-Node Redis Cluster with Live Observability & Pr
     }
 
     // 6. Dynamically query HTTP monitoring endpoints on all 5 nodes
-    const authHeader = 'Basic ' + Buffer.from('clusteradmin:clusterpassword').toString('base64');
+    const authHeader = `Basic ${Buffer.from('clusteradmin:clusterpassword').toString('base64')}`;
 
     for (let i = 0; i < 5; i++) {
       const baseUrl = baseUrls[i];

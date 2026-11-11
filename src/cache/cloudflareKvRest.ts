@@ -22,7 +22,7 @@ export class CloudflareKVRestNamespace implements CloudflareKVNamespace {
       namespaceId: options.namespaceId,
       apiToken: options.apiToken,
     })) {
-      if (!value || !value.trim()) throw new TypeError(`Cloudflare KV ${field} is required`);
+      if (!value?.trim()) throw new TypeError(`Cloudflare KV ${field} is required`);
     }
     this.timeoutMs = options.timeoutMs ?? 2_000;
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs <= 0) {

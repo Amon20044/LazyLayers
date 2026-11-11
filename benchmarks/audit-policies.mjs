@@ -60,9 +60,7 @@ function trace(workload) {
       id = Math.floor(i / 2000) * 128 + Math.floor(rng() * 32);
     else id = Math.floor(rng() * 1024);
     const bytes =
-      workload === 'large-values'
-        ? [128 * 1024, 16 * 1024, 1024, 64][id % 16 < 3 ? id % 16 : 3]
-        : 1024;
+      workload === 'large-values' ? [128 * 1024, 16 * 1024, 1024, 64][Math.min(id % 16, 3)] : 1024;
     const writeProbability =
       workload === 'write-heavy' ? 0.8 : workload === 'read-heavy' ? 0.05 : 0;
     return { key: `tenant:synthetic:row:${id}`, bytes, write: rng() < writeProbability };

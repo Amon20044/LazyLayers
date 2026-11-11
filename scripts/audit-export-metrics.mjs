@@ -45,7 +45,7 @@ for (const file of files) {
     }
   }
 }
-const text = lines.join('\n') + '\n';
+const text = `${lines.join('\n')}\n`;
 await writeFile('audit/raw/e2e-metrics.prom', text);
 console.log('Metrics: audit/raw/e2e-metrics.prom');
 if (process.argv.includes('--serve')) {

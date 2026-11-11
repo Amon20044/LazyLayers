@@ -106,7 +106,9 @@ function encodeHash(value) {
   const fields = [];
   if (Array.isArray(value)) {
     fields.push(['__root', 'array']);
-    value.forEach((item, index) => fields.push([String(index), JSON.stringify(item)]));
+    for (const [index, item] of value.entries()) {
+      fields.push([String(index), JSON.stringify(item)]);
+    }
   } else if (value !== null && typeof value === 'object') {
     fields.push(['__root', 'object']);
     for (const [field, item] of Object.entries(value)) fields.push([field, JSON.stringify(item)]);
