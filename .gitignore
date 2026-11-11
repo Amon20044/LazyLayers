@@ -19,3 +19,6 @@ benchmarks/package*.json
 skills-lock.json
 .vercel
 .env*
+
+# released versions rebuilt from their tags for paired benchmarks and mixed-version tests
+.baseline/
