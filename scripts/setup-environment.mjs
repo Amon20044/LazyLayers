@@ -13,8 +13,8 @@
  * ==============================================================================
  */
 
-import { execSync, spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -284,14 +284,14 @@ LAZY_PROMETHEUS_PUBLIC=true
   console.log('  └─────────────────────────────────────────────────────────────┘\n');
 
   console.log('\x1b[1m📋 READY-TO-COPY .ENV VARIABLES:\x1b[0m');
-  console.log('\x1b[90m' + '─'.repeat(60) + '\x1b[0m');
+  console.log(`\x1b[90m${'─'.repeat(60)}\x1b[0m`);
   console.log(`REDIS_URL=${REDIS_URL}`);
   console.log(`RABBITMQ_URL=${RABBITMQ_URL}`);
   console.log(`NATS_URL=${NATS_URL}`);
   console.log(`LAZY_OBS_PORT=7077`);
   console.log(`LAZY_OBS_USER=lazydev`);
   console.log(`LAZY_OBS_PASSWORD=lazydev`);
-  console.log('\x1b[90m' + '─'.repeat(60) + '\x1b[0m\n');
+  console.log(`\x1b[90m${'─'.repeat(60)}\x1b[0m\n`);
 
   console.log('\x1b[1m🚀 QUICK RUN COMMANDS:\x1b[0m');
   console.log(

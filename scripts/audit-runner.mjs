@@ -179,7 +179,7 @@ try {
   if (output) {
     await mkdir(path.dirname(output), { recursive: true });
     await writeFile(output, Buffer.concat(chunks));
-    await writeFile(`${output}.meta.json`, JSON.stringify(summary, null, 2) + '\n');
+    await writeFile(`${output}.meta.json`, `${JSON.stringify(summary, null, 2)}\n`);
   }
   console.log(JSON.stringify(summary));
   process.exitCode = aborted ? 1 : (result.code ?? 1);

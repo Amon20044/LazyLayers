@@ -224,7 +224,7 @@ class SharedFakeRedis {
   async *zscanStream(key, options = {}) {
     const z = this.zsets.get(key);
     if (!z) return;
-    const match = options.match ? new RegExp('^' + options.match.replace(/\*/g, '.*') + '$') : null;
+    const match = options.match ? new RegExp(`^${options.match.replace(/\*/g, '.*')}$`) : null;
     const entries = [];
     for (const [member, score] of z.entries()) {
       if (!match || match.test(member)) {
@@ -237,7 +237,7 @@ class SharedFakeRedis {
   }
 
   async *scanStream(options = {}) {
-    const match = options.match ? new RegExp('^' + options.match.replace(/\*/g, '.*') + '$') : null;
+    const match = options.match ? new RegExp(`^${options.match.replace(/\*/g, '.*')}$`) : null;
     const keys = [];
     for (const k of this.storage.keys()) {
       if (!match || match.test(k)) {
@@ -474,15 +474,24 @@ test('E2E: Circuit breaker trips on Redis failure, failing open without throwing
 
   // Simulate repeated Redis failures
   sharedRedis.failNext = new Error('Redis connection lost ECONNREFUSED');
-  let result1 = await cache.getOrSet('status:1', async () => ({ active: true, fromLoader: true }));
+  const result1 = await cache.getOrSet('status:1', async () => ({
+    active: true,
+    fromLoader: true,
+  }));
   assert.equal(result1.active, true);
 
   sharedRedis.failNext = new Error('Redis timeout ETIMEDOUT');
-  let result2 = await cache.getOrSet('status:2', async () => ({ active: true, fromLoader: true }));
+  const result2 = await cache.getOrSet('status:2', async () => ({
+    active: true,
+    fromLoader: true,
+  }));
   assert.equal(result2.active, true);
 
   sharedRedis.failNext = new Error('Redis down');
-  let result3 = await cache.getOrSet('status:3', async () => ({ active: true, fromLoader: true }));
+  const result3 = await cache.getOrSet('status:3', async () => ({
+    active: true,
+    fromLoader: true,
+  }));
   assert.equal(result3.active, true);
 
   // At this point, circuit breaker has recorded 3 failures and tripped OPEN
@@ -569,7 +578,7 @@ test('E2E: Observability handler serves UI, JSON APIs, and Prometheus metrics', 
   // Helper for mock HTTP requests
   const mockReq = (url, headers = {}) => {
     return new Promise((resolve) => {
-      const authHeader = 'Basic ' + Buffer.from('admin:secretpassword').toString('base64');
+      const authHeader = `Basic ${Buffer.from('admin:secretpassword').toString('base64')}`;
       const req = {
         url,
         method: 'GET',

@@ -59,7 +59,7 @@ test('audit: managed KV forwards constructor expanded limits to its internal rea
 test('audit: managed namespace rejects malformed Unicode and excessive scope text before setup', {
   timeout: 2000,
 }, async () => {
-  for (const namespace of ['\ud800', 'scope:' + 'x'.repeat(64 * 1024)]) {
+  for (const namespace of ['\ud800', `scope:${'x'.repeat(64 * 1024)}`]) {
     await assert.rejects(
       setupCache({ namespace, redis: false, logging: quiet }),
       (error) => error instanceof CacheSetupError,

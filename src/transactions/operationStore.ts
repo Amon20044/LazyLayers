@@ -17,7 +17,7 @@ import {
   DEFAULT_OPERATION_QUEUE_TIMEOUT_MS,
   type BoundedOperationGateOptions,
   type OperationGateRunOptions,
-  RedisOperationTransport,
+  type RedisOperationTransport,
 } from './redisTransport.js';
 import { scriptErrorCode } from './scripts.js';
 import {

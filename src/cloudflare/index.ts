@@ -87,7 +87,7 @@ export class CloudflareWorkerKVStore<V> implements CacheStore<CacheKey, V> {
     const raw = await this.namespace.get(this.key(key), 'arrayBuffer');
     if (raw === null) return undefined;
     if (raw.byteLength > this.decodeLimits.maxEncodedBytes + 12) return undefined;
-    let entry;
+    let entry: ReturnType<typeof decodeKVRecord>;
     try {
       entry = decodeKVRecord(raw);
     } catch {
@@ -127,7 +127,7 @@ export class CloudflareWorkerKVStore<V> implements CacheStore<CacheKey, V> {
     const names: string[] = [];
     let scanned = 0;
     let cursor: string | undefined;
-    do {
+    for (;;) {
       const page = await this.namespace.list({
         prefix,
         cursor,
@@ -151,7 +151,7 @@ export class CloudflareWorkerKVStore<V> implements CacheStore<CacheKey, V> {
       if (!page.cursor || page.cursor === cursor)
         throw new Error('Cloudflare KV list did not advance its cursor');
       cursor = page.cursor;
-    } while (true);
+    }
     for (const name of names) await this.namespace.delete(name);
   }
 
@@ -162,14 +162,14 @@ export class CloudflareWorkerKVStore<V> implements CacheStore<CacheKey, V> {
   async size(): Promise<number> {
     let count = 0;
     let cursor: string | undefined;
-    do {
+    for (;;) {
       const page = await this.namespace.list({ prefix: this.prefix, cursor });
       count += page.keys.length;
       if (page.list_complete) return count;
       if (!page.cursor || page.cursor === cursor)
         throw new Error('Cloudflare KV list did not advance its cursor');
       cursor = page.cursor;
-    } while (true);
+    }
   }
 
   private key(key: CacheKey): string {

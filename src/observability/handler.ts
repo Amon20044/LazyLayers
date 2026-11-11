@@ -2,8 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { StoreInspectOptions } from '../types/index.js';
-import { ObservabilityCollector } from './collector.js';
-import { ObservabilityInspector } from './inspector.js';
+import type { ObservabilityCollector } from './collector.js';
+import type { ObservabilityInspector } from './inspector.js';
 import { renderDashboard } from './dashboard.js';
 import { renderPrometheus } from './prometheus.js';
 import { encodeBoundedEvent, eventLimit } from './eventEncoding.js';

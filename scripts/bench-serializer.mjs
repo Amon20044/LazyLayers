@@ -93,7 +93,7 @@ const fmt = (bytes) => `${(bytes / 1024).toFixed(2)} KB`;
 const pct = (saved) => `${(saved * 100).toFixed(1)}%`;
 
 console.log(`\nMock listing: ${count} players, ${fmt(jsonBytes)} JSON\n`);
-console.log('| encoding       | bytes        | vs JSON | ms/op (n=' + ITERATIONS + ') |');
+console.log(`| encoding       | bytes        | vs JSON | ms/op (n=${ITERATIONS}) |`);
 console.log('|----------------|--------------|---------|--------------------|');
 console.log(
   `| JSON           | ${fmt(jsonBytes).padEnd(12)} | ${'baseline'.padEnd(7)} | ${jsonTime.msPerOp.toFixed(3).padStart(8)}           |`,

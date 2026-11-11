@@ -23,7 +23,6 @@ import {
   DEFAULT_TIERS,
   selectCodec,
   validateTiers,
-  ZSTD_AVAILABLE,
   type CompressionTier,
 } from './codecs.js';
 
@@ -227,7 +226,7 @@ export function stripPrefix(buffer: Buffer, prefix: Buffer): Buffer {
 export function getCompressionSavings(originalBytes: number, compressedBytes: number): number {
   if (originalBytes <= 0) return 0;
   const saved = 1 - compressedBytes / originalBytes;
-  return saved < 0 ? 0 : saved;
+  return Math.max(saved, 0);
 }
 
 /** Apply gzip only if it saves at least GZIP_SAVINGS_THRESHOLD vs the msgpack baseline. */
@@ -427,7 +426,7 @@ export function estimateValueBytes(value: unknown): number {
 export function sizeSavings(serializedBytes: number, deserializedBytes: number): number {
   if (deserializedBytes <= 0) return 0;
   const saved = 1 - serializedBytes / deserializedBytes;
-  return saved < 0 ? 0 : saved;
+  return Math.max(saved, 0);
 }
 
 function unwrapSentinel<T>(value: T): T | null {

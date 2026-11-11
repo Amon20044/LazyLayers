@@ -22,7 +22,6 @@ import {
   DEFAULT_CACHE_TTL_MS,
   DEFAULT_INFLIGHT_TTL_MS,
   DEFAULT_INFLIGHT_MAX_ENTRIES,
-  DEFAULT_L1_MAX_ENTRIES,
   DEFAULT_LOADER_HARD_TIMEOUT_MS,
   DEFAULT_LOCK_TTL_MS,
   DEFAULT_LOCK_POLL_MS,
@@ -231,7 +230,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       (options.originLoad?.maxConcurrent ?? DEFAULT_ORIGIN_MAX_CONCURRENT) +
       (options.originLoad?.maxQueued ?? DEFAULT_ORIGIN_MAX_QUEUED);
     this.maxWaiters = options.inflight?.maxWaiters ?? DEFAULT_MAX_WAITERS;
-    options.events?.forEach((handler) => this.eventHandlers.add(handler));
+    for (const handler of options.events ?? []) this.eventHandlers.add(handler);
 
     if (options.eventBus && options.subscribeToEvents !== false) {
       this.invalidationTrusted = false;

@@ -121,7 +121,7 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
     if (firstWildcard === -1) return this.delete(pattern);
     const literalPrefix = firstWildcard === -1 ? pattern : pattern.slice(0, firstWildcard);
     let cursor: string | undefined;
-    do {
+    for (;;) {
       const page = await this.namespace.list({ prefix: this.prefix + literalPrefix, cursor });
       for (const item of page.keys) {
         if (
@@ -135,7 +135,7 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
       if (!page.cursor || page.cursor === cursor)
         throw new Error('Cloudflare KV list did not advance its cursor');
       cursor = page.cursor;
-    } while (true);
+    }
   }
 
   async clear(): Promise<void> {
@@ -145,14 +145,14 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
   async size(): Promise<number> {
     let count = 0;
     let cursor: string | undefined;
-    do {
+    for (;;) {
       const page = await this.namespace.list({ prefix: this.prefix, cursor });
       count += page.keys.filter((item) => item.name.startsWith(this.prefix)).length;
       if (page.list_complete) return count;
       if (!page.cursor || page.cursor === cursor)
         throw new Error('Cloudflare KV list did not advance its cursor');
       cursor = page.cursor;
-    } while (true);
+    }
   }
 
   private key(key: CacheKey): string {

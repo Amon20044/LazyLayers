@@ -99,7 +99,7 @@ try {
   await mkdir('audit/raw', { recursive: true });
   await writeFile(
     output,
-    JSON.stringify(
+    `${JSON.stringify(
       {
         metadata: {
           generatedAt: new Date().toISOString(),
@@ -127,7 +127,7 @@ try {
       },
       null,
       2,
-    ) + '\n',
+    )}\n`,
   );
   console.log(
     JSON.stringify({

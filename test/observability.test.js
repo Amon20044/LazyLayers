@@ -214,7 +214,7 @@ test('handler: route passthrough, auth, and JSON endpoints', async () => {
 
   // authorized with lazydev/lazydev basic auth
   const ok = mockRes();
-  const auth = 'Basic ' + Buffer.from('lazydev:lazydev').toString('base64');
+  const auth = `Basic ${Buffer.from('lazydev:lazydev').toString('base64')}`;
   handler(mockReq('/observelazyily/api/overview', { authorization: auth }), ok);
   await tick();
   assert.equal(ok.statusCode, 200);
@@ -245,7 +245,7 @@ test('cache with observability:true exposes a mountable handler', async () => {
   await cache.get('hello');
 
   const res = mockRes();
-  const auth = 'Basic ' + Buffer.from('lazydev:lazydev').toString('base64');
+  const auth = `Basic ${Buffer.from('lazydev:lazydev').toString('base64')}`;
   handler(mockReq('/observelazyily/api/overview', { authorization: auth }), res);
   await tick();
   assert.equal(res.statusCode, 200);
@@ -292,7 +292,7 @@ test('prometheus endpoint: 404 when disabled, public scrape when enabled', async
   const off = resolveObservabilityOptions({ enabled: true, server: false });
   const disabledHandler = createObservabilityHandler({ collector, inspector, options: off });
   const r1 = mockRes();
-  const auth = 'Basic ' + Buffer.from('lazydev:lazydev').toString('base64');
+  const auth = `Basic ${Buffer.from('lazydev:lazydev').toString('base64')}`;
   disabledHandler(mockReq('/observelazyily/metrics', { authorization: auth }), r1);
   await tick();
   assert.equal(r1.statusCode, 404, 'metrics 404 when prometheus disabled');

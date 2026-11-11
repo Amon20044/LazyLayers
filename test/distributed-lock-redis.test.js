@@ -44,7 +44,7 @@ test('real Redis expiry herd shares one load without lock configuration', {
   const caches = stores.map((l2) => createCache({ l2 }));
   t.after(async () => {
     await stores[0].clear();
-    clients.forEach((client) => client.disconnect());
+    for (const client of clients) client.disconnect();
   });
   for (const cache of caches) await cache.set('hot', 'old', { ttlMs: 20 });
   await sleep(40);
@@ -73,7 +73,7 @@ test('real Redis renews a slow loader beyond its original lease', {
   const caches = stores.map((l2) => createCache({ l2, distributedLock: { ttlMs: 150 } }));
   t.after(async () => {
     await stores[0].clear();
-    clients.forEach((client) => client.disconnect());
+    for (const client of clients) client.disconnect();
   });
   let calls = 0;
   const load = async () => {

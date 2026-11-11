@@ -991,7 +991,7 @@ try {
   await mkdir(path.dirname(output), { recursive: true });
   await writeFile(
     output,
-    JSON.stringify(
+    `${JSON.stringify(
       {
         metadata: {
           generatedAt: new Date().toISOString(),
@@ -1035,7 +1035,7 @@ try {
       },
       null,
       2,
-    ) + '\n',
+    )}\n`,
   );
   console.log(`Chaos raw results: ${output}; ${failed} failed cases.`);
   if (failed || infrastructureError || rows.some((row) => row.status === 'NOT MEASURED'))

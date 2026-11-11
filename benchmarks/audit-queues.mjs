@@ -102,7 +102,7 @@ if (process.env.LAZY_QUEUE_CHILD) {
   await mkdir(new URL('../audit/raw', import.meta.url), { recursive: true });
   await writeFile(
     output,
-    JSON.stringify(
+    `${JSON.stringify(
       {
         metadata: {
           node: process.version,
@@ -117,7 +117,7 @@ if (process.env.LAZY_QUEUE_CHILD) {
       },
       null,
       2,
-    ) + '\n',
+    )}\n`,
   );
   console.log(`Queue results: ${output}`);
 }

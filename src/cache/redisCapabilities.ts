@@ -396,7 +396,7 @@ function findRecordValue(record: Record<string, unknown>, name: string): unknown
 
 function recordValue(record: Record<string, unknown>, keys: readonly string[]): unknown {
   for (const key of keys) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) return record[key];
+    if (Object.hasOwn(record, key)) return record[key];
   }
   return MISSING_COMMAND_INFO_ENTRY;
 }
@@ -541,7 +541,6 @@ function stateForIssue(issue: RedisHealthIssue): RedisCapabilityStateRecord {
       return state('unavailable', 'malformed-response', issue.code);
     case 'unsupported-version':
       return state('unavailable', 'unsupported-version', issue.code);
-    case 'command':
     default:
       return state('unknown', 'command-error', issue.code);
   }
@@ -611,7 +610,7 @@ function boundedValueBytes(value: unknown, cap: number): number {
       } else {
         total += 2;
         for (const key in current as Record<string, unknown>) {
-          if (!Object.prototype.hasOwnProperty.call(current, key)) continue;
+          if (!Object.hasOwn(current, key)) continue;
           if (queued >= MAX_RESPONSE_NODES) return cap + 1;
           total += Buffer.byteLength(key) + 2;
           queued += 1;

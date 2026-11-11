@@ -16,8 +16,8 @@ export const MAX_PAYMENT_AMOUNT_MINOR = '9223372036854775807';
 
 const HEX_64 = /^[0-9a-f]{64}$/;
 const NAMESPACE = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
-const REFERENCE = /^[A-Za-z0-9_:/%.\-]+$/;
-const PAYMENT_ACCOUNT = /^[A-Za-z0-9_:/%.\-]+$/;
+const REFERENCE = /^[A-Za-z0-9_:/%.-]+$/;
+const PAYMENT_ACCOUNT = /^[A-Za-z0-9_:/%.-]+$/;
 const POSITIVE_DECIMAL = /^[1-9][0-9]*$/;
 
 function digest(value: string): string {
@@ -53,6 +53,7 @@ function boundedString(name: string, value: unknown, maxBytes: number): string {
   if (byteLength(value) > maxBytes) {
     throw new OperationValidationError(`${name} exceeds its ${maxBytes}-byte limit`);
   }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the purpose of this check
   if (/\u0000|[\u0001-\u001f\u007f]/u.test(value)) {
     throw new OperationValidationError(`${name} contains a control character`);
   }

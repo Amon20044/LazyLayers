@@ -82,7 +82,7 @@ try {
   await mkdir('audit/raw', { recursive: true });
   await writeFile(
     'audit/raw/ci-provenance.json',
-    JSON.stringify(
+    `${JSON.stringify(
       {
         baselineCommit: revision,
         baselineDependencies: sharedLock
@@ -92,7 +92,7 @@ try {
       },
       null,
       2,
-    ) + '\n',
+    )}\n`,
   );
   await run(
     process.execPath,
