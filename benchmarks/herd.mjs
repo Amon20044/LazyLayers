@@ -12,11 +12,13 @@ async function run(label, makeCache, opts = {}) {
   let loaderCalls = 0;
   let inflightReuse = 0;
 
-  cache.on?.((e) => { if (e.type === 'inflight:reuse') inflightReuse++; });
+  cache.on?.((e) => {
+    if (e.type === 'inflight:reuse') inflightReuse++;
+  });
 
   const loader = async () => {
     loaderCalls++;
-    await new Promise((r) => setTimeout(r, 25));   // stand-in for a DB round trip
+    await new Promise((r) => setTimeout(r, 25)); // stand-in for a DB round trip
     return { id: 'u1', name: 'Ada Lovelace', plan: 'pro' };
   };
 
@@ -30,25 +32,34 @@ async function run(label, makeCache, opts = {}) {
   const allSame = results.every((r) => r && r.id === 'u1');
   console.log(
     `${label.padEnd(34)} callers=${N}  loaderCalls=${String(loaderCalls).padStart(5)}  ` +
-    `inflightReuse=${String(inflightReuse).padStart(5)}  ${ms.toFixed(0)}ms  correct=${allSame}`,
+      `inflightReuse=${String(inflightReuse).padStart(5)}  ${ms.toFixed(0)}ms  correct=${allSame}`,
   );
   return { loaderCalls, inflightReuse, ms, allSame };
 }
 
 console.log('\nThundering herd — 10,000 concurrent getOrSet on one cold key\n');
 
-const deduped = await run('with inflight dedupe (default)', () => new LazyLayersCache({ ttlMs: 60_000 }));
+const deduped = await run(
+  'with inflight dedupe (default)',
+  () => new LazyLayersCache({ ttlMs: 60_000 }),
+);
 const naive = await run(
   'with inflight + origin guard disabled',
-  () => new LazyLayersCache({
-    ttlMs: 60_000,
-    inflight: { enabled: false },
-    originLoad: { enabled: false, maxConcurrent: N, maxQueued: 0 },
-  }),
+  () =>
+    new LazyLayersCache({
+      ttlMs: 60_000,
+      inflight: { enabled: false },
+      originLoad: { enabled: false, maxConcurrent: N, maxQueued: 0 },
+    }),
 );
 
-console.log(`\ncollapse ratio: ${N} callers -> ${deduped.loaderCalls} loader call` +
-            `  (${(N / deduped.loaderCalls).toFixed(0)}x fewer origin hits than the undeduped path's ${naive.loaderCalls})`);
+console.log(
+  `\ncollapse ratio: ${N} callers -> ${deduped.loaderCalls} loader call` +
+    `  (${(N / deduped.loaderCalls).toFixed(0)}x fewer origin hits than the undeduped path's ${naive.loaderCalls})`,
+);
 
 const { writeFileSync } = await import('node:fs');
-writeFileSync(new URL('./herd.json', import.meta.url), JSON.stringify({ N, deduped, naive }, null, 2));
+writeFileSync(
+  new URL('./herd.json', import.meta.url),
+  JSON.stringify({ N, deduped, naive }, null, 2),
+);

@@ -47,12 +47,15 @@ export function validateRedisPipeline(
     const tuple = results[index];
     if (tuple?.[0]) {
       const descriptor = commands[index] ?? { command: 'unknown' };
-      throw new RedisPipelineCommandError({
-        command: descriptor.command,
-        index,
-        keyDigest: descriptor.key === undefined ? undefined : redisKeyDigest(descriptor.key),
-        partialSuccess: true,
-      }, tuple[0]);
+      throw new RedisPipelineCommandError(
+        {
+          command: descriptor.command,
+          index,
+          keyDigest: descriptor.key === undefined ? undefined : redisKeyDigest(descriptor.key),
+          partialSuccess: true,
+        },
+        tuple[0],
+      );
     }
   }
   return results;

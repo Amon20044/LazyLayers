@@ -3,10 +3,9 @@
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { EventEmitter } from 'node:events';
 
-const {
-  REDIS_CAPABILITY_COMMANDS,
-  RedisCapabilityRegistry,
-} = await import('../dist/cache/redisCapabilities.js');
+const { REDIS_CAPABILITY_COMMANDS, RedisCapabilityRegistry } = await import(
+  '../dist/cache/redisCapabilities.js'
+);
 
 const args = new Set(process.argv.slice(2));
 const iterations = optionInteger('--iterations', 1_000, 1, 1_000_000);
@@ -14,9 +13,7 @@ const warmup = optionInteger('--warmup', 25, 0, 100_000);
 const timeoutMs = optionInteger('--timeout-ms', 250, 1, 60_000);
 const live = args.has('--live');
 
-const client = live
-  ? await connectLiveRedis()
-  : makeLocalClient();
+const client = live ? await connectLiveRedis() : makeLocalClient();
 
 if (!client) process.exit(0);
 
@@ -47,28 +44,30 @@ try {
   eventLoop.disable();
   const after = memorySnapshot();
 
-  console.log(JSON.stringify({
-    benchmark: 'redis-capabilities',
-    mode: live ? 'live-redis' : 'local-compatible-client',
-    iterations,
-    warmup,
-    elapsedMs: round(elapsedMs),
-    operationsPerSecond: round(iterations / Math.max(elapsedMs / 1_000, Number.EPSILON)),
-    capabilityCount: REDIS_CAPABILITY_COMMANDS.length,
-    bounded: true,
-    latencyMs: percentileSummary(latencies),
-    eventLoopLagMs: eventLoopSummary(eventLoop),
-    memoryBytes: {
-      heapUsedBefore: before.heapUsed,
-      heapUsedAfter: after.heapUsed,
-      heapUsedDelta: after.heapUsed - before.heapUsed,
-      rssBefore: before.rss,
-      rssAfter: after.rss,
-      rssDelta: after.rss - before.rss,
-      externalBefore: before.external,
-      externalAfter: after.external,
-    },
-  }));
+  console.log(
+    JSON.stringify({
+      benchmark: 'redis-capabilities',
+      mode: live ? 'live-redis' : 'local-compatible-client',
+      iterations,
+      warmup,
+      elapsedMs: round(elapsedMs),
+      operationsPerSecond: round(iterations / Math.max(elapsedMs / 1_000, Number.EPSILON)),
+      capabilityCount: REDIS_CAPABILITY_COMMANDS.length,
+      bounded: true,
+      latencyMs: percentileSummary(latencies),
+      eventLoopLagMs: eventLoopSummary(eventLoop),
+      memoryBytes: {
+        heapUsedBefore: before.heapUsed,
+        heapUsedAfter: after.heapUsed,
+        heapUsedDelta: after.heapUsed - before.heapUsed,
+        rssBefore: before.rss,
+        rssAfter: after.rss,
+        rssDelta: after.rss - before.rss,
+        externalBefore: before.external,
+        externalAfter: after.external,
+      },
+    }),
+  );
 } finally {
   registry.close();
   if (typeof client.quit === 'function') {
@@ -79,17 +78,20 @@ try {
 function makeLocalClient() {
   const client = new EventEmitter();
   client.info = async () => '# Server\r\nredis_version:7.2.4\r\n';
-  client.command = async (...commandArgs) => commandArgs.slice(1).map((name) => [name, 1, [], 1, 1, 1]);
+  client.command = async (...commandArgs) =>
+    commandArgs.slice(1).map((name) => [name, 1, [], 1, 1, 1]);
   return client;
 }
 
 async function connectLiveRedis() {
   if (!process.env.REDIS_URL) {
-    console.log(JSON.stringify({
-      benchmark: 'redis-capabilities',
-      skipped: true,
-      reason: 'REDIS_URL is not set; rerun with REDIS_URL and --live for a live Redis sample',
-    }));
+    console.log(
+      JSON.stringify({
+        benchmark: 'redis-capabilities',
+        skipped: true,
+        reason: 'REDIS_URL is not set; rerun with REDIS_URL and --live for a live Redis sample',
+      }),
+    );
     return undefined;
   }
 
@@ -104,12 +106,14 @@ async function connectLiveRedis() {
     await client.connect();
     return client;
   } catch (error) {
-    console.log(JSON.stringify({
-      benchmark: 'redis-capabilities',
-      skipped: true,
-      reason: 'Unable to connect to REDIS_URL',
-      errorCode: safeErrorCode(error),
-    }));
+    console.log(
+      JSON.stringify({
+        benchmark: 'redis-capabilities',
+        skipped: true,
+        reason: 'Unable to connect to REDIS_URL',
+        errorCode: safeErrorCode(error),
+      }),
+    );
     return undefined;
   }
 }
@@ -123,7 +127,7 @@ function optionInteger(name, fallback, min, max) {
 function percentileSummary(values) {
   const sorted = [...values].sort((left, right) => left - right);
   return {
-    p50: round(percentile(sorted, 0.50)),
+    p50: round(percentile(sorted, 0.5)),
     p95: round(percentile(sorted, 0.95)),
     p99: round(percentile(sorted, 0.99)),
     'p99.9': round(percentile(sorted, 0.999)),
@@ -139,7 +143,7 @@ function percentile(sorted, quantile) {
 }
 
 function eventLoopSummary(histogram) {
-  const nsToMs = (value) => Number.isFinite(value) ? value / 1e6 : 0;
+  const nsToMs = (value) => (Number.isFinite(value) ? value / 1e6 : 0);
   return {
     p50: round(nsToMs(histogram.percentile(50))),
     p95: round(nsToMs(histogram.percentile(95))),

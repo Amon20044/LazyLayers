@@ -22,7 +22,9 @@ class ScriptTransport {
   ready = true;
   result = null;
 
-  canDispatch() { return this.ready; }
+  canDispatch() {
+    return this.ready;
+  }
 
   async execute(key, args) {
     this.calls.push({ key, args });
@@ -49,7 +51,10 @@ test('transaction source graph contains no L1/cache dependency', async () => {
   await visit(root);
   const source = await Promise.all(files.map((file) => readFile(file, 'utf8')));
   const joined = source.join('\n');
-  assert.doesNotMatch(joined, /(?:\.\/|\.\.\/).*cache|HybridCache|MemoryStore|CacheStore|getOrSet|staleFallback|eventBus/i);
+  assert.doesNotMatch(
+    joined,
+    /(?:\.\/|\.\.\/).*cache|HybridCache|MemoryStore|CacheStore|getOrSet|staleFallback|eventBus/i,
+  );
 });
 
 test('store exposes explicit outcomes and does not require a local result cache', async () => {
@@ -75,7 +80,9 @@ test('store exposes explicit outcomes and does not require a local result cache'
 
 test('transport failure after dispatch is unknown, while an unready primary is unavailable', async () => {
   const transport = new ScriptTransport();
-  transport.result = () => { throw new Error('ECONNRESET'); };
+  transport.result = () => {
+    throw new Error('ECONNRESET');
+  };
   const store = new tx.RedisOperationStore(transport, {
     namespace: 'contract',
     leaseMs: 100,
@@ -85,7 +92,10 @@ test('transport failure after dispatch is unknown, while an unready primary is u
   await assert.rejects(store.begin(identity()), (error) => error.code === 'OPERATION_UNKNOWN');
   assert.equal(transport.calls.length, 1);
   transport.ready = false;
-  await assert.rejects(store.begin(identity({ idempotencyKey: 'request-2', durableId: 'reservation-2' })), (error) => error.code === 'OPERATION_UNAVAILABLE');
+  await assert.rejects(
+    store.begin(identity({ idempotencyKey: 'request-2', durableId: 'reservation-2' })),
+    (error) => error.code === 'OPERATION_UNAVAILABLE',
+  );
   assert.equal(transport.calls.length, 1, 'an unready primary must not dispatch');
   await store.close();
 });
@@ -97,10 +107,17 @@ test('a command timeout after dispatch is unknown and does not free the gate ear
     return new Promise(() => undefined);
   };
   const store = new tx.RedisOperationStore(transport, {
-    namespace: 'contract', leaseMs: 100, retentionMs: 500, operationTimeoutMs: 5,
-    maxConcurrent: 1, maxQueued: 0,
+    namespace: 'contract',
+    leaseMs: 100,
+    retentionMs: 500,
+    operationTimeoutMs: 5,
+    maxConcurrent: 1,
+    maxQueued: 0,
   });
-  await assert.rejects(store.begin(identity({ idempotencyKey: 'timeout-1' })), (error) => error.code === 'OPERATION_UNKNOWN');
+  await assert.rejects(
+    store.begin(identity({ idempotencyKey: 'timeout-1' })),
+    (error) => error.code === 'OPERATION_UNKNOWN',
+  );
   assert.equal(store.stats().active, 1, 'the underlying command still owns the active slot');
   await store.close();
 });

@@ -38,10 +38,11 @@ const representations = [
     name: 'top-level-hash',
     encode: encodeHash,
     decode: decodeHash,
-    wireBytes: (encoded) => encoded.reduce(
-      (total, [field, value]) => total + Buffer.byteLength(field) + Buffer.byteLength(value),
-      0,
-    ),
+    wireBytes: (encoded) =>
+      encoded.reduce(
+        (total, [field, value]) => total + Buffer.byteLength(field) + Buffer.byteLength(value),
+        0,
+      ),
   },
 ];
 
@@ -83,16 +84,22 @@ if (live) {
   }
 }
 
-console.log(JSON.stringify({
-  benchmark: 'representations',
-  node: process.version,
-  v8: process.versions.v8,
-  iterations,
-  warmup,
-  live,
-  rows,
-  note: 'Local bytes exclude Redis object headers and allocator overhead. Native Redis JSON is reported only when the JSON module is installed. No representation is enabled by this benchmark.',
-}, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      benchmark: 'representations',
+      node: process.version,
+      v8: process.versions.v8,
+      iterations,
+      warmup,
+      live,
+      rows,
+      note: 'Local bytes exclude Redis object headers and allocator overhead. Native Redis JSON is reported only when the JSON module is installed. No representation is enabled by this benchmark.',
+    },
+    null,
+    2,
+  ),
+);
 if (rows.some((row) => !row.roundTrip)) process.exitCode = 1;
 
 function encodeHash(value) {
@@ -119,9 +126,11 @@ function decodeHash(fields) {
       .map(([, value]) => JSON.parse(value));
   }
   if (root === 'object') {
-    return Object.fromEntries([...map.entries()]
-      .filter(([field]) => field !== '__root')
-      .map(([field, value]) => [field, JSON.parse(value)]));
+    return Object.fromEntries(
+      [...map.entries()]
+        .filter(([field]) => field !== '__root')
+        .map(([field, value]) => [field, JSON.parse(value)]),
+    );
   }
   return JSON.parse(map.get('__value'));
 }
@@ -160,8 +169,14 @@ async function connectRedis() {
     });
     if (client.status !== 'ready') {
       await new Promise((resolve, reject) => {
-        const onReady = () => { cleanup(); resolve(); };
-        const onError = (error) => { cleanup(); reject(error); };
+        const onReady = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = (error) => {
+          cleanup();
+          reject(error);
+        };
         const cleanup = () => {
           client.off('ready', onReady);
           client.off('error', onError);
@@ -174,7 +189,13 @@ async function connectRedis() {
   } catch (error) {
     client?.disconnect();
     process.exitCode = 1;
-    console.error(JSON.stringify({ skippedLive: true, reason: 'Redis connection failed', code: safeCode(error) }));
+    console.error(
+      JSON.stringify({
+        skippedLive: true,
+        reason: 'Redis connection failed',
+        code: safeCode(error),
+      }),
+    );
     return undefined;
   }
 }
@@ -201,15 +222,23 @@ async function measureLive(redis, rowsToMeasure) {
         const fields = encodeHash(value).flat();
         await redis.hset(key, ...fields);
         await redis.pexpire(key, 60_000);
-        row.roundTrip = isDeepStrictEqual(decodeHash(Object.entries(await redis.hgetall(key))), value);
+        row.roundTrip = isDeepStrictEqual(
+          decodeHash(Object.entries(await redis.hgetall(key))),
+          value,
+        );
       } else {
-        const payload = row.representation === 'hc1-string'
-          ? serialize(value)
-          : Buffer.from(JSON.stringify(value), 'utf8');
+        const payload =
+          row.representation === 'hc1-string'
+            ? serialize(value)
+            : Buffer.from(JSON.stringify(value), 'utf8');
         await redis.set(key, payload, 'PX', 60_000);
         const stored = await redis.getBuffer(key);
-        row.roundTrip = isDeepStrictEqual(row.representation === 'hc1-string'
-          ? deserialize(stored) : JSON.parse(stored.toString('utf8')), value);
+        row.roundTrip = isDeepStrictEqual(
+          row.representation === 'hc1-string'
+            ? deserialize(stored)
+            : JSON.parse(stored.toString('utf8')),
+          value,
+        );
       }
       row.liveMemoryBytes = await redis.memory('USAGE', key);
     }

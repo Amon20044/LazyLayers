@@ -5,9 +5,12 @@ import { pathToFileURL } from 'node:url';
 
 const configuredModule = process.env.LAZY_AUDIT_MODULE;
 const moduleUrl = configuredModule
-  ? configuredModule.startsWith('file:') ? configuredModule : pathToFileURL(configuredModule).href
+  ? configuredModule.startsWith('file:')
+    ? configuredModule
+    : pathToFileURL(configuredModule).href
   : new URL('../dist/index.js', import.meta.url).href;
-const { ObservabilityCollector, createObservabilityHandler, resolveObservabilityOptions } = await import(moduleUrl);
+const { ObservabilityCollector, createObservabilityHandler, resolveObservabilityOptions } =
+  await import(moduleUrl);
 
 function request() {
   const req = new EventEmitter();
@@ -26,14 +29,23 @@ function response(backedUp = false) {
     statusCode: 0,
     writes: [],
     body: '',
-    writeHead(status) { this.statusCode = status; this.headersSent = true; },
+    writeHead(status) {
+      this.statusCode = status;
+      this.headersSent = true;
+    },
     write(chunk) {
       assert.ok(this.writes.length < 100, 'test response must remain bounded');
       this.writes.push(String(chunk));
-      if (backedUp) { this.writableNeedDrain = true; return false; }
+      if (backedUp) {
+        this.writableNeedDrain = true;
+        return false;
+      }
       return true;
     },
-    end(body = '') { this.body = String(body); this.writableEnded = true; },
+    end(body = '') {
+      this.body = String(body);
+      this.writableEnded = true;
+    },
   });
   return res;
 }
@@ -42,11 +54,18 @@ function handlerFor(collector, limits = {}) {
   return createObservabilityHandler({
     collector,
     inspector: {},
-    options: resolveObservabilityOptions({ enabled: true, server: false, auth: { disabled: true }, ...limits }),
+    options: resolveObservabilityOptions({
+      enabled: true,
+      server: false,
+      auth: { disabled: true },
+      ...limits,
+    }),
   });
 }
 
-test('SSE stops replay, live and heartbeat writes at backpressure and resumes on drain', { timeout: 2000 }, () => {
+test('SSE stops replay, live and heartbeat writes at backpressure and resumes on drain', {
+  timeout: 2000,
+}, () => {
   const collector = new ObservabilityCollector(20);
   for (let i = 0; i < 20; i++) collector.handle({ type: 'hit', key: `before-${i}`, level: 'L1' });
   const req = request();
@@ -63,7 +82,8 @@ test('SSE stops replay, live and heartbeat writes at backpressure and resumes on
     globalThis.setInterval = originalSetInterval;
   }
   try {
-    for (let i = 0; i < 20; i++) collector.handle({ type: 'hit', key: `blocked-${i}`, level: 'L1' });
+    for (let i = 0; i < 20; i++)
+      collector.handle({ type: 'hit', key: `blocked-${i}`, level: 'L1' });
     beat?.();
     assert.equal(res.writes.length, 1, 'one false write must stop all further writes until drain');
     res.writableNeedDrain = false;
@@ -84,7 +104,9 @@ test('SSE stops replay, live and heartbeat writes at backpressure and resumes on
   assert.equal(req.listenerCount('close'), 0);
 });
 
-test('SSE has a finite client budget and releases it exactly once on close', { timeout: 2000 }, () => {
+test('SSE has a finite client budget and releases it exactly once on close', {
+  timeout: 2000,
+}, () => {
   const collector = new ObservabilityCollector(4);
   const handler = handlerFor(collector, { maxStreamClients: 2 });
   const first = response();
@@ -108,13 +130,20 @@ test('SSE has a finite client budget and releases it exactly once on close', { t
     try {
       handler(request(), fourth);
       assert.equal(fourth.statusCode, 503, 'duplicate cleanup must not free a second slot');
-    } finally { fourth.emit('close'); }
+    } finally {
+      fourth.emit('close');
+    }
   } finally {
-    first.emit('close'); second.emit('close'); rejected.emit('close'); next.emit('close');
+    first.emit('close');
+    second.emit('close');
+    rejected.emit('close');
+    next.emit('close');
   }
 });
 
-test('collector bounds retained oversized keys and error messages while preserving counters', { timeout: 2000 }, () => {
+test('collector bounds retained oversized keys and error messages while preserving counters', {
+  timeout: 2000,
+}, () => {
   const collector = new ObservabilityCollector(4);
   const huge = 'x'.repeat(128 * 1024);
   collector.handle({ type: 'hit', key: huge, level: 'L1' });
@@ -131,7 +160,9 @@ test('collector bounds retained oversized keys and error messages while preservi
   assert.equal(collector.overview().totalEvents, 2);
 });
 
-test('SSE bounds each frame before serializing an oversized metadata string', { timeout: 2000 }, () => {
+test('SSE bounds each frame before serializing an oversized metadata string', {
+  timeout: 2000,
+}, () => {
   const collector = new ObservabilityCollector(4);
   const handler = handlerFor(collector, { maxStreamEventBytes: 256 });
   const req = request();
@@ -152,11 +183,14 @@ test('SSE bounds each frame before serializing an oversized metadata string', { 
     assert.match(res.writes.at(-1), /small/);
   } finally {
     JSON.stringify = originalStringify;
-    res.emit('close'); req.emit('close');
+    res.emit('close');
+    req.emit('close');
   }
 });
 
-test('normal captured metadata is detached from mutable source references', { timeout: 2000 }, () => {
+test('normal captured metadata is detached from mutable source references', {
+  timeout: 2000,
+}, () => {
   const collector = new ObservabilityCollector(4);
   const levels = ['L1'];
   collector.handle({ type: 'set', key: 'small', levels });

@@ -1,11 +1,7 @@
 import type { CacheEvent } from '../cache/events.js';
 import { encodeBoundedEvent, eventLimit } from './eventEncoding.js';
 import { DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES } from './types.js';
-import type {
-  ObservabilityCounters,
-  OverviewSnapshot,
-  RecordedEvent,
-} from './types.js';
+import type { ObservabilityCounters, OverviewSnapshot, RecordedEvent } from './types.js';
 
 type EventListener = (event: RecordedEvent) => void;
 
@@ -253,9 +249,16 @@ function sanitize(event: CacheEvent, maxBytes: number): Record<string, unknown> 
       if (key === 'error') {
         if (value instanceof Error) {
           const message = Object.getOwnPropertyDescriptor(value, 'message');
-          if (message && (!('value' in message) || typeof message.value !== 'string')) return undefined;
+          if (message && (!('value' in message) || typeof message.value !== 'string'))
+            return undefined;
           data.error = message?.value ?? '';
-        } else if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === undefined) {
+        } else if (
+          value === null ||
+          typeof value === 'string' ||
+          typeof value === 'number' ||
+          typeof value === 'boolean' ||
+          value === undefined
+        ) {
           data.error = String(value);
         } else if (typeof value === 'bigint') {
           const text = boundedBigint(value, maxBytes);

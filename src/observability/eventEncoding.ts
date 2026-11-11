@@ -21,31 +21,44 @@ export function encodeBoundedEvent(value: unknown, maxBytes: number): string | u
     for (let i = 0; i < input.length; i += 1) {
       const code = input.charCodeAt(i);
       if (code === 34 || code === 92) reserve(2);
-      else if (code < 32) reserve(code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 2 : 6);
+      else if (code < 32)
+        reserve(code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 2 : 6);
       else if (code < 128) reserve(1);
       else if (code < 2048) reserve(2);
       else if (code >= 0xd800 && code <= 0xdbff) {
         const next = input.charCodeAt(i + 1);
-        if (next >= 0xdc00 && next <= 0xdfff) { reserve(4); i += 1; }
-        else reserve(6);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          reserve(4);
+          i += 1;
+        } else reserve(6);
       } else reserve(code >= 0xdc00 && code <= 0xdfff ? 6 : 3);
     }
     return input;
   };
   const snapshot = (input: unknown, depth: number): unknown => {
     if (++values > MAX_METADATA_VALUES || depth > MAX_METADATA_DEPTH) throw REJECT;
-    if (input === null) { reserve(4); return null; }
+    if (input === null) {
+      reserve(4);
+      return null;
+    }
     switch (typeof input) {
-      case 'string': return string(input);
-      case 'boolean': reserve(input ? 4 : 5); return input;
+      case 'string':
+        return string(input);
+      case 'boolean':
+        reserve(input ? 4 : 5);
+        return input;
       case 'number': {
         const encoded = JSON.stringify(input);
         reserve(encoded.length);
         return input;
       }
-      case 'undefined': reserve(4); return null;
-      case 'object': break;
-      default: throw REJECT;
+      case 'undefined':
+        reserve(4);
+        return null;
+      case 'object':
+        break;
+      default:
+        throw REJECT;
     }
     const object = input as object;
     if (ancestors.has(object)) throw REJECT;

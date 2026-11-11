@@ -155,16 +155,15 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
   } = options;
 
   const namespace = normalizeNamespace(
-    rawNamespace
-      ?? process.env.LAZY_LAYERS_NAMESPACE
-      ?? process.env.npm_package_name
-      ?? 'app',
+    rawNamespace ?? process.env.LAZY_LAYERS_NAMESPACE ?? process.env.npm_package_name ?? 'app',
   );
   const kvOptions = kvInput === false ? undefined : kvInput;
   // An explicit KV selection must not silently reconnect to REDIS_URL.
-  const redisOptions = redisInput === false || (kvOptions && redisInput === undefined)
-    ? undefined : redisInput ?? {};
-  const redisUrl = redisOptions ? redisOptions.url ?? process.env.REDIS_URL : undefined;
+  const redisOptions =
+    redisInput === false || (kvOptions && redisInput === undefined)
+      ? undefined
+      : (redisInput ?? {});
+  const redisUrl = redisOptions ? (redisOptions.url ?? process.env.REDIS_URL) : undefined;
   const requireHealthy = startup?.requireHealthy !== false;
   const startupTimeoutMs = startup?.timeoutMs ?? PRODUCTION_STARTUP_TIMEOUT_MS;
 
@@ -203,29 +202,28 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
         ...kvOptions.store,
       })
     : redis
-    ? new RedisStore<V>(redis, {
-        prefix: `${namespace}:cache:`,
-        deleteStrategy: 'unlink',
-        scanCount: 500,
-        batchSize: 500,
-        levels: cacheOverrides.levels,
-        ttlMs: cacheOverrides.ttlMs,
-        decodeLimits: cacheOverrides.decodeLimits,
-        ...redisOptions?.store,
-      })
-    : undefined;
-  const generatedBus = redis
-    && eventBusOverride === undefined
-    && redisOptions?.eventBus !== false
-    ? new RedisEventBus(redis, redisOptions?.channel ?? `${namespace}:cache:events`, {
-        retryQueue: { maxSize: 10_000 },
-        handlerConcurrency: 16,
-        ...redisOptions?.eventBus,
-      })
-    : undefined;
+      ? new RedisStore<V>(redis, {
+          prefix: `${namespace}:cache:`,
+          deleteStrategy: 'unlink',
+          scanCount: 500,
+          batchSize: 500,
+          levels: cacheOverrides.levels,
+          ttlMs: cacheOverrides.ttlMs,
+          decodeLimits: cacheOverrides.decodeLimits,
+          ...redisOptions?.store,
+        })
+      : undefined;
+  const generatedBus =
+    redis && eventBusOverride === undefined && redisOptions?.eventBus !== false
+      ? new RedisEventBus(redis, redisOptions?.channel ?? `${namespace}:cache:events`, {
+          retryQueue: { maxSize: 10_000 },
+          handlerConcurrency: 16,
+          ...redisOptions?.eventBus,
+        })
+      : undefined;
 
-  const l2 = l2Override === false ? false : l2Override ?? generatedL2;
-  const eventBus = eventBusOverride === false ? undefined : eventBusOverride ?? generatedBus;
+  const l2 = l2Override === false ? false : (l2Override ?? generatedL2);
+  const eventBus = eventBusOverride === false ? undefined : (eventBusOverride ?? generatedBus);
   const cacheOptions: LazyLayersCacheOptions<K, V> = {
     ...cacheOverrides,
     eventNamespace: cacheOverrides.eventNamespace ?? namespace,
@@ -237,8 +235,16 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
       },
       L2: {
         ttlMs: DEFAULT_CACHE_TTL_MS,
-        ...(kvOptions ? { codec: kvOptions.store?.levels?.L2?.codec
-          ?? { format: 'msgpack', compression: kvOptions.store?.compression === 'none' ? 'none' : 'gzip' } as const } : {}),
+        ...(kvOptions
+          ? {
+              codec:
+                kvOptions.store?.levels?.L2?.codec ??
+                ({
+                  format: 'msgpack',
+                  compression: kvOptions.store?.compression === 'none' ? 'none' : 'gzip',
+                } as const),
+            }
+          : {}),
         ...cacheOverrides.levels?.L2,
       },
     },
@@ -247,8 +253,7 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
       maxEntries: PRODUCTION_INFLIGHT_MAX_ENTRIES,
       ...cacheOverrides.inflight,
     },
-    broadcastSetMaxBytes:
-      cacheOverrides.broadcastSetMaxBytes ?? PRODUCTION_BROADCAST_SET_MAX_BYTES,
+    broadcastSetMaxBytes: cacheOverrides.broadcastSetMaxBytes ?? PRODUCTION_BROADCAST_SET_MAX_BYTES,
     l2,
     eventBus,
   };
@@ -259,7 +264,10 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
     if (kvOptions && l2Override !== false && l2Override === undefined) {
       try {
         await withSetupTimeout(
-          kvOptions.namespace.list({ prefix: kvOptions.store?.prefix ?? `${namespace}:cache:`, limit: 1 }),
+          kvOptions.namespace.list({
+            prefix: kvOptions.store?.prefix ?? `${namespace}:cache:`,
+            limit: 1,
+          }),
           startupTimeoutMs,
           'Cloudflare KV startup health check',
         );
@@ -334,7 +342,10 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
 }
 
 export class CacheSetupError extends Error {
-  constructor(message: string, readonly cause?: unknown) {
+  constructor(
+    message: string,
+    readonly cause?: unknown,
+  ) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = 'CacheSetupError';
   }
@@ -351,7 +362,10 @@ async function connectAndCheck(eventBus: EventBus): Promise<EventBusHealth> {
 }
 
 function normalizeNamespace(namespace: string): string {
-  if (typeof namespace !== 'string' || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(namespace)) {
+  if (
+    typeof namespace !== 'string' ||
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(namespace)
+  ) {
     throw new CacheSetupError('Cache namespace must be a well-formed Unicode string');
   }
   const normalized = namespace.trim().replace(/^:+|:+$/g, '');
@@ -408,12 +422,26 @@ async function readRedisCoreHealth(redis: IORedis, timeoutMs: number): Promise<R
 
 async function ensureRedisConnected(redis: IORedis): Promise<void> {
   if (redis.status === 'ready') return;
-  if (redis.status === 'wait') { await redis.connect(); return; }
-  if (redis.status === 'end') throw Object.assign(new Error('Redis connection has ended'), { code: 'ECONNRESET' });
+  if (redis.status === 'wait') {
+    await redis.connect();
+    return;
+  }
+  if (redis.status === 'end')
+    throw Object.assign(new Error('Redis connection has ended'), { code: 'ECONNRESET' });
   await new Promise<void>((resolve, reject) => {
-    const ready = () => { cleanup(); resolve(); };
-    const failed = (error: Error) => { cleanup(); reject(error); };
-    const cleanup = () => { redis.off('ready', ready); redis.off('error', failed); redis.off('end', failed); };
+    const ready = () => {
+      cleanup();
+      resolve();
+    };
+    const failed = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const cleanup = () => {
+      redis.off('ready', ready);
+      redis.off('error', failed);
+      redis.off('end', failed);
+    };
     redis.once('ready', ready);
     redis.once('error', failed);
     redis.once('end', failed);

@@ -3,12 +3,16 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 process.env.NODE_ENV = 'production';
-const { createCache, MemoryStore, DistributedLockTimeoutError, DistributedLockLostError } = await import('../dist/index.js');
+const { createCache, MemoryStore, DistributedLockTimeoutError, DistributedLockLostError } =
+  await import('../dist/index.js');
 
 function deferred() {
   let resolve;
   let reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
 
@@ -51,14 +55,19 @@ test('default getOrSet shares a refresh after expiry even when it exceeds the ol
     await sleep(2_150);
     return 'fresh';
   };
-  const values = await Promise.all(Array.from({ length: 90 }, (_, i) => caches[i % 3].getOrSet('hot', loader)));
+  const values = await Promise.all(
+    Array.from({ length: 90 }, (_, i) => caches[i % 3].getOrSet('hot', loader)),
+  );
   assert.deepEqual(values, Array(90).fill('fresh'));
   assert.equal(calls, 1);
   assert.equal(l2.locks.size, 0);
 });
 
 test('expiry in L1 alone refills from L2 without invoking the loader', async () => {
-  const cache = createCache({ l2: new LockingStore(), levels: { L1: { ttlMs: 10 }, L2: { ttlMs: 1_000 } } });
+  const cache = createCache({
+    l2: new LockingStore(),
+    levels: { L1: { ttlMs: 10 }, L2: { ttlMs: 1_000 } },
+  });
   await cache.set('hot', 'cached');
   await sleep(25);
   assert.equal(await cache.getOrSet('hot', () => assert.fail('L2 still has the value')), 'cached');
@@ -70,7 +79,11 @@ test('slow loads renew their lease automatically and release it after completion
   const a = createCache(options);
   const b = createCache(options);
   let calls = 0;
-  const load = async () => { calls++; await sleep(400); return 'fresh'; };
+  const load = async () => {
+    calls++;
+    await sleep(400);
+    return 'fresh';
+  };
   const first = a.getOrSet('hot', load);
   await sleep(220);
   assert.deepEqual(await Promise.all([first, b.getOrSet('hot', load)]), ['fresh', 'fresh']);
@@ -86,14 +99,21 @@ test('contention timeout rejects without running the loader and exposes an expor
   const l2 = new LockingStore();
   await l2.acquireLock('hot', 'owner', 1_000);
   const events = [];
-  const cache = createCache({ l2, distributedLock: { waitTimeoutMs: 30, pollMs: 5 }, events: [(event) => events.push(event)] });
-  await assert.rejects(cache.getOrSet('hot', () => assert.fail('must not load unlocked')), (error) => {
-    assert.ok(error instanceof DistributedLockTimeoutError);
-    assert.equal(error.code, 'DISTRIBUTED_LOCK_TIMEOUT');
-    assert.equal(error.key, 'hot');
-    assert.equal(error.waitTimeoutMs, 30);
-    return true;
+  const cache = createCache({
+    l2,
+    distributedLock: { waitTimeoutMs: 30, pollMs: 5 },
+    events: [(event) => events.push(event)],
   });
+  await assert.rejects(
+    cache.getOrSet('hot', () => assert.fail('must not load unlocked')),
+    (error) => {
+      assert.ok(error instanceof DistributedLockTimeoutError);
+      assert.equal(error.code, 'DISTRIBUTED_LOCK_TIMEOUT');
+      assert.equal(error.key, 'hot');
+      assert.equal(error.waitTimeoutMs, 30);
+      return true;
+    },
+  );
   assert.ok(events.some((event) => event.type === 'lock:timeout'));
   await l2.releaseLock('hot', 'owner');
   assert.equal(await cache.getOrSet('hot', async () => 'recovered'), 'recovered');
@@ -107,14 +127,20 @@ test('contention timeout serves eligible stale data without refreshing its expir
   await l2.acquireLock('hot', 'owner', 1_000);
   assert.equal(await cache.getOrSet('hot', () => assert.fail('must not load')), 'stale');
   assert.equal(await cache.get('hot'), undefined);
-  await assert.rejects(cache.getOrSet('hot', () => assert.fail('must not load'), { failSafe: { enabled: false } }), DistributedLockTimeoutError);
+  await assert.rejects(
+    cache.getOrSet('hot', () => assert.fail('must not load'), { failSafe: { enabled: false } }),
+    DistributedLockTimeoutError,
+  );
 });
 
 test('the old unlocked fallback remains an explicit per-call opt-in', async () => {
   const l2 = new LockingStore();
   await l2.acquireLock('hot', 'owner', 1_000);
   const cache = createCache({ l2, distributedLock: { waitTimeoutMs: 0 } });
-  assert.equal(await cache.getOrSet('hot', async () => 'fallback', { distributedLock: { onTimeout: 'load' } }), 'fallback');
+  assert.equal(
+    await cache.getOrSet('hot', async () => 'fallback', { distributedLock: { onTimeout: 'load' } }),
+    'fallback',
+  );
   assert.equal(l2.owner('hot').token, 'owner', 'fallback must not release another owner');
 });
 
@@ -124,7 +150,10 @@ test('waiters retry a released lock after the original loader fails', async () =
   const b = createCache({ l2 });
   const started = deferred();
   const finish = deferred();
-  const first = a.getOrSet('hot', async () => { started.resolve(); return finish.promise; });
+  const first = a.getOrSet('hot', async () => {
+    started.resolve();
+    return finish.promise;
+  });
   const failed = assert.rejects(first, /origin failed/);
   await started.promise;
   const second = b.getOrSet('hot', async () => 'recovered');
@@ -155,7 +184,9 @@ test('acquisition rechecks the cache to avoid loading a result published after t
 
 test('initial Redis lock failure preserves fail-open behavior', async () => {
   const l2 = new LockingStore();
-  l2.acquireLock = async () => { throw new Error('Redis unavailable'); };
+  l2.acquireLock = async () => {
+    throw new Error('Redis unavailable');
+  };
   const cache = createCache({ l2 });
   assert.equal(await cache.getOrSet('hot', async () => 'origin'), 'origin');
 });
@@ -168,7 +199,10 @@ test('Redis errors after observed contention do not bypass the known owner', asy
     throw new Error('Redis unavailable');
   };
   const cache = createCache({ l2, distributedLock: { waitTimeoutMs: 30, pollMs: 5 } });
-  await assert.rejects(cache.getOrSet('hot', () => assert.fail('must not bypass owner')), DistributedLockTimeoutError);
+  await assert.rejects(
+    cache.getOrSet('hot', () => assert.fail('must not bypass owner')),
+    DistributedLockTimeoutError,
+  );
 });
 
 test('lost ownership aborts the loader and prevents a late result from overwriting the new owner', async () => {
@@ -198,14 +232,23 @@ test('a hung renewal is bounded by the current lease deadline', async () => {
   const l2 = new LockingStore();
   l2.renewLock = () => new Promise(() => {});
   const cache = createCache({ l2, distributedLock: { ttlMs: 60 } });
-  await assert.rejects(cache.getOrSet('hot', () => new Promise(() => {})), DistributedLockLostError);
+  await assert.rejects(
+    cache.getOrSet('hot', () => new Promise(() => {})),
+    DistributedLockLostError,
+  );
 });
 
 test('custom stores without renewal remain compatible but cannot publish after their lease expires', async () => {
   const l2 = new LockingStore();
   l2.renewLock = undefined;
   const cache = createCache({ l2, distributedLock: { ttlMs: 50 } });
-  await assert.rejects(cache.getOrSet('hot', async () => { await sleep(100); return 'late'; }), DistributedLockLostError);
+  await assert.rejects(
+    cache.getOrSet('hot', async () => {
+      await sleep(100);
+      return 'late';
+    }),
+    DistributedLockLostError,
+  );
   await sleep(60);
   assert.equal(await l2.get('hot'), undefined);
 });
@@ -213,7 +256,10 @@ test('custom stores without renewal remain compatible but cannot publish after t
 test('invalid lock timings reject rather than creating an unbounded wait', async () => {
   for (const distributedLock of [{ waitTimeoutMs: Infinity }, { pollMs: 0 }, { ttlMs: -1 }]) {
     const cache = createCache({ l2: new LockingStore(), distributedLock });
-    await assert.rejects(cache.getOrSet('hot', () => assert.fail('invalid options')), RangeError);
+    await assert.rejects(
+      cache.getOrSet('hot', () => assert.fail('invalid options')),
+      RangeError,
+    );
   }
 });
 
@@ -222,7 +268,11 @@ test('local default dedupe survives the former five-second entry lifetime', asyn
   const started = deferred();
   const finish = deferred();
   let calls = 0;
-  const loader = async () => { calls++; started.resolve(); return finish.promise; };
+  const loader = async () => {
+    calls++;
+    started.resolve();
+    return finish.promise;
+  };
   const first = cache.getOrSet('slow', loader);
   await started.promise;
   await sleep(5_100);
@@ -237,11 +287,21 @@ test('an older completion does not remove a replacement in-flight entry', async 
   const started = deferred();
   const firstFinish = deferred();
   const secondFinish = deferred();
-  const first = cache.getOrSet('slow', async () => { started.resolve(); return firstFinish.promise; }, { inflight: { ttlMs: 1 } });
+  const first = cache.getOrSet(
+    'slow',
+    async () => {
+      started.resolve();
+      return firstFinish.promise;
+    },
+    { inflight: { ttlMs: 1 } },
+  );
   await started.promise;
   await sleep(10);
   const secondStarted = deferred();
-  const second = cache.getOrSet('slow', async () => { secondStarted.resolve(); return secondFinish.promise; });
+  const second = cache.getOrSet('slow', async () => {
+    secondStarted.resolve();
+    return secondFinish.promise;
+  });
   await secondStarted.promise;
   firstFinish.resolve(undefined);
   await first;

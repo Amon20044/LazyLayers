@@ -22,7 +22,15 @@ export class OriginLoadClosedError extends Error {
   }
 }
 
-interface Waiter<K> { key: K; bytes: number; resolve: (release: () => void) => void; reject: (error: unknown) => void; timer: ReturnType<typeof setTimeout>; signal?: AbortSignal; abort?: () => void; }
+interface Waiter<K> {
+  key: K;
+  bytes: number;
+  resolve: (release: () => void) => void;
+  reject: (error: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
+  signal?: AbortSignal;
+  abort?: () => void;
+}
 
 /** A finite FIFO gate. Same-key sharing happens in HybridCache before admission. */
 export class OriginLoadGate<K extends CacheKey = string> {
@@ -32,18 +40,31 @@ export class OriginLoadGate<K extends CacheKey = string> {
   private rejected = 0;
   private maxObserved = 0;
   private queuedBytes = 0;
-  private readonly options: Required<Pick<OriginLoadOptions, 'maxConcurrent' | 'maxQueued' | 'queueTimeoutMs'>>;
+  private readonly options: Required<
+    Pick<OriginLoadOptions, 'maxConcurrent' | 'maxQueued' | 'queueTimeoutMs'>
+  >;
 
-  constructor(options: OriginLoadOptions = {}, private readonly memoryBudget?: MemoryBudget) {
+  constructor(
+    options: OriginLoadOptions = {},
+    private readonly memoryBudget?: MemoryBudget,
+  ) {
     this.options = {
       maxConcurrent: options.maxConcurrent ?? DEFAULT_ORIGIN_MAX_CONCURRENT,
       maxQueued: options.maxQueued ?? DEFAULT_ORIGIN_MAX_QUEUED,
       queueTimeoutMs: options.queueTimeoutMs ?? DEFAULT_ORIGIN_QUEUE_TIMEOUT_MS,
     };
-    if (![this.options.maxConcurrent, this.options.maxQueued, this.options.queueTimeoutMs].every(Number.isSafeInteger)
-      || this.options.maxConcurrent <= 0 || this.options.maxQueued < 0 || this.options.queueTimeoutMs < 0
-      || this.options.queueTimeoutMs > 2 ** 31 - 1) {
-      throw new RangeError('originLoad maxConcurrent must be positive; maxQueued and queueTimeoutMs must be non-negative and finite');
+    if (
+      ![this.options.maxConcurrent, this.options.maxQueued, this.options.queueTimeoutMs].every(
+        Number.isSafeInteger,
+      ) ||
+      this.options.maxConcurrent <= 0 ||
+      this.options.maxQueued < 0 ||
+      this.options.queueTimeoutMs < 0 ||
+      this.options.queueTimeoutMs > 2 ** 31 - 1
+    ) {
+      throw new RangeError(
+        'originLoad maxConcurrent must be positive; maxQueued and queueTimeoutMs must be non-negative and finite',
+      );
     }
   }
 
@@ -55,17 +76,26 @@ export class OriginLoadGate<K extends CacheKey = string> {
       this.maxObserved = Math.max(this.maxObserved, this.active);
       return this.reservation();
     }
-    if (this.queued.size >= this.options.maxQueued || this.options.maxQueued === 0) { this.rejected += 1; throw new OriginLoadOverloadError(key); }
+    if (this.queued.size >= this.options.maxQueued || this.options.maxQueued === 0) {
+      this.rejected += 1;
+      throw new OriginLoadOverloadError(key);
+    }
     const bytes = Buffer.byteLength(String(key)) * 2 + 128;
-    if (this.queuedBytes + bytes > MAX_QUEUED_KEY_BYTES
-      || (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'queue'))) {
+    if (
+      this.queuedBytes + bytes > MAX_QUEUED_KEY_BYTES ||
+      (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'queue'))
+    ) {
       this.rejected += 1;
       throw new OriginLoadOverloadError(key);
     }
     this.queuedBytes += bytes;
     return new Promise((resolve, reject) => {
       const waiter: Waiter<K> = {
-        key, bytes, resolve, reject, signal,
+        key,
+        bytes,
+        resolve,
+        reject,
+        signal,
         timer: setTimeout(() => {
           if (this.queued.delete(waiter)) {
             this.cleanupWaiter(waiter);
@@ -86,15 +116,34 @@ export class OriginLoadGate<K extends CacheKey = string> {
     });
   }
 
-  ensureOpen(): void { if (this.closed) throw new OriginLoadClosedError(); }
+  ensureOpen(): void {
+    if (this.closed) throw new OriginLoadClosedError();
+  }
 
-  stats(): { active: number; queued: number; queuedBytes: number; rejected: number; maxObserved: number; closed: boolean } {
-    return { active: this.active, queued: this.queued.size, queuedBytes: this.queuedBytes, rejected: this.rejected, maxObserved: this.maxObserved, closed: this.closed };
+  stats(): {
+    active: number;
+    queued: number;
+    queuedBytes: number;
+    rejected: number;
+    maxObserved: number;
+    closed: boolean;
+  } {
+    return {
+      active: this.active,
+      queued: this.queued.size,
+      queuedBytes: this.queuedBytes,
+      rejected: this.rejected,
+      maxObserved: this.maxObserved,
+      closed: this.closed,
+    };
   }
 
   close(): void {
     this.closed = true;
-    for (const waiter of this.queued) { this.cleanupWaiter(waiter); waiter.reject(new OriginLoadClosedError()); }
+    for (const waiter of this.queued) {
+      this.cleanupWaiter(waiter);
+      waiter.reject(new OriginLoadClosedError());
+    }
     this.queued.clear();
   }
 

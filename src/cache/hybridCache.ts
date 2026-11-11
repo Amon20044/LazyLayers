@@ -37,7 +37,12 @@ import {
   OriginLoadClosedError,
   OriginLoadOverloadError,
 } from './originLoadGate.js';
-import { L2OperationGate, L2OperationOverloadError, defaultL2OperationGateOptions, type L2OperationGateOptions } from './l2OperationGate.js';
+import {
+  L2OperationGate,
+  L2OperationOverloadError,
+  defaultL2OperationGateOptions,
+  type L2OperationGateOptions,
+} from './l2OperationGate.js';
 import {
   DistributedLockLostError,
   DistributedLockTimeoutError,
@@ -60,10 +65,7 @@ import {
   startObservabilityServer,
   type ObservabilityServerHandle,
 } from '../observability/server.js';
-import {
-  resolveObservabilityOptions,
-  type ObservabilityOptions,
-} from '../observability/types.js';
+import { resolveObservabilityOptions, type ObservabilityOptions } from '../observability/types.js';
 import { publishTelemetry, TELEMETRY_CHANNEL_NAME } from '../observability/telemetry.js';
 
 interface StaleEntry {
@@ -97,7 +99,10 @@ interface MutationGuard<K extends CacheKey> {
 /** Closing is terminal; statistics remain available for shutdown diagnostics. */
 export class CacheClosedError extends Error {
   readonly code = 'CACHE_CLOSED';
-  constructor() { super('Cache is closed'); this.name = 'CacheClosedError'; }
+  constructor() {
+    super('Cache is closed');
+    this.name = 'CacheClosedError';
+  }
 }
 
 export class InflightOverloadError extends Error {
@@ -194,27 +199,37 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     assertBudget('eventDedupeMaxEntries', options.eventDedupeMaxEntries, true);
     assertBudget('eventDedupeTtlMs', options.eventDedupeTtlMs);
     assertBudget('broadcastSetMaxBytes', options.broadcastSetMaxBytes, true);
-    if (options.eventNamespace !== undefined && (typeof options.eventNamespace !== 'string'
-      || Buffer.byteLength(options.eventNamespace) > 64 * 1024
-      || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(options.eventNamespace))) {
+    if (
+      options.eventNamespace !== undefined &&
+      (typeof options.eventNamespace !== 'string' ||
+        Buffer.byteLength(options.eventNamespace) > 64 * 1024 ||
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(
+          options.eventNamespace,
+        ))
+    ) {
       throw new TypeError('eventNamespace must be a well-formed Unicode string of at most 64 KiB');
     }
     configureCacheLogger(options.logging);
     this.ownsL1 = options.l1 === undefined;
-    this.l1 = options.l1 === false ? undefined : options.l1 ?? new MemoryStore<K, V>(options);
-    this.memoryBudget = options.memoryBudget
-      ?? (this.l1 as { memoryBudget?: MemoryBudget } | undefined)?.memoryBudget;
-    this.unregisterStaleBudget = this.memoryBudget && options.failSafe?.enabled !== false
-      ? this.memoryBudget.register(() => this.evictOneStale())
-      : undefined;
+    this.l1 = options.l1 === false ? undefined : (options.l1 ?? new MemoryStore<K, V>(options));
+    this.memoryBudget =
+      options.memoryBudget ??
+      (this.l1 as { memoryBudget?: MemoryBudget } | undefined)?.memoryBudget;
+    this.unregisterStaleBudget =
+      this.memoryBudget && options.failSafe?.enabled !== false
+        ? this.memoryBudget.register(() => this.evictOneStale())
+        : undefined;
     this.l2 = options.l2 === false ? undefined : options.l2;
     this.source = options.source ?? createSourceId();
     this.l2CircuitBreaker = new CircuitBreaker(options.resilience?.l2CircuitBreaker);
-    this.l2Gate = new L2OperationGate(defaultL2OperationGateOptions(options.resilience?.l2OperationGate));
+    this.l2Gate = new L2OperationGate(
+      defaultL2OperationGateOptions(options.resilience?.l2OperationGate),
+    );
     this.eventBusCircuitBreaker = new CircuitBreaker(options.resilience?.eventBusCircuitBreaker);
     this.originGate = new OriginLoadGate(options.originLoad, this.memoryBudget);
-    this.maxActiveLeaders = (options.originLoad?.maxConcurrent ?? DEFAULT_ORIGIN_MAX_CONCURRENT)
-      + (options.originLoad?.maxQueued ?? DEFAULT_ORIGIN_MAX_QUEUED);
+    this.maxActiveLeaders =
+      (options.originLoad?.maxConcurrent ?? DEFAULT_ORIGIN_MAX_CONCURRENT) +
+      (options.originLoad?.maxQueued ?? DEFAULT_ORIGIN_MAX_QUEUED);
     this.maxWaiters = options.inflight?.maxWaiters ?? DEFAULT_MAX_WAITERS;
     options.events?.forEach((handler) => this.eventHandlers.add(handler));
 
@@ -223,26 +238,37 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       this.removeBusStatusListener = options.eventBus.onStatus?.((status: EventBusStatus) => {
         if (this.closed) return;
         this.lastBusStatus = status;
-        if (status === 'connecting' || status === 'disconnected' || status === 'error') this.markInvalidationUntrusted();
-        if (status === 'subscribed') void this.restoreInvalidationTrust().catch((error) => {
+        if (status === 'connecting' || status === 'disconnected' || status === 'error')
           this.markInvalidationUntrusted();
-          errorLog('failed to reconcile L1 after event-bus recovery', { error });
-        });
+        if (status === 'subscribed')
+          void this.restoreInvalidationTrust().catch((error) => {
+            this.markInvalidationUntrusted();
+            errorLog('failed to reconcile L1 after event-bus recovery', { error });
+          });
       });
       this.readyPromise = options.eventBus
         .subscribe(async (rawEvent) => {
           if (this.closed) return;
           // Custom adapters receive the same metadata checks as built-in buses.
           // Other scopes cannot affect trust or consume this cache's dedupe budget.
-          if (this.options.eventNamespace !== undefined && typeof rawEvent === 'object' && rawEvent !== null
-            && !(rawEvent instanceof Uint8Array) && rawEvent.namespace !== this.options.eventNamespace) return;
+          if (
+            this.options.eventNamespace !== undefined &&
+            typeof rawEvent === 'object' &&
+            rawEvent !== null &&
+            !(rawEvent instanceof Uint8Array) &&
+            rawEvent.namespace !== this.options.eventNamespace
+          )
+            return;
           const event = decodeInvalidationEvent(rawEvent);
           if (!event) {
             this.markInvalidationUntrusted();
             return;
           }
-          if (this.options.eventNamespace !== undefined
-            && event.namespace !== this.options.eventNamespace) return;
+          if (
+            this.options.eventNamespace !== undefined &&
+            event.namespace !== this.options.eventNamespace
+          )
+            return;
           const eventId = event.id ?? this.getLegacyEventId(event);
 
           if (this.hasSeenEvent(eventId)) {
@@ -347,7 +373,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     if (!resolved.quiet) {
-      const where = this.observabilityServer ? ` at ${this.observabilityServer.url}` : ' (mounted handler)';
+      const where = this.observabilityServer
+        ? ` at ${this.observabilityServer.url}`
+        : ' (mounted handler)';
       // Intentionally console.warn (not the gated logger): this must surface even
       // in production, which is exactly where you do NOT want it left enabled.
       console.warn(
@@ -384,9 +412,26 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return this.l1 instanceof MemoryStore ? this.l1.stats() : undefined;
   }
 
-  getL2OperationStats(): ReturnType<L2OperationGate['stats']> { return this.l2Gate.stats(); }
+  getL2OperationStats(): ReturnType<L2OperationGate['stats']> {
+    return this.l2Gate.stats();
+  }
 
-  getCoordinationStats(): { activeLeaders: number; maxActiveLeaders: number; generationEntries: number; generationBytes: number; generationTrackingSaturated: boolean; negativeBytes: number; eventDedupeBytes: number; keyRevisionBytes: number; inflightBytes: number; inflightEntries: number; activeFollowers: number; maxWaiters: number; rejectedFollowers: number; followerBytes: number } {
+  getCoordinationStats(): {
+    activeLeaders: number;
+    maxActiveLeaders: number;
+    generationEntries: number;
+    generationBytes: number;
+    generationTrackingSaturated: boolean;
+    negativeBytes: number;
+    eventDedupeBytes: number;
+    keyRevisionBytes: number;
+    inflightBytes: number;
+    inflightEntries: number;
+    activeFollowers: number;
+    maxWaiters: number;
+    rejectedFollowers: number;
+    followerBytes: number;
+  } {
     return {
       activeLeaders: this.activeLeaders.size,
       maxActiveLeaders: this.maxActiveLeaders,
@@ -446,7 +491,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.memoryBudget?.release(this.generationBytes, 'coordination-metadata');
     this.generations.clear();
     this.generationBytes = 0;
-    this.memoryBudget?.release(this.seenEventBytes + this.keyRevisionBytes, 'coordination-metadata');
+    this.memoryBudget?.release(
+      this.seenEventBytes + this.keyRevisionBytes,
+      'coordination-metadata',
+    );
     this.seenEvents.clear();
     this.seenEventBytes = 0;
     this.keyRevisionBytes = 0;
@@ -469,7 +517,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     if (failures.length > 1) {
-      throw new AggregateError(failures.map((failure) => failure.reason), 'Cache cleanup failed');
+      throw new AggregateError(
+        failures.map((failure) => failure.reason),
+        'Cache cleanup failed',
+      );
     }
   }
 
@@ -477,34 +528,51 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.ensureOpen();
     validateCacheBudgets(options);
     const guard = this.observeKey(key, true);
-    try { await this.writeValue(key, value, options, guard); }
-    finally { this.releaseKey(guard); }
+    try {
+      await this.writeValue(key, value, options, guard);
+    } finally {
+      this.releaseKey(guard);
+    }
   }
 
-  private async writeValue(key: K, value: V, options: CacheOptions, guard: MutationGuard<K>): Promise<boolean> {
+  private async writeValue(
+    key: K,
+    value: V,
+    options: CacheOptions,
+    guard: MutationGuard<K>,
+  ): Promise<boolean> {
     if (!this.isCurrent(guard)) return false;
     const storageKey = guard.storageKey;
 
     const l1EncodedStore = this.isEncodedStore(this.l1);
     const l2EncodedStore = this.isEncodedStore(this.l2);
-    const samePolicy = l1EncodedStore && l2EncodedStore
-      && this.sameLayerCodecPolicy(options, 'L1', 'L2');
+    const samePolicy =
+      l1EncodedStore && l2EncodedStore && this.sameLayerCodecPolicy(options, 'L1', 'L2');
     let sharedEncoded: Buffer | undefined;
     let encodedL1: Buffer | undefined;
     let encodedL2: Buffer | undefined;
     if (samePolicy) {
-      try { sharedEncoded = serializeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer; }
-      catch { /* value remains available to the caller */ }
+      try {
+        sharedEncoded = serializeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
+      } catch {
+        /* value remains available to the caller */
+      }
       encodedL1 = sharedEncoded;
       encodedL2 = sharedEncoded;
     } else {
       if (l1EncodedStore) {
-        try { encodedL1 = serializeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer; }
-        catch { /* value remains available to the caller */ }
+        try {
+          encodedL1 = serializeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
+        } catch {
+          /* value remains available to the caller */
+        }
       }
       if (l2EncodedStore) {
-        try { encodedL2 = serializeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer; }
-        catch { /* value remains available to the caller */ }
+        try {
+          encodedL2 = serializeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer;
+        } catch {
+          /* value remains available to the caller */
+        }
       }
     }
 
@@ -517,11 +585,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       await this.discardObsoleteL1(storageKey);
       return false;
     }
-    await this.runL2('set', storageKey, () => {
-      if (!this.isCurrent(guard)) return Promise.resolve();
-      if (encodedL2 && l2EncodedStore) return this.l2.setEncoded(storageKey, encodedL2, options);
-      return this.l2?.set(storageKey, value, options) ?? Promise.resolve();
-    }, undefined, encodedL2?.byteLength ?? 0);
+    await this.runL2(
+      'set',
+      storageKey,
+      () => {
+        if (!this.isCurrent(guard)) return Promise.resolve();
+        if (encodedL2 && l2EncodedStore) return this.l2.setEncoded(storageKey, encodedL2, options);
+        return this.l2?.set(storageKey, value, options) ?? Promise.resolve();
+      },
+      undefined,
+      encodedL2?.byteLength ?? 0,
+    );
     if (!this.isCurrent(guard)) {
       await this.discardObsoleteL1(storageKey);
       return false;
@@ -538,8 +612,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.ensureOpen();
     if (!this.versionedCacheSafe()) return undefined;
     const guard = this.observeKey(key);
-    try { return await this.readValue(key, guard); }
-    finally { this.releaseKey(guard); }
+    try {
+      return await this.readValue(key, guard);
+    } finally {
+      this.releaseKey(guard);
+    }
   }
 
   private async readValue(key: K, guard: MutationGuard<K>): Promise<V | undefined> {
@@ -599,7 +676,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (l2Value !== undefined) {
       if (!this.invalidationTrusted || !this.isCurrent(guard)) return l2Value;
       if (encodedL2 && encodedL2.ttlRemainingMs >= 0) {
-        encodedL2.ttlRemainingMs = Math.max(0, encodedL2.ttlRemainingMs - (performance.now() - l2ReadStarted));
+        encodedL2.ttlRemainingMs = Math.max(
+          0,
+          encodedL2.ttlRemainingMs - (performance.now() - l2ReadStarted),
+        );
       }
       const promoted = await this.promoteToL1(key, storageKey, l2Value, this.options, encodedL2);
       if (!this.invalidationTrusted || !this.isCurrent(guard)) {
@@ -620,7 +700,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return undefined;
   }
 
-  async getOrSet(key: K, loader: CacheLoader<V>, options: CacheOptions = {}): Promise<V | undefined> {
+  async getOrSet(
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions = {},
+  ): Promise<V | undefined> {
     this.ensureOpen();
     validateCacheBudgets(options);
     if (!this.inflightDisabled(options)) {
@@ -670,13 +754,15 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     // Register the entry before calling any custom store/loader, which can
     // synchronously re-enter close() and release all tracked reservations.
-    const promise = Promise.resolve().then(() => this.loadWithDistributedLock(key, loader, options)).finally(() => {
-      // An expired or invalidated entry may have been replaced while we waited.
-      if (this.inflight.get(key)?.promise === promise) {
-        this.removeInflight(key);
-      }
-      debugLog('cache inflight complete', { key });
-    });
+    const promise = Promise.resolve()
+      .then(() => this.loadWithDistributedLock(key, loader, options))
+      .finally(() => {
+        // An expired or invalidated entry may have been replaced while we waited.
+        if (this.inflight.get(key)?.promise === promise) {
+          this.removeInflight(key);
+        }
+        debugLog('cache inflight complete', { key });
+      });
 
     this.inflight.set(key, {
       key,
@@ -690,7 +776,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   /** Warm one key through the full read-through and peer-priming path. */
-  async prewarm(key: K, loader: CacheLoader<V>, options: CacheOptions = {}): Promise<V | undefined> {
+  async prewarm(
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions = {},
+  ): Promise<V | undefined> {
     return this.getOrSet(key, loader, options);
   }
 
@@ -703,11 +793,16 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     const storageKey = this.toStorageKey(key);
 
-    if (this.invalidationTrusted && this.l1 && await this.l1.has(storageKey)) {
+    if (this.invalidationTrusted && this.l1 && (await this.l1.has(storageKey))) {
       return true;
     }
 
-    return this.runL2('has', storageKey, () => this.l2?.has(storageKey) ?? Promise.resolve(false), false);
+    return this.runL2(
+      'has',
+      storageKey,
+      () => this.l2?.has(storageKey) ?? Promise.resolve(false),
+      false,
+    );
   }
 
   async delete(key: K): Promise<void> {
@@ -721,7 +816,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       keys: [String(key)],
       source: this.source,
       ts: Date.now(),
-      ...(this.generationForEvent(String(key)) === undefined ? {} : { generation: this.generationForEvent(String(key)) }),
+      ...(this.generationForEvent(String(key)) === undefined
+        ? {}
+        : { generation: this.generationForEvent(String(key)) }),
       keyTypes: [typeof key === 'number' ? 'number' : 'string'],
     });
   }
@@ -826,11 +923,18 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       errorLog('cache loader failed', { key, error });
 
       if (stale !== undefined && this.failSafeEnabled(options)) {
-        this.emit({ type: 'stale:hit', key, reason: error instanceof LoaderTimeoutError ? error.reason : 'loader-error' });
+        this.emit({
+          type: 'stale:hit',
+          key,
+          reason: error instanceof LoaderTimeoutError ? error.reason : 'loader-error',
+        });
         return stale;
       }
 
-      if (error instanceof OriginLoadOverloadError || (error as { code?: string })?.code === 'ORIGIN_LOAD_CLOSED') {
+      if (
+        error instanceof OriginLoadOverloadError ||
+        (error as { code?: string })?.code === 'ORIGIN_LOAD_CLOSED'
+      ) {
         if (stale !== undefined && this.failSafeEnabled(options)) {
           this.emit({ type: 'stale:hit', key, reason: 'loader-error' });
           return stale;
@@ -859,9 +963,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (guard.publicationAllowed === false) return value;
     if (!this.isCurrent(guard)) return value;
 
-    const atomicPublisher = lease && leaseToken
-      ? this.getAtomicPublisher(this.l2)
-      : undefined;
+    const atomicPublisher = lease && leaseToken ? this.getAtomicPublisher(this.l2) : undefined;
 
     if (atomicPublisher && lease && leaseToken) {
       const ownerToken = leaseToken;
@@ -882,9 +984,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         const publication = await this.runL2<AtomicPublicationResult | undefined>(
           'publishIfOwner',
           guard.storageKey,
-          () => this.isCurrent(guard)
-            ? atomicPublisher.publishIfOwner(guard.storageKey, ownerToken, encodedL2!, options)
-            : Promise.resolve(undefined),
+          () =>
+            this.isCurrent(guard)
+              ? atomicPublisher.publishIfOwner(guard.storageKey, ownerToken, encodedL2!, options)
+              : Promise.resolve(undefined),
           undefined,
           encodedL2.byteLength,
         );
@@ -924,9 +1027,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
          * local invalidation epoch, so a concurrent delete cannot be undone by
          * this asynchronous promotion. */
         const encodedL1 = this.isEncodedStore(this.l1)
-          ? (this.sameLayerCodecPolicy(options, 'L1', 'L2')
+          ? this.sameLayerCodecPolicy(options, 'L1', 'L2')
             ? encodedL2
-            : this.tryEncodeForLayer(value, options, 'L1'))
+            : this.tryEncodeForLayer(value, options, 'L1')
           : undefined;
         await this.setL1Only(guard.storageKey, value, options, encodedL1);
         if (!this.invalidationTrusted || !this.isCurrent(guard)) {
@@ -942,7 +1045,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       /* Custom lock stores from earlier releases do not expose an atomic
        * publisher. Keep their compatibility path; the optional capability is
        * what lets RedisStore provide the stronger lease-safe guarantee. */
-      if (!await this.writeValue(key, value, options, guard)) return value;
+      if (!(await this.writeValue(key, value, options, guard))) return value;
       lease?.assertOwned();
     }
 
@@ -955,7 +1058,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         ttlMs: options.ttlMs ?? this.options.ttlMs,
         source: this.source,
         ts: Date.now(),
-        ...(this.generationForEvent(String(key)) === undefined ? {} : { generation: this.generationForEvent(String(key)) }),
+        ...(this.generationForEvent(String(key)) === undefined
+          ? {}
+          : { generation: this.generationForEvent(String(key)) }),
         keyTypes: [typeof key === 'number' ? 'number' : 'string'],
       };
 
@@ -970,7 +1075,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         encodedBytes = encodeInvalidationEvent(event).byteLength;
       } catch (error) {
         this.emit({ type: 'set:broadcast-skipped', key, reason: 'encode-failed' });
-        errorLog('cache set broadcast skipped because the value could not be encoded', { key, error });
+        errorLog('cache set broadcast skipped because the value could not be encoded', {
+          key,
+          error,
+        });
         return value;
       }
 
@@ -998,7 +1106,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return value;
   }
 
-  private async loadWithDistributedLock(key: K, loader: CacheLoader<V>, options: CacheOptions): Promise<V | undefined> {
+  private async loadWithDistributedLock(
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions,
+  ): Promise<V | undefined> {
     this.ensureOpen();
     this.originGate.ensureOpen();
     if (this.activeLeaders.size >= this.maxActiveLeaders) {
@@ -1010,13 +1122,20 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const guard = this.observeKey(key);
     guard.signal = controller.signal;
     this.activeLeaders.add(controller);
-    try { return await this.loadWithDistributedLockInternal(key, loader, options, guard, controller); }
-    finally { this.activeLeaders.delete(controller); this.releaseKey(guard); }
+    try {
+      return await this.loadWithDistributedLockInternal(key, loader, options, guard, controller);
+    } finally {
+      this.activeLeaders.delete(controller);
+      this.releaseKey(guard);
+    }
   }
 
   private async loadWithDistributedLockInternal(
-    key: K, loader: CacheLoader<V>, options: CacheOptions,
-    guard: MutationGuard<K>, controller: AbortController,
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions,
+    guard: MutationGuard<K>,
+    controller: AbortController,
   ): Promise<V | undefined> {
     const l2 = this.l2;
     if (!this.distributedLockEnabled(options) || !supportsDistributedLock(l2)) {
@@ -1028,14 +1147,26 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
      * authorize publication into v1. */
     const storageKey = guard.storageKey;
 
-    const lockTtlMs = options.distributedLock?.ttlMs ?? this.options.distributedLock?.ttlMs ?? DEFAULT_LOCK_TTL_MS;
-    const pollMs = options.distributedLock?.pollMs ?? this.options.distributedLock?.pollMs ?? DEFAULT_LOCK_POLL_MS;
+    const lockTtlMs =
+      options.distributedLock?.ttlMs ?? this.options.distributedLock?.ttlMs ?? DEFAULT_LOCK_TTL_MS;
+    const pollMs =
+      options.distributedLock?.pollMs ??
+      this.options.distributedLock?.pollMs ??
+      DEFAULT_LOCK_POLL_MS;
     const waitTimeoutMs = this.getLockWaitTimeoutMs(options);
-    const onTimeout = options.distributedLock?.onTimeout ?? this.options.distributedLock?.onTimeout ?? 'throw';
-    if (!Number.isFinite(lockTtlMs) || lockTtlMs <= 0
-      || !Number.isFinite(waitTimeoutMs) || waitTimeoutMs < 0
-      || !Number.isFinite(pollMs) || pollMs <= 0) {
-      throw new RangeError('Distributed lock ttlMs and pollMs must be positive and finite, and waitTimeoutMs must be non-negative and finite');
+    const onTimeout =
+      options.distributedLock?.onTimeout ?? this.options.distributedLock?.onTimeout ?? 'throw';
+    if (
+      !Number.isFinite(lockTtlMs) ||
+      lockTtlMs <= 0 ||
+      !Number.isFinite(waitTimeoutMs) ||
+      waitTimeoutMs < 0 ||
+      !Number.isFinite(pollMs) ||
+      pollMs <= 0
+    ) {
+      throw new RangeError(
+        'Distributed lock ttlMs and pollMs must be positive and finite, and waitTimeoutMs must be non-negative and finite',
+      );
     }
     const token = createEventId();
     const waitUntil = performance.now() + waitTimeoutMs;
@@ -1046,13 +1177,27 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       this.ensureOpen();
       const acquiredAt = Date.now();
       const acquired = await this.runL2<boolean | undefined>(
-        'acquireLock', storageKey, () => l2.acquireLock(storageKey, token, lockTtlMs), undefined,
+        'acquireLock',
+        storageKey,
+        () => l2.acquireLock(storageKey, token, lockTtlMs),
+        undefined,
       );
 
       if (acquired) {
-        const lease = maintainLock(key, lockTtlMs, acquiredAt, l2.renewLock
-          ? () => this.runL2('renewLock', storageKey, () => l2.renewLock!(storageKey, token, lockTtlMs), false)
-          : undefined);
+        const lease = maintainLock(
+          key,
+          lockTtlMs,
+          acquiredAt,
+          l2.renewLock
+            ? () =>
+                this.runL2(
+                  'renewLock',
+                  storageKey,
+                  () => l2.renewLock!(storageKey, token, lockTtlMs),
+                  false,
+                )
+            : undefined,
+        );
         const abortLease = () => {
           if (controller.signal.reason instanceof CacheClosedError) lease.stop();
           lease.controller.abort(controller.signal.reason);
@@ -1065,7 +1210,15 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           const cached = await this.get(key);
           if (cached !== undefined) return cached;
           if (this.hasNegative(key)) return undefined;
-          return await this.loadAndStore(key, loader, options, guard, lease.controller, lease, token);
+          return await this.loadAndStore(
+            key,
+            loader,
+            options,
+            guard,
+            lease.controller,
+            lease,
+            token,
+          );
         } finally {
           controller.signal.removeEventListener('abort', abortLease);
           lease.stop();
@@ -1108,32 +1261,38 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private async deleteLocal(key: K, generation?: number): Promise<void> {
     const guard = this.observeKey(key, true);
     try {
-    this.removeInflight(key);
-    this.removeNegative(key);
-    this.removeStale(key);
-    const storageKey = guard.storageKey;
-    this.advanceGenerationAfterDelete(String(key), generation);
+      this.removeInflight(key);
+      this.removeNegative(key);
+      this.removeStale(key);
+      const storageKey = guard.storageKey;
+      this.advanceGenerationAfterDelete(String(key), generation);
 
-    await this.l1?.delete(storageKey);
-    await this.runL2('delete', storageKey, () => !this.closed
-      && (guard.revision === guard.state.value || storageKey !== this.toStorageKey(key))
-      ? this.l2?.delete(storageKey) ?? Promise.resolve()
-      : Promise.resolve());
-    this.emit({ type: 'delete', key });
-    } finally { this.releaseKey(guard); }
+      await this.l1?.delete(storageKey);
+      await this.runL2('delete', storageKey, () =>
+        !this.closed &&
+        (guard.revision === guard.state.value || storageKey !== this.toStorageKey(key))
+          ? (this.l2?.delete(storageKey) ?? Promise.resolve())
+          : Promise.resolve(),
+      );
+      this.emit({ type: 'delete', key });
+    } finally {
+      this.releaseKey(guard);
+    }
   }
 
   /** Received invalidations only evict this process; the publisher owns L2. */
   private async deleteLocalOnly(key: K, generation?: number): Promise<void> {
     const guard = this.observeKey(key, true);
     try {
-    this.removeInflight(key);
-    this.removeNegative(key);
-    this.removeStale(key);
-    this.advanceGenerationAfterDelete(String(key), generation);
-    await this.l1?.delete(guard.storageKey);
-    this.emit({ type: 'delete', key });
-    } finally { this.releaseKey(guard); }
+      this.removeInflight(key);
+      this.removeNegative(key);
+      this.removeStale(key);
+      this.advanceGenerationAfterDelete(String(key), generation);
+      await this.l1?.delete(guard.storageKey);
+      this.emit({ type: 'delete', key });
+    } finally {
+      this.releaseKey(guard);
+    }
   }
 
   private async deleteByPatternLocal(pattern: string, shared = true): Promise<void> {
@@ -1158,7 +1317,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     await this.l1?.deleteByPattern(pattern);
     if (shared) {
-      await this.runL2('deleteByPattern', pattern, () => this.l2?.deleteByPattern(pattern) ?? Promise.resolve());
+      await this.runL2(
+        'deleteByPattern',
+        pattern,
+        () => this.l2?.deleteByPattern(pattern) ?? Promise.resolve(),
+      );
     }
     this.emit({ type: 'delete-pattern', pattern });
   }
@@ -1182,8 +1345,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     try {
-      await this.options.eventBus.publish(this.options.eventNamespace === undefined
-        ? event : { ...event, namespace: this.options.eventNamespace });
+      await this.options.eventBus.publish(
+        this.options.eventNamespace === undefined
+          ? event
+          : { ...event, namespace: this.options.eventNamespace },
+      );
       this.eventBusCircuitBreaker.recordSuccess();
     } catch (error) {
       const state = this.eventBusCircuitBreaker.recordFailure();
@@ -1241,17 +1407,23 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         this.memoryBudget?.release(retainedBytes, 'queue');
       };
       if (this.memoryBudget) {
-        if (!this.memoryBudget.tryReserve(retainedBytes, 'queue')) throw new L2OperationOverloadError(operation);
+        if (!this.memoryBudget.tryReserve(retainedBytes, 'queue'))
+          throw new L2OperationOverloadError(operation);
         reserved = true;
       }
       const boundedCall = () => {
         dispatched = true;
-        try { return Promise.resolve(call()).finally(releaseRetention); }
-        catch (error) { releaseRetention(); throw error; }
+        try {
+          return Promise.resolve(call()).finally(releaseRetention);
+        } catch (error) {
+          releaseRetention();
+          throw error;
+        }
       };
       let result: T;
-      try { result = await this.l2Gate.run(operation, boundedCall, retainedBytes); }
-      finally {
+      try {
+        result = await this.l2Gate.run(operation, boundedCall, retainedBytes);
+      } finally {
         // A queue rejection/expiry never dispatched this closure. A caller
         // timeout after dispatch keeps its reservation until actual settlement.
         if (!dispatched) releaseRetention();
@@ -1279,35 +1451,46 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
    * lock, so this costs a single-process cache nothing.
    */
   private distributedLockEnabled(options: CacheOptions): boolean {
-    return options.distributedLock?.enabled !== false && this.options.distributedLock?.enabled !== false;
+    return (
+      options.distributedLock?.enabled !== false && this.options.distributedLock?.enabled !== false
+    );
   }
 
   private canTrackNewInflight(): boolean {
     const maxEntries = this.options.inflight?.maxEntries ?? DEFAULT_INFLIGHT_MAX_ENTRIES;
 
-    return maxEntries === undefined || maxEntries > 0 && this.inflight.size < maxEntries;
+    return maxEntries === undefined || (maxEntries > 0 && this.inflight.size < maxEntries);
   }
 
   private reserveInflight(key: K): number | undefined {
     if (!this.canTrackNewInflight()) return undefined;
     const bytes = this.keyMetadataBytes(key);
     if (this.inflightBytes + bytes > MAX_AUXILIARY_MAP_BYTES) return undefined;
-    if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'coordination-metadata')) return undefined;
+    if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'coordination-metadata'))
+      return undefined;
     this.inflightBytes += bytes;
     return bytes;
   }
 
-  private async joinInflight(key: K, entry: InflightEntry<K, V>, options: CacheOptions): Promise<V | undefined> {
+  private async joinInflight(
+    key: K,
+    entry: InflightEntry<K, V>,
+    options: CacheOptions,
+  ): Promise<V | undefined> {
     const maxWaiters = Math.min(this.maxWaiters, options.inflight?.maxWaiters ?? this.maxWaiters);
-    if (this.activeFollowers >= maxWaiters
-      || (this.memoryBudget && !this.memoryBudget.tryReserve(FOLLOWER_METADATA_BYTES, 'coordination-metadata'))) {
+    if (
+      this.activeFollowers >= maxWaiters ||
+      (this.memoryBudget &&
+        !this.memoryBudget.tryReserve(FOLLOWER_METADATA_BYTES, 'coordination-metadata'))
+    ) {
       this.rejectedFollowers += 1;
       throw new InflightOverloadError(key);
     }
     this.activeFollowers += 1;
     this.followerBytes += FOLLOWER_METADATA_BYTES;
-    try { return await entry.promise; }
-    finally {
+    try {
+      return await entry.promise;
+    } finally {
       this.activeFollowers -= 1;
       this.followerBytes -= FOLLOWER_METADATA_BYTES;
       this.memoryBudget?.release(FOLLOWER_METADATA_BYTES, 'coordination-metadata');
@@ -1331,19 +1514,30 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private getInflightTtlMs(options: CacheOptions): number | undefined {
     const explicit = options.inflight?.ttlMs ?? this.options.inflight?.ttlMs;
     if (explicit !== undefined) return explicit;
-    const hardMs = options.timeouts?.hardMs ?? this.options.timeouts?.hardMs ?? DEFAULT_LOADER_HARD_TIMEOUT_MS;
-    const waitMs = this.distributedLockEnabled(options) && supportsDistributedLock(this.l2)
-      ? this.getLockWaitTimeoutMs(options) : 0;
+    const hardMs =
+      options.timeouts?.hardMs ?? this.options.timeouts?.hardMs ?? DEFAULT_LOADER_HARD_TIMEOUT_MS;
+    const waitMs =
+      this.distributedLockEnabled(options) && supportsDistributedLock(this.l2)
+        ? this.getLockWaitTimeoutMs(options)
+        : 0;
     // Keep local callers together throughout the default wait + loader budget.
     return Math.max(DEFAULT_INFLIGHT_TTL_MS, waitMs + hardMs + DEFAULT_LOCK_POLL_MS);
   }
 
   private getLockWaitTimeoutMs(options: CacheOptions): number {
-    const lockTtlMs = options.distributedLock?.ttlMs ?? this.options.distributedLock?.ttlMs ?? DEFAULT_LOCK_TTL_MS;
-    const hardMs = options.timeouts?.hardMs ?? this.options.timeouts?.hardMs ?? DEFAULT_LOADER_HARD_TIMEOUT_MS;
-    const pollMs = options.distributedLock?.pollMs ?? this.options.distributedLock?.pollMs ?? DEFAULT_LOCK_POLL_MS;
-    return options.distributedLock?.waitTimeoutMs ?? this.options.distributedLock?.waitTimeoutMs
-      ?? Math.max(lockTtlMs, hardMs) + pollMs;
+    const lockTtlMs =
+      options.distributedLock?.ttlMs ?? this.options.distributedLock?.ttlMs ?? DEFAULT_LOCK_TTL_MS;
+    const hardMs =
+      options.timeouts?.hardMs ?? this.options.timeouts?.hardMs ?? DEFAULT_LOADER_HARD_TIMEOUT_MS;
+    const pollMs =
+      options.distributedLock?.pollMs ??
+      this.options.distributedLock?.pollMs ??
+      DEFAULT_LOCK_POLL_MS;
+    return (
+      options.distributedLock?.waitTimeoutMs ??
+      this.options.distributedLock?.waitTimeoutMs ??
+      Math.max(lockTtlMs, hardMs) + pollMs
+    );
   }
 
   private getInflightExpiresAt(options: CacheOptions): number | undefined {
@@ -1368,14 +1562,18 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     options: CacheOptions,
   ): Promise<V | undefined> {
     const softMs = options.timeouts?.softMs ?? this.options.timeouts?.softMs;
-    const hardMs = options.timeouts?.hardMs
-      ?? this.options.timeouts?.hardMs
-      ?? DEFAULT_LOADER_HARD_TIMEOUT_MS;
+    const hardMs =
+      options.timeouts?.hardMs ?? this.options.timeouts?.hardMs ?? DEFAULT_LOADER_HARD_TIMEOUT_MS;
     const loaderPromise = Promise.resolve().then(() => loader({ signal: controller.signal }));
     const stale = this.getStale(key);
 
     if (softMs !== undefined && stale !== undefined && this.failSafeEnabled(options)) {
-      const result = await raceWithTimeout(loaderPromise, softMs, 'soft-timeout', controller.signal);
+      const result = await raceWithTimeout(
+        loaderPromise,
+        softMs,
+        'soft-timeout',
+        controller.signal,
+      );
 
       if (result.timedOut) {
         controller.abort();
@@ -1387,7 +1585,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     if (hardMs !== undefined) {
-      const result = await raceWithTimeout(loaderPromise, hardMs, 'hard-timeout', controller.signal);
+      const result = await raceWithTimeout(
+        loaderPromise,
+        hardMs,
+        'hard-timeout',
+        controller.signal,
+      );
 
       if (result.timedOut) {
         controller.abort();
@@ -1406,19 +1609,23 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       return;
     }
 
-    const staleTtlMs = options.failSafe?.staleTtlMs
-      ?? this.options.failSafe?.staleTtlMs
-      ?? DEFAULT_STALE_TTL_MS;
+    const staleTtlMs =
+      options.failSafe?.staleTtlMs ?? this.options.failSafe?.staleTtlMs ?? DEFAULT_STALE_TTL_MS;
 
     if (staleTtlMs <= 0) {
       return;
     }
 
     let encoded: Uint8Array;
-    try { encoded = reusable ?? serializeWithStats(value).buffer; } catch { return; }
+    try {
+      encoded = reusable ?? serializeWithStats(value).buffer;
+    } catch {
+      return;
+    }
     this.removeStale(key);
     const maxEntries = options.failSafe?.maxEntries ?? this.options.failSafe?.maxEntries ?? 1_000;
-    const maxBytes = options.failSafe?.maxBytes ?? this.options.failSafe?.maxBytes ?? 16 * 1024 * 1024;
+    const maxBytes =
+      options.failSafe?.maxBytes ?? this.options.failSafe?.maxBytes ?? 16 * 1024 * 1024;
     if (maxEntries === 0 || maxBytes === 0) return;
     const bytes = encoded.byteLength + Buffer.byteLength(String(key)) * 2 + 80;
     if (bytes > maxBytes) return;
@@ -1452,7 +1659,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   private decodeValue(encoded: Uint8Array): V | undefined {
     const result = decodeCacheRecord(encoded, this.options.decodeLimits);
-    return result.hit ? result.value as V : undefined;
+    return result.hit ? (result.value as V) : undefined;
   }
 
   private removeStale(key: K): void {
@@ -1478,21 +1685,28 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private isEncodedStore(store: CacheStore<K, V> | undefined): store is EncodedCacheStore<K, V> {
-    return (store as Partial<EncodedCacheStore<K, V>> | undefined)?.encodedFormat === 'lazy-layers-hc1'
-      && typeof (store as Partial<EncodedCacheStore<K, V>> | undefined)?.setEncoded === 'function'
-      && typeof (store as Partial<EncodedCacheStore<K, V>> | undefined)?.getEncoded === 'function';
+    return (
+      (store as Partial<EncodedCacheStore<K, V>> | undefined)?.encodedFormat ===
+        'lazy-layers-hc1' &&
+      typeof (store as Partial<EncodedCacheStore<K, V>> | undefined)?.setEncoded === 'function' &&
+      typeof (store as Partial<EncodedCacheStore<K, V>> | undefined)?.getEncoded === 'function'
+    );
   }
 
   private layerCodecOptions(options: CacheOptions, level: CacheLevel): CacheCodecOptions {
-    return options.levels?.[level]?.codec
-      ?? this.options.levels?.[level]?.codec
-      ?? {};
+    return options.levels?.[level]?.codec ?? this.options.levels?.[level]?.codec ?? {};
   }
 
-  private sameLayerCodecPolicy(options: CacheOptions, left: CacheLevel, right: CacheLevel): boolean {
+  private sameLayerCodecPolicy(
+    options: CacheOptions,
+    left: CacheLevel,
+    right: CacheLevel,
+  ): boolean {
     try {
-      return JSON.stringify(this.layerCodecOptions(options, left))
-        === JSON.stringify(this.layerCodecOptions(options, right));
+      return (
+        JSON.stringify(this.layerCodecOptions(options, left)) ===
+        JSON.stringify(this.layerCodecOptions(options, right))
+      );
     } catch {
       // A malformed policy is rejected by the serializer when it is selected;
       // do not reuse bytes across tiers when equality cannot be established.
@@ -1500,7 +1714,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
   }
 
-  private tryEncodeForLayer(value: V, options: CacheOptions, level: CacheLevel): Buffer | undefined {
+  private tryEncodeForLayer(
+    value: V,
+    options: CacheOptions,
+    level: CacheLevel,
+  ): Buffer | undefined {
     try {
       return serializeWithStats(value, this.layerCodecOptions(options, level)).buffer;
     } catch {
@@ -1515,9 +1733,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     // The method alone is not enough to claim the stronger lease/fence
     // contract. Third-party stores must opt in explicitly so an old adapter
     // cannot accidentally publish stale loader results through the new path.
-    return capability?.atomicPublicationSupported === true
-      && typeof capability.publishIfOwner === 'function'
-      ? store as CacheStore<K, V> & AtomicPublishStore<K>
+    return capability?.atomicPublicationSupported === true &&
+      typeof capability.publishIfOwner === 'function'
+      ? (store as CacheStore<K, V> & AtomicPublishStore<K>)
       : undefined;
   }
 
@@ -1547,31 +1765,44 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     // Reuse L2 bytes only when both tiers deliberately selected the same
     // representation. An explicit L1 policy must not inherit compression or
     // JSON choices made for L2 during promotion.
-    let encoded = reusable && this.sameLayerCodecPolicy(options, 'L1', 'L2')
-      ? reusable.buffer
-      : undefined;
+    let encoded =
+      reusable && this.sameLayerCodecPolicy(options, 'L1', 'L2') ? reusable.buffer : undefined;
     if (!encoded && this.isEncodedStore(this.l1)) {
       encoded = this.tryEncodeForLayer(value, options, 'L1');
-      if (!encoded) { if (invalidateOnBypass) await this.l1.delete(storageKey); return false; }
+      if (!encoded) {
+        if (invalidateOnBypass) await this.l1.delete(storageKey);
+        return false;
+      }
     }
-    const bytes = encoded ? encoded.byteLength + Buffer.byteLength(String(storageKey)) * 2 + 160 : 0;
+    const bytes = encoded
+      ? encoded.byteLength + Buffer.byteLength(String(storageKey)) * 2 + 160
+      : 0;
     if (this.memoryBudget && !this.memoryBudget.permitsPromotion(bytes)) {
       if (invalidateOnBypass) await this.l1.delete(storageKey);
-      const reason = this.memoryBudget.snapshot().pressureState === 'normal' ? 'budget' : 'pressure';
+      const reason =
+        this.memoryBudget.snapshot().pressureState === 'normal' ? 'budget' : 'pressure';
       this.emit({ type: 'promotion:bypassed', key, reason, bytes: encoded?.byteLength });
       return false;
     }
-    const remaining = reusable && reusable.ttlRemainingMs >= 0
-      ? reusable.ttlRemainingMs - (performance.now() - promotionStarted)
-      : undefined;
+    const remaining =
+      reusable && reusable.ttlRemainingMs >= 0
+        ? reusable.ttlRemainingMs - (performance.now() - promotionStarted)
+        : undefined;
     if (remaining !== undefined && remaining <= 0) {
       if (invalidateOnBypass) await this.l1.delete(storageKey);
       return false;
     }
     let promotionOptions = options;
     if (remaining !== undefined) {
-      const ttlMs = Math.min(options.levels?.L1?.ttlMs ?? options.ttlMs ?? DEFAULT_CACHE_TTL_MS, remaining);
-      promotionOptions = { ...options, ttlMs, levels: { ...options.levels, L1: { ...options.levels?.L1, ttlMs } } };
+      const ttlMs = Math.min(
+        options.levels?.L1?.ttlMs ?? options.ttlMs ?? DEFAULT_CACHE_TTL_MS,
+        remaining,
+      );
+      promotionOptions = {
+        ...options,
+        ttlMs,
+        levels: { ...options.levels, L1: { ...options.levels?.L1, ttlMs } },
+      };
     }
     if (encoded && this.isEncodedStore(this.l1)) {
       await this.l1.setEncoded(storageKey, encoded, promotionOptions);
@@ -1608,17 +1839,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       return;
     }
 
-    const ttlMs = options.negativeCache?.ttlMs
-      ?? this.options.negativeCache?.ttlMs
-      ?? DEFAULT_NEGATIVE_TTL_MS;
+    const ttlMs =
+      options.negativeCache?.ttlMs ?? this.options.negativeCache?.ttlMs ?? DEFAULT_NEGATIVE_TTL_MS;
 
     if (ttlMs <= 0) {
       return;
     }
 
-    const maxEntries = options.negativeCache?.maxEntries
-      ?? this.options.negativeCache?.maxEntries
-      ?? DEFAULT_NEGATIVE_MAX_ENTRIES;
+    const maxEntries =
+      options.negativeCache?.maxEntries ??
+      this.options.negativeCache?.maxEntries ??
+      DEFAULT_NEGATIVE_MAX_ENTRIES;
     if (maxEntries === 0) return;
 
     while (maxEntries !== undefined && this.negative.size >= maxEntries) {
@@ -1692,19 +1923,26 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   private storeGeneration(key: string, generation: number): void {
     const bytes = this.keyMetadataBytes(key);
-    if (!Number.isSafeInteger(generation) || generation < 0
-      || (!this.generations.has(key)
-        && (this.generations.size >= MAX_GENERATION_ENTRIES || this.generationBytes + bytes > MAX_GENERATION_BYTES
-          || (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'coordination-metadata'))))) {
-      void this.saturateGenerationTracking('budget-or-invalid-generation')
-        .catch((error) => errorLog('failed to clear L1 after generation saturation', { error }));
+    if (
+      !Number.isSafeInteger(generation) ||
+      generation < 0 ||
+      (!this.generations.has(key) &&
+        (this.generations.size >= MAX_GENERATION_ENTRIES ||
+          this.generationBytes + bytes > MAX_GENERATION_BYTES ||
+          (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'coordination-metadata'))))
+    ) {
+      void this.saturateGenerationTracking('budget-or-invalid-generation').catch((error) =>
+        errorLog('failed to clear L1 after generation saturation', { error }),
+      );
       return;
     }
     if (!this.generations.has(key)) this.generationBytes += bytes;
     this.generations.set(key, generation);
   }
 
-  private saturateGenerationTracking(reason: 'budget-or-invalid-generation' | 'remote-generation-regression'): Promise<void> {
+  private saturateGenerationTracking(
+    reason: 'budget-or-invalid-generation' | 'remote-generation-regression',
+  ): Promise<void> {
     if (this.generationTrackingSaturated) return Promise.resolve();
     this.generationTrackingSaturated = true;
     this.mutationEpoch += 1;
@@ -1721,27 +1959,41 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private generationForEvent(key: string): number | undefined {
-    return this.generationTrackingSaturated && !this.generations.has(key) ? undefined : this.getGeneration(key);
+    return this.generationTrackingSaturated && !this.generations.has(key)
+      ? undefined
+      : this.getGeneration(key);
   }
 
   private versionedCacheSafe(): boolean {
     return this.options.versioning?.enabled !== true || !this.generationTrackingSaturated;
   }
 
-  private ensureOpen(): void { if (this.closed) throw new CacheClosedError(); }
+  private ensureOpen(): void {
+    if (this.closed) throw new CacheClosedError();
+  }
 
   private observeKey(key: K, mutate = false): MutationGuard<K> {
     let state = this.keyRevisions.get(key);
     if (!state) {
       const bytes = this.keyMetadataBytes(key);
-      const registered = this.keyRevisionBytes + bytes <= MAX_AUXILIARY_MAP_BYTES
-        && (!this.memoryBudget || this.memoryBudget.tryReserve(bytes, 'coordination-metadata'));
+      const registered =
+        this.keyRevisionBytes + bytes <= MAX_AUXILIARY_MAP_BYTES &&
+        (!this.memoryBudget || this.memoryBudget.tryReserve(bytes, 'coordination-metadata'));
       state = { value: 0, references: 0, bytes, registered };
-      if (registered) { this.keyRevisions.set(key, state); this.keyRevisionBytes += bytes; }
+      if (registered) {
+        this.keyRevisions.set(key, state);
+        this.keyRevisionBytes += bytes;
+      }
     }
     state.references += 1;
     if (mutate) state.value += 1;
-    return { key, state, revision: state.value, epoch: this.mutationEpoch, storageKey: this.toStorageKey(key) };
+    return {
+      key,
+      state,
+      revision: state.value,
+      epoch: this.mutationEpoch,
+      storageKey: this.toStorageKey(key),
+    };
   }
 
   private releaseKey(guard: MutationGuard<K>): void {
@@ -1755,11 +2007,19 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private isCurrent(guard: MutationGuard<K>): boolean {
-    return !this.closed && guard.state.registered && this.versionedCacheSafe() && !guard.signal?.aborted
-      && guard.epoch === this.mutationEpoch && guard.revision === guard.state.value;
+    return (
+      !this.closed &&
+      guard.state.registered &&
+      this.versionedCacheSafe() &&
+      !guard.signal?.aborted &&
+      guard.epoch === this.mutationEpoch &&
+      guard.revision === guard.state.value
+    );
   }
 
-  private keyMetadataBytes(key: CacheKey): number { return Buffer.byteLength(String(key)) * 2 + 96; }
+  private keyMetadataBytes(key: CacheKey): number {
+    return Buffer.byteLength(String(key)) * 2 + 96;
+  }
 
   private async discardObsoleteL1(storageKey: K): Promise<void> {
     // Built-in MemoryStore commits before yielding: a newer mutation already
@@ -1769,7 +2029,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (!(this.l1 instanceof MemoryStore)) await this.l1?.delete(storageKey);
   }
 
-  isInvalidationTrusted(): boolean { return this.invalidationTrusted; }
+  isInvalidationTrusted(): boolean {
+    return this.invalidationTrusted;
+  }
 
   private markInvalidationUntrusted(): void {
     this.invalidationRevision += 1;
@@ -1778,7 +2040,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearInflight();
     this.clearNegative();
     this.clearStale();
-    void this.l1?.deleteByPattern('*').catch((error) => errorLog('failed to flush untrusted L1', { error }));
+    void this.l1
+      ?.deleteByPattern('*')
+      .catch((error) => errorLog('failed to flush untrusted L1', { error }));
     this.emit({ type: 'invalidation:untrusted' });
   }
 
@@ -1789,8 +2053,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearNegative();
     this.clearStale();
     await this.l1?.deleteByPattern('*');
-    if (revision !== this.invalidationRevision || this.closed
-      || this.lastBusStatus === 'connecting' || this.lastBusStatus === 'disconnected' || this.lastBusStatus === 'error') return;
+    if (
+      revision !== this.invalidationRevision ||
+      this.closed ||
+      this.lastBusStatus === 'connecting' ||
+      this.lastBusStatus === 'disconnected' ||
+      this.lastBusStatus === 'error'
+    )
+      return;
     this.invalidationTrusted = true;
     this.emit({ type: 'invalidation:trusted' });
   }
@@ -1827,7 +2097,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const bytes = this.keyMetadataBytes(eventId);
     if (bytes > MAX_AUXILIARY_MAP_BYTES || this.getEventDedupeMaxEntries() === 0) return;
     this.removeSeenEvent(eventId);
-    while (this.seenEvents.size >= this.getEventDedupeMaxEntries() || this.seenEventBytes + bytes > MAX_AUXILIARY_MAP_BYTES) {
+    while (
+      this.seenEvents.size >= this.getEventDedupeMaxEntries() ||
+      this.seenEventBytes + bytes > MAX_AUXILIARY_MAP_BYTES
+    ) {
       const oldestId = this.seenEvents.keys().next().value;
 
       if (oldestId === undefined) {
@@ -1872,9 +2145,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   private getLegacyEventId(event: Parameters<EventBus['publish']>[0]): string {
     const suffix =
-      event.type === 'del' || event.type === 'set'
-        ? event.keys.join(',')
-        : event.pattern;
+      event.type === 'del' || event.type === 'set' ? event.keys.join(',') : event.pattern;
 
     return `${event.source}:${event.ts}:${event.type}:${suffix}`;
   }
@@ -1887,11 +2158,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return generation < this.getGeneration(key);
   }
 
-  private emitStaleInvalidation(
-    event: DeleteEvent | SetEvent,
-    eventId: string,
-    key: K,
-  ): void {
+  private emitStaleInvalidation(event: DeleteEvent | SetEvent, eventId: string, key: K): void {
     const localGeneration = this.getGeneration(String(key));
 
     this.emit({
@@ -1967,15 +2234,23 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           // Peer events are hints when an authoritative shared tier exists.
           // Equal-generation late broadcasts must not install their old payload.
           const readStarted = performance.now();
-          const authoritative = await this.runL2<V | undefined>('prime-current', guard.storageKey, async () => {
-            if (this.isEncodedStore(this.l2)) {
-              encoded = await this.l2.getEncoded(guard.storageKey);
-              return encoded ? this.decodeValue(encoded.buffer) : undefined;
-            }
-            return this.l2?.get(guard.storageKey) ?? Promise.resolve(undefined);
-          }, undefined);
+          const authoritative = await this.runL2<V | undefined>(
+            'prime-current',
+            guard.storageKey,
+            async () => {
+              if (this.isEncodedStore(this.l2)) {
+                encoded = await this.l2.getEncoded(guard.storageKey);
+                return encoded ? this.decodeValue(encoded.buffer) : undefined;
+              }
+              return this.l2?.get(guard.storageKey) ?? Promise.resolve(undefined);
+            },
+            undefined,
+          );
           if (encoded && encoded.ttlRemainingMs >= 0) {
-            encoded.ttlRemainingMs = Math.max(0, encoded.ttlRemainingMs - (performance.now() - readStarted));
+            encoded.ttlRemainingMs = Math.max(
+              0,
+              encoded.ttlRemainingMs - (performance.now() - readStarted),
+            );
           }
           if (authoritative === undefined) {
             if (!this.isCurrent(guard) || !this.invalidationTrusted) continue;
@@ -1987,8 +2262,19 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           value = authoritative;
         }
         if (!this.isCurrent(guard) || !this.invalidationTrusted) continue;
-        const promoted = await this.promoteToL1(key, guard.storageKey, value, localOptions, encoded, true);
-        if (!this.isCurrent(guard) || !this.invalidationTrusted || this.isStaleGeneration(event.source, rawKey, event.generation)) {
+        const promoted = await this.promoteToL1(
+          key,
+          guard.storageKey,
+          value,
+          localOptions,
+          encoded,
+          true,
+        );
+        if (
+          !this.isCurrent(guard) ||
+          !this.invalidationTrusted ||
+          this.isStaleGeneration(event.source, rawKey, event.generation)
+        ) {
           await this.discardObsoleteL1(guard.storageKey);
           continue;
         }
@@ -2018,7 +2304,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 }
 
-export type LazyLayersCacheOptions<K extends CacheKey = string, V = unknown> = HybridCacheOptions<K, V>;
+export type LazyLayersCacheOptions<K extends CacheKey = string, V = unknown> = HybridCacheOptions<
+  K,
+  V
+>;
 
 export class LazyLayersCache<K extends CacheKey = string, V = unknown> extends HybridCache<K, V> {
   constructor(options: LazyLayersCacheOptions<K, V> = {}) {
@@ -2034,9 +2323,22 @@ function createEventId(): string {
   return randomUUID();
 }
 
-function assertBudget(name: string, value: number | undefined, integer = false, max = Number.MAX_SAFE_INTEGER): void {
-  if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > max || (integer && !Number.isSafeInteger(value)))) {
-    throw new RangeError(`${name} budget must be non-negative and finite${integer ? ' (a safe integer)' : ''}`);
+function assertBudget(
+  name: string,
+  value: number | undefined,
+  integer = false,
+  max = Number.MAX_SAFE_INTEGER,
+): void {
+  if (
+    value !== undefined &&
+    (!Number.isFinite(value) ||
+      value < 0 ||
+      value > max ||
+      (integer && !Number.isSafeInteger(value)))
+  ) {
+    throw new RangeError(
+      `${name} budget must be non-negative and finite${integer ? ' (a safe integer)' : ''}`,
+    );
   }
 }
 
@@ -2065,7 +2367,8 @@ function validateCacheBudgets(options: CacheOptions): void {
   }
   if (options.originLoad) {
     assertBudget('originLoad.maxConcurrent', options.originLoad.maxConcurrent, true);
-    if (options.originLoad.maxConcurrent === 0) throw new RangeError('originLoad.maxConcurrent must be a positive safe integer');
+    if (options.originLoad.maxConcurrent === 0)
+      throw new RangeError('originLoad.maxConcurrent must be a positive safe integer');
     assertBudget('originLoad.maxQueued', options.originLoad.maxQueued, true);
     assertBudget('originLoad.queueTimeoutMs', options.originLoad.queueTimeoutMs, true, 2 ** 31 - 1);
   }
@@ -2074,8 +2377,15 @@ function validateCacheBudgets(options: CacheOptions): void {
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(signal?.reason); };
-    const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
+    const abort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
     signal?.addEventListener('abort', abort, { once: true });
   });
 }
@@ -2085,7 +2395,9 @@ async function raceWithTimeout<V>(
   timeoutMs: number,
   reason: LoaderTimeoutReason,
   signal: AbortSignal,
-): Promise<{ timedOut: false; value: V | undefined } | { timedOut: true; reason: LoaderTimeoutReason }> {
+): Promise<
+  { timedOut: false; value: V | undefined } | { timedOut: true; reason: LoaderTimeoutReason }
+> {
   let timeout: NodeJS.Timeout | undefined;
   let abort: (() => void) | undefined;
 
@@ -2096,7 +2408,9 @@ async function raceWithTimeout<V>(
         // close() signals cancellation and forbids publication, while an
         // already-running loader that ignores cancellation keeps its response
         // contract within the original hard deadline.
-        abort = () => { if (!(signal.reason instanceof CacheClosedError)) reject(signal.reason); };
+        abort = () => {
+          if (!(signal.reason instanceof CacheClosedError)) reject(signal.reason);
+        };
         if (signal.aborted) abort();
         else signal.addEventListener('abort', abort, { once: true });
       }),

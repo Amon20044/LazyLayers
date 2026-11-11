@@ -73,4 +73,6 @@ if (!existsSync(builtEntry)) {
 }
 
 writeFileSync(stampPath, `${JSON.stringify({ version, tag, commit }, null, 2)}\n`);
-console.log(`Built ${tag} (${commit.slice(0, 7)}) into ${path.relative(repositoryRoot, builtEntry)}`);
+console.log(
+  `Built ${tag} (${commit.slice(0, 7)}) into ${path.relative(repositoryRoot, builtEntry)}`,
+);

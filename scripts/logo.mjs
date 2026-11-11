@@ -6,7 +6,7 @@
  * on dark) while the lime stays put in both, so the mark keeps its identity.
  */
 
-export const INK  = { light: '#30302C', dark: '#F2F3EC' };
+export const INK = { light: '#30302C', dark: '#F2F3EC' };
 export const LIME = '#D3F15D';
 
 /** Tight square crop around the art (raw extents are x 128-570, y 107-584). */
@@ -24,8 +24,8 @@ export const LIME_PATHS = [
 /** Body paths: the bottom slab and the main folded layer stack. */
 export const INK_PATHS = [
   'M131 443 L349 559 L568 443 L531 424 L351 520 L170 425 L131 443 Z',
-  'M403 107 L326 146 L326 326 L481 413 L373 429 L208 341 L205 139 L129 178 '
-    + 'L129 377 L347 493 L569 377 L403 288 L403 107 Z',
+  'M403 107 L326 146 L326 326 L481 413 L373 429 L208 341 L205 139 L129 178 ' +
+    'L129 377 L347 493 L569 377 L403 288 L403 107 Z',
 ];
 
 /** Paint order matters: bottom slab, then lime, then the main body on top. */

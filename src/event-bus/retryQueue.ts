@@ -6,13 +6,21 @@ export interface EventBusRetryQueueOptions {
   enabled?: boolean;
   maxSize?: number;
   maxBytes?: number;
-  onOverflow?(details: { reason: 'count' | 'bytes' | 'disabled'; bytes: number; maxSize?: number; maxBytes?: number }): void;
+  onOverflow?(details: {
+    reason: 'count' | 'bytes' | 'disabled';
+    bytes: number;
+    maxSize?: number;
+    maxBytes?: number;
+  }): void;
 }
 
 export const DEFAULT_EVENT_BUS_RETRY_QUEUE_MAX_SIZE = 10_000;
 export const DEFAULT_EVENT_BUS_RETRY_QUEUE_MAX_BYTES = 16 * 1024 * 1024;
 
-interface RetryEntry { encoded: Buffer; discardAfterPublish?: boolean; }
+interface RetryEntry {
+  encoded: Buffer;
+  discardAfterPublish?: boolean;
+}
 
 export class EventBusRetryQueue {
   private readonly events = new Set<RetryEntry>();
@@ -22,8 +30,12 @@ export class EventBusRetryQueue {
   private flushingEntry: RetryEntry | null = null;
 
   constructor(private readonly options: EventBusRetryQueueOptions = {}) {
-    for (const limit of [options.maxSize ?? DEFAULT_EVENT_BUS_RETRY_QUEUE_MAX_SIZE, options.maxBytes ?? DEFAULT_EVENT_BUS_RETRY_QUEUE_MAX_BYTES]) {
-      if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Event retry queue limits must be non-negative safe integers');
+    for (const limit of [
+      options.maxSize ?? DEFAULT_EVENT_BUS_RETRY_QUEUE_MAX_SIZE,
+      options.maxBytes ?? DEFAULT_EVENT_BUS_RETRY_QUEUE_MAX_BYTES,
+    ]) {
+      if (!Number.isSafeInteger(limit) || limit < 0)
+        throw new RangeError('Event retry queue limits must be non-negative safe integers');
     }
   }
 
@@ -31,9 +43,15 @@ export class EventBusRetryQueue {
     return this.options.enabled !== false;
   }
 
-  get size(): number { return this.events.size; }
-  get retainedBytes(): number { return this.bytes; }
-  get droppedCount(): number { return this.dropped; }
+  get size(): number {
+    return this.events.size;
+  }
+  get retainedBytes(): number {
+    return this.bytes;
+  }
+  get droppedCount(): number {
+    return this.dropped;
+  }
 
   enqueue(event: InvalidationEvent): boolean {
     if (!this.enabled) {
@@ -52,16 +70,26 @@ export class EventBusRetryQueue {
     }
 
     let encoded: Buffer;
-    try { encoded = encodeInvalidationEvent(event); } catch (error) {
+    try {
+      encoded = encodeInvalidationEvent(event);
+    } catch (error) {
       this.dropped += 1;
       warnLog('event bus retry queue dropped unencodable event', { error });
-      this.options.onOverflow?.({ reason: 'bytes', bytes: 0, maxSize, maxBytes: this.options.maxBytes });
+      this.options.onOverflow?.({
+        reason: 'bytes',
+        bytes: 0,
+        maxSize,
+        maxBytes: this.options.maxBytes,
+      });
       return false;
     }
     const maxBytes = this.options.maxBytes ?? DEFAULT_EVENT_BUS_RETRY_QUEUE_MAX_BYTES;
     if (maxBytes <= 0 || encoded.byteLength > maxBytes) {
       this.dropped += 1;
-      warnLog('event bus retry queue dropped event because maxBytes is too small', { maxBytes, bytes: encoded.byteLength });
+      warnLog('event bus retry queue dropped event because maxBytes is too small', {
+        maxBytes,
+        bytes: encoded.byteLength,
+      });
       this.options.onOverflow?.({ reason: 'bytes', bytes: encoded.byteLength, maxSize, maxBytes });
       return false;
     }
@@ -72,20 +100,35 @@ export class EventBusRetryQueue {
       const removed = this.removeOldestWaiting();
       if (!removed) {
         this.dropped += 1;
-        this.options.onOverflow?.({ reason: 'count', bytes: encoded.byteLength, maxSize, maxBytes });
+        this.options.onOverflow?.({
+          reason: 'count',
+          bytes: encoded.byteLength,
+          maxSize,
+          maxBytes,
+        });
         return false;
       }
       this.bytes -= removed.encoded.byteLength;
       this.dropped += 1;
       warnLog('event bus retry queue dropped oldest event', { maxSize });
-      this.options.onOverflow?.({ reason: 'count', bytes: removed?.encoded.byteLength ?? 0, maxSize, maxBytes });
+      this.options.onOverflow?.({
+        reason: 'count',
+        bytes: removed?.encoded.byteLength ?? 0,
+        maxSize,
+        maxBytes,
+      });
     }
 
     while (this.waitingSize() > 0 && this.bytes + encoded.byteLength > maxBytes) {
       const removed = this.removeOldestWaiting();
       if (removed) this.bytes -= removed.encoded.byteLength;
       this.dropped += 1;
-      this.options.onOverflow?.({ reason: 'bytes', bytes: removed?.encoded.byteLength ?? 0, maxSize, maxBytes });
+      this.options.onOverflow?.({
+        reason: 'bytes',
+        bytes: removed?.encoded.byteLength ?? 0,
+        maxSize,
+        maxBytes,
+      });
     }
     if (this.bytes + encoded.byteLength > maxBytes) {
       this.dropped += 1;
@@ -123,7 +166,8 @@ export class EventBusRetryQueue {
           this.bytes -= entry.encoded.byteLength;
         }
       } finally {
-        if (entry.discardAfterPublish && this.events.delete(entry)) this.bytes -= entry.encoded.byteLength;
+        if (entry.discardAfterPublish && this.events.delete(entry))
+          this.bytes -= entry.encoded.byteLength;
         this.flushingEntry = null;
       }
     }

@@ -16,7 +16,9 @@ async function decodeEvent(payload: Uint8Array): Promise<InvalidationEvent | nul
   try {
     const event = await deserializeCacheValue(payload);
     const type = (event as { type?: unknown } | null)?.type;
-    return typeof type === 'string' && ['del', 'pattern', 'set'].includes(type) ? (event as InvalidationEvent) : null;
+    return typeof type === 'string' && ['del', 'pattern', 'set'].includes(type)
+      ? (event as InvalidationEvent)
+      : null;
   } catch {
     return null;
   }
@@ -69,7 +71,8 @@ export class BroadcastEventBus implements EventBus {
   private readonly status = new StatusEmitter();
 
   constructor(private readonly options: BroadcastEventBusOptions) {
-    if (typeof options?.send !== 'function') throw new TypeError('BroadcastEventBus needs a send(payload) function');
+    if (typeof options?.send !== 'function')
+      throw new TypeError('BroadcastEventBus needs a send(payload) function');
   }
 
   async publish(event: InvalidationEvent): Promise<void> {
@@ -84,7 +87,9 @@ export class BroadcastEventBus implements EventBus {
   /** Hands an event another instance published to this instance's cache. */
   async deliver(payload: Uint8Array): Promise<void> {
     if (!this.handler) return;
-    const event = await decodeEvent(payload instanceof Uint8Array ? payload : new Uint8Array(payload));
+    const event = await decodeEvent(
+      payload instanceof Uint8Array ? payload : new Uint8Array(payload),
+    );
     if (!event) {
       this.status.pulse('error', 'subscribed');
       return;
@@ -97,7 +102,10 @@ export class BroadcastEventBus implements EventBus {
   }
 
   async healthCheck(): Promise<EventBusHealth> {
-    return { ok: this.status.current === 'subscribed', transport: this.options.transport ?? 'broadcast' };
+    return {
+      ok: this.status.current === 'subscribed',
+      transport: this.options.transport ?? 'broadcast',
+    };
   }
 
   async disconnect(): Promise<void> {
@@ -108,7 +116,10 @@ export class BroadcastEventBus implements EventBus {
 
 /** The part of a MongoDB change stream this package uses. */
 export interface ChangeStreamLike {
-  on(event: 'change', listener: (change: { fullDocument?: Record<string, unknown> | null }) => void): unknown;
+  on(
+    event: 'change',
+    listener: (change: { fullDocument?: Record<string, unknown> | null }) => void,
+  ): unknown;
   on(event: 'error', listener: (error: unknown) => void): unknown;
   once(event: 'resumeTokenChanged', listener: () => void): unknown;
   removeAllListeners(): unknown;
@@ -156,12 +167,15 @@ export class MongoChangeStreamEventBus implements EventBus {
   private starting = false;
 
   constructor(private readonly options: MongoChangeStreamEventBusOptions) {
-    if (typeof options?.collection !== 'function') throw new TypeError('MongoChangeStreamEventBus needs a collection() function');
+    if (typeof options?.collection !== 'function')
+      throw new TypeError('MongoChangeStreamEventBus needs a collection() function');
     this.source = options.source ?? globalThis.crypto.randomUUID();
   }
 
   async publish(event: InvalidationEvent): Promise<void> {
-    await this.options.collection().insertOne({ payload: await encodeEvent(event), source: this.source, at: new Date() });
+    await this.options
+      .collection()
+      .insertOne({ payload: await encodeEvent(event), source: this.source, at: new Date() });
   }
 
   async subscribe(handler: Handler): Promise<void> {
@@ -230,12 +244,20 @@ export class MongoChangeStreamEventBus implements EventBus {
     try {
       if (this.options.ready) await this.options.ready();
       if (this.stopped || this.stream) return;
-      const stream = this.options.collection().watch([{ $match: { operationType: 'insert', 'fullDocument.source': { $ne: this.source } } }], {
-        fullDocument: 'default',
-      });
+      const stream = this.options
+        .collection()
+        .watch(
+          [{ $match: { operationType: 'insert', 'fullDocument.source': { $ne: this.source } } }],
+          {
+            fullDocument: 'default',
+          },
+        );
       this.stream = stream;
       stream.on('change', (change) => {
-        const payload = change.fullDocument?.payload as { buffer?: ArrayBufferLike; byteOffset?: number; length?: number } | Uint8Array | undefined;
+        const payload = change.fullDocument?.payload as
+          | { buffer?: ArrayBufferLike; byteOffset?: number; length?: number }
+          | Uint8Array
+          | undefined;
         if (!payload || !this.handler) return;
         const bytes = payload instanceof Uint8Array ? payload : toBytes(payload);
         const handler = this.handler;
@@ -264,9 +286,14 @@ export class MongoChangeStreamEventBus implements EventBus {
 }
 
 /** A BSON Binary (driver) exposes its bytes as `.buffer`. */
-function toBytes(value: { buffer?: ArrayBufferLike | Uint8Array; byteOffset?: number; length?: number }): Uint8Array | null {
+function toBytes(value: {
+  buffer?: ArrayBufferLike | Uint8Array;
+  byteOffset?: number;
+  length?: number;
+}): Uint8Array | null {
   const raw = value.buffer;
   if (raw instanceof Uint8Array) return raw;
-  if (raw instanceof ArrayBuffer) return new Uint8Array(raw, value.byteOffset ?? 0, value.length ?? raw.byteLength);
+  if (raw instanceof ArrayBuffer)
+    return new Uint8Array(raw, value.byteOffset ?? 0, value.length ?? raw.byteLength);
   return null;
 }

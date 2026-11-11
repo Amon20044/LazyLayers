@@ -27,7 +27,10 @@ export interface CoordinationStorage {
 
 /** The part of a Durable Object's `ctx.storage.sql` this package uses. */
 export interface SqlStorageLike {
-  exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[]; readonly rowsWritten: number };
+  exec(
+    query: string,
+    ...bindings: unknown[]
+  ): { toArray(): Record<string, unknown>[]; readonly rowsWritten: number };
 }
 
 export interface CoordinationSetOptions {

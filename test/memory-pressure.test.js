@@ -103,21 +103,37 @@ test('critical pressure serves Redis-like L2 hits without promoting them into L1
   const l1 = new MemoryStore({ memoryBudget: budget });
   const events = [];
   const l2 = {
-    async get(key) { return key === 'key' ? { source: 'L2' } : undefined; },
+    async get(key) {
+      return key === 'key' ? { source: 'L2' } : undefined;
+    },
     async set() {},
-    async has(key) { return key === 'key'; },
+    async has(key) {
+      return key === 'key';
+    },
     async delete() {},
     async deleteByPattern() {},
     async clear() {},
-    async size() { return 1; },
-    async getOrSet(key, loader) { return (await this.get(key)) ?? loader(); },
+    async size() {
+      return 1;
+    },
+    async getOrSet(key, loader) {
+      return (await this.get(key)) ?? loader();
+    },
   };
-  const cache = new HybridCache({ l1, l2, logging: { enabled: false }, events: [(event) => events.push(event)] });
+  const cache = new HybridCache({
+    l1,
+    l2,
+    logging: { enabled: false },
+    events: [(event) => events.push(event)],
+  });
   budget.sample(signal(4_000));
 
   assert.deepEqual(await cache.get('key'), { source: 'L2' });
   assert.equal(await l1.has('key'), false);
-  assert.equal(events.some((event) => event.type === 'promotion:bypassed' && event.reason === 'pressure'), true);
+  assert.equal(
+    events.some((event) => event.type === 'promotion:bypassed' && event.reason === 'pressure'),
+    true,
+  );
 
   await cache.close();
   l1.close();
@@ -130,17 +146,39 @@ test('peer priming under pressure removes obsolete L1 state without installing t
   let receive;
   const eventBus = {
     async publish() {},
-    async subscribe(handler) { receive = handler; },
+    async subscribe(handler) {
+      receive = handler;
+    },
   };
-  const cache = new HybridCache({ l1, eventBus, source: 'local', logging: { enabled: false }, events: [(event) => events.push(event)] });
+  const cache = new HybridCache({
+    l1,
+    eventBus,
+    source: 'local',
+    logging: { enabled: false },
+    events: [(event) => events.push(event)],
+  });
   await cache.ready();
   await l1.set('key', 'obsolete');
   budget.sample(signal(4_000));
 
-  await receive({ id: 'peer-set', type: 'set', source: 'peer', ts: Date.now(), keys: ['key'], value: 'new', generation: 1 });
+  await receive({
+    id: 'peer-set',
+    type: 'set',
+    source: 'peer',
+    ts: Date.now(),
+    keys: ['key'],
+    value: 'new',
+    generation: 1,
+  });
   assert.equal(await l1.has('key'), false);
-  assert.equal(events.some((event) => event.type === 'promotion:bypassed' && event.reason === 'pressure'), true);
-  assert.equal(events.some((event) => event.type === 'set:received'), false);
+  assert.equal(
+    events.some((event) => event.type === 'promotion:bypassed' && event.reason === 'pressure'),
+    true,
+  );
+  assert.equal(
+    events.some((event) => event.type === 'set:received'),
+    false,
+  );
 
   await cache.close();
   l1.close();

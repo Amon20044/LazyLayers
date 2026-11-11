@@ -13,7 +13,10 @@ export type { DistributedLockOptions } from '../types/core.types.js';
 export class DistributedLockTimeoutError extends Error {
   readonly code = 'DISTRIBUTED_LOCK_TIMEOUT';
 
-  constructor(readonly key: CacheKey, readonly waitTimeoutMs: number) {
+  constructor(
+    readonly key: CacheKey,
+    readonly waitTimeoutMs: number,
+  ) {
     super(`Timed out waiting ${waitTimeoutMs}ms for the cache load of ${String(key)}`);
     this.name = 'DistributedLockTimeoutError';
   }
@@ -51,7 +54,9 @@ export function maintainLock(
   let renewalTimer: ReturnType<typeof setTimeout> | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let rejectLoss!: (error: Error) => void;
-  const lost = new Promise<never>((_, reject) => { rejectLoss = reject; });
+  const lost = new Promise<never>((_, reject) => {
+    rejectLoss = reject;
+  });
   // Ownership can be lost during the cache recheck before the loader races this promise.
   void lost.catch(() => {});
 
@@ -75,22 +80,28 @@ export function maintainLock(
     expiryTimer = setTimeout(lose, Math.max(0, deadline - performance.now()));
     expiryTimer.unref();
     if (!renew) return;
-    renewalTimer = setTimeout(async () => {
-      const startedAt = performance.now();
-      try {
-        assertOwned();
-        const renewed = await renew();
-        if (stopped) return;
-        // A late acknowledgement cannot revive a lease whose local deadline passed.
-        assertOwned();
-        if (!renewed) { lose(); return; }
-        deadline = startedAt + ttlMs;
-        clearTimeout(expiryTimer);
-        schedule();
-      } catch {
-        lose();
-      }
-    }, Math.max(1, Math.min(ttlMs / 3, (deadline - performance.now()) / 3)));
+    renewalTimer = setTimeout(
+      async () => {
+        const startedAt = performance.now();
+        try {
+          assertOwned();
+          const renewed = await renew();
+          if (stopped) return;
+          // A late acknowledgement cannot revive a lease whose local deadline passed.
+          assertOwned();
+          if (!renewed) {
+            lose();
+            return;
+          }
+          deadline = startedAt + ttlMs;
+          clearTimeout(expiryTimer);
+          schedule();
+        } catch {
+          lose();
+        }
+      },
+      Math.max(1, Math.min(ttlMs / 3, (deadline - performance.now()) / 3)),
+    );
     renewalTimer.unref();
   };
   schedule();
@@ -98,10 +109,12 @@ export function maintainLock(
 }
 
 export function supportsDistributedLock(value: unknown): value is DistributedLock {
-  return typeof value === 'object'
-    && value !== null
-    && 'acquireLock' in value
-    && 'releaseLock' in value
-    && typeof value.acquireLock === 'function'
-    && typeof value.releaseLock === 'function';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'acquireLock' in value &&
+    'releaseLock' in value &&
+    typeof value.acquireLock === 'function' &&
+    typeof value.releaseLock === 'function'
+  );
 }

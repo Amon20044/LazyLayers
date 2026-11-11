@@ -24,10 +24,16 @@ export interface RateLimitResult {
  * first request of a window starts it; the counter expires with the window. Shared by every
  * instance, so the limit holds across processes, Workers and serverless instances.
  */
-export async function consumeRateLimit(coordination: Pick<Coordination, 'incr'>, key: string, options: RateLimitOptions): Promise<RateLimitResult> {
+export async function consumeRateLimit(
+  coordination: Pick<Coordination, 'incr'>,
+  key: string,
+  options: RateLimitOptions,
+): Promise<RateLimitResult> {
   const { limit, windowMs, cost = 1 } = options;
-  if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('limit must be a non-negative safe integer');
-  if (!Number.isFinite(windowMs) || windowMs <= 0) throw new RangeError('windowMs must be a positive number');
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError('limit must be a non-negative safe integer');
+  if (!Number.isFinite(windowMs) || windowMs <= 0)
+    throw new RangeError('windowMs must be a positive number');
   const { value, expiresAt } = await coordination.incr(key, { by: cost, ttlMs: windowMs });
   return {
     allowed: value <= limit,

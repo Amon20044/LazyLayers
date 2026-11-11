@@ -1,7 +1,12 @@
 import type { CacheKey, CacheOptions, CacheStore } from '../types/index.js';
 import { decodePortableCacheRecord, serializeCacheValue } from '../utils/cacheSerializer.js';
 import { decodeKVRecord, encodeKVRecord } from '../cloudflare/kvWire.js';
-import { resolveDecodeLimits, validateKVCompression, type CloudflareKVCompression, type ResolvedDecodeLimits } from '../utils/serializerPolicy.js';
+import {
+  resolveDecodeLimits,
+  validateKVCompression,
+  type CloudflareKVCompression,
+  type ResolvedDecodeLimits,
+} from '../utils/serializerPolicy.js';
 import { DEFAULT_CACHE_TTL_MS } from './defaults.js';
 import { matchesPattern } from './pattern.js';
 
@@ -60,7 +65,10 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
     // KV only accepts physical expiration of at least 60 seconds. The wire
     // header enforces shorter logical TTLs during the extra retention time.
     const expirationTtl = Math.max(60, Math.ceil(ttlMs / 1_000));
-    const valueBytes = encodeKVRecord(await serializeCacheValue(value, this.compression()), expiresAt);
+    const valueBytes = encodeKVRecord(
+      await serializeCacheValue(value, this.compression()),
+      expiresAt,
+    );
     await this.namespace.put(this.key(key), valueBytes, { expirationTtl });
   }
 
@@ -68,10 +76,12 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
     const entry = await this.readEncoded(key);
     if (!entry) return undefined;
     const decoded = await decodePortableCacheRecord(entry.buffer, this.decodeLimits);
-    return decoded.hit ? decoded.value as V : undefined;
+    return decoded.hit ? (decoded.value as V) : undefined;
   }
 
-  private async readEncoded(key: CacheKey): Promise<{ buffer: Uint8Array; ttlRemainingMs: number } | undefined> {
+  private async readEncoded(
+    key: CacheKey,
+  ): Promise<{ buffer: Uint8Array; ttlRemainingMs: number } | undefined> {
     const raw = await this.namespace.get(this.key(key), 'arrayBuffer');
     if (raw === null) return undefined;
     // The binding result is already allocated. Reject before parsing/expanding;
@@ -81,10 +91,16 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
       const { payload, ttlRemainingMs } = decodeKVRecord(raw);
       if (ttlRemainingMs <= 0) return undefined;
       return { buffer: payload, ttlRemainingMs };
-    } catch { return undefined; }
+    } catch {
+      return undefined;
+    }
   }
 
-  async getOrSet(key: CacheKey, loader: () => Promise<V | undefined>, options?: CacheOptions): Promise<V | undefined> {
+  async getOrSet(
+    key: CacheKey,
+    loader: () => Promise<V | undefined>,
+    options?: CacheOptions,
+  ): Promise<V | undefined> {
     const cached = await this.get(key);
     if (cached !== undefined) return cached;
     const value = await loader();
@@ -108,12 +124,16 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
     do {
       const page = await this.namespace.list({ prefix: this.prefix + literalPrefix, cursor });
       for (const item of page.keys) {
-        if (item.name.startsWith(this.prefix) && matchesPattern(item.name.slice(this.prefix.length), pattern)) {
+        if (
+          item.name.startsWith(this.prefix) &&
+          matchesPattern(item.name.slice(this.prefix.length), pattern)
+        ) {
           await this.namespace.delete(item.name);
         }
       }
       if (page.list_complete) return;
-      if (!page.cursor || page.cursor === cursor) throw new Error('Cloudflare KV list did not advance its cursor');
+      if (!page.cursor || page.cursor === cursor)
+        throw new Error('Cloudflare KV list did not advance its cursor');
       cursor = page.cursor;
     } while (true);
   }
@@ -129,14 +149,16 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
       const page = await this.namespace.list({ prefix: this.prefix, cursor });
       count += page.keys.filter((item) => item.name.startsWith(this.prefix)).length;
       if (page.list_complete) return count;
-      if (!page.cursor || page.cursor === cursor) throw new Error('Cloudflare KV list did not advance its cursor');
+      if (!page.cursor || page.cursor === cursor)
+        throw new Error('Cloudflare KV list did not advance its cursor');
       cursor = page.cursor;
     } while (true);
   }
 
   private key(key: CacheKey): string {
     const name = this.prefix + String(key);
-    if (Buffer.byteLength(name, 'utf8') > 512) throw new RangeError('Cloudflare KV key exceeds 512 bytes');
+    if (Buffer.byteLength(name, 'utf8') > 512)
+      throw new RangeError('Cloudflare KV key exceeds 512 bytes');
     return name;
   }
 
@@ -144,9 +166,14 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
     if (options.levels?.L2?.maxEntries !== undefined) {
       throw new RangeError('Cloudflare KV does not support L2 maxEntries');
     }
-    const ttlMs = options.levels?.L2?.ttlMs ?? options.ttlMs
-      ?? this.options.levels?.L2?.ttlMs ?? this.options.ttlMs ?? DEFAULT_CACHE_TTL_MS;
-    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) throw new RangeError('Cloudflare KV TTL must be a positive safe integer');
+    const ttlMs =
+      options.levels?.L2?.ttlMs ??
+      options.ttlMs ??
+      this.options.levels?.L2?.ttlMs ??
+      this.options.ttlMs ??
+      DEFAULT_CACHE_TTL_MS;
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0)
+      throw new RangeError('Cloudflare KV TTL must be a positive safe integer');
     return ttlMs;
   }
 

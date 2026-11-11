@@ -45,13 +45,17 @@ export async function serializePortable(
   } catch (cause) {
     const type = value === null ? 'null' : typeof value;
     throw new TypeError(
-      `LazyLayers cannot serialize a value of type ${type}. `
-      + 'Common causes are circular references, functions and class instances.',
+      `LazyLayers cannot serialize a value of type ${type}. ` +
+        'Common causes are circular references, functions and class instances.',
       { cause },
     );
   }
   if (compression === 'auto' && packed.byteLength >= PORTABLE_GZIP_MIN_BYTES) {
-    const gzipped = await transform(packed, new CompressionStream('gzip'), MAX_PORTABLE_DECODED_BYTES);
+    const gzipped = await transform(
+      packed,
+      new CompressionStream('gzip'),
+      MAX_PORTABLE_DECODED_BYTES,
+    );
     if (shouldUsePortableGzip(packed.byteLength, gzipped.byteLength)) {
       return withWireTag(HC1_GZIP_TAG, gzipped);
     }
@@ -60,19 +64,25 @@ export async function serializePortable(
 }
 
 /** Reads HC1M/HC1G plus earlier HC1J records. Other HC1 tags are a miss. */
-export async function deserializePortable(payload: Uint8Array, options?: DecodeLimits): Promise<unknown> {
+export async function deserializePortable(
+  payload: Uint8Array,
+  options?: DecodeLimits,
+): Promise<unknown> {
   // Keep the exported one-argument reader compatible. Built-in stores use the
   // strict record capability below, and callers may opt in with explicit limits.
   const limits = options === undefined ? undefined : resolveDecodeLimits(options);
-  if (limits && payload.byteLength > limits.maxEncodedBytes) throw new RangeError('Cloudflare KV encoded value exceeds configured limit');
+  if (limits && payload.byteLength > limits.maxEncodedBytes)
+    throw new RangeError('Cloudflare KV encoded value exceeds configured limit');
   if (hasWireTag(payload, HC1_JSON_TAG)) {
     const bytes = payload.subarray(HC1_TAG_BYTES);
-    if (limits && !isSafeJson(bytes, limits)) throw new RangeError('Cloudflare KV JSON value exceeds decode limits or is malformed');
+    if (limits && !isSafeJson(bytes, limits))
+      throw new RangeError('Cloudflare KV JSON value exceeds decode limits or is malformed');
     return JSON.parse(new TextDecoder('utf-8', { fatal: limits !== undefined }).decode(bytes));
   }
   if (hasWireTag(payload, HC1_MSGPACK_TAG)) {
     const bytes = payload.subarray(HC1_TAG_BYTES);
-    if (limits && !isSafeMessagePack(bytes, limits)) throw new RangeError('Cloudflare KV MessagePack value exceeds decode limits or is malformed');
+    if (limits && !isSafeMessagePack(bytes, limits))
+      throw new RangeError('Cloudflare KV MessagePack value exceeds decode limits or is malformed');
     if (sameBytes(bytes, PACKED_SENTINEL)) return null;
     return limits ? strictUnpackr.unpack(bytes) : unpack(bytes);
   }
@@ -82,7 +92,8 @@ export async function deserializePortable(payload: Uint8Array, options?: DecodeL
       new DecompressionStream('gzip'),
       limits?.maxDecodedBytes ?? MAX_PORTABLE_DECODED_BYTES,
     );
-    if (limits && !isSafeMessagePack(bytes, limits)) throw new RangeError('Cloudflare KV MessagePack value exceeds decode limits or is malformed');
+    if (limits && !isSafeMessagePack(bytes, limits))
+      throw new RangeError('Cloudflare KV MessagePack value exceeds decode limits or is malformed');
     if (sameBytes(bytes, PACKED_SENTINEL)) return null;
     return limits ? strictUnpackr.unpack(bytes) : unpack(bytes);
   }
@@ -95,16 +106,34 @@ export async function deserializePortable(payload: Uint8Array, options?: DecodeL
 }
 
 /** Strict store capability: unsupported/corrupt records miss, cached null hits. */
-export async function decodePortableCacheRecord(payload: Uint8Array, options?: DecodeLimits): Promise<DecodedCacheRecord> {
+export async function decodePortableCacheRecord(
+  payload: Uint8Array,
+  options?: DecodeLimits,
+): Promise<DecodedCacheRecord> {
   const limits = resolveDecodeLimits(options);
-  if (!hasWireTag(payload, HC1_MSGPACK_TAG) && !hasWireTag(payload, HC1_JSON_TAG) && !hasWireTag(payload, HC1_GZIP_TAG)) return { hit: false };
-  try { return { hit: true, value: await deserializePortable(payload, limits) }; }
-  catch { return { hit: false }; }
+  if (
+    !hasWireTag(payload, HC1_MSGPACK_TAG) &&
+    !hasWireTag(payload, HC1_JSON_TAG) &&
+    !hasWireTag(payload, HC1_GZIP_TAG)
+  )
+    return { hit: false };
+  try {
+    return { hit: true, value: await deserializePortable(payload, limits) };
+  } catch {
+    return { hit: false };
+  }
 }
 
-async function transform(input: Uint8Array, codec: CompressionStream | DecompressionStream, maxBytes: number): Promise<Uint8Array> {
+async function transform(
+  input: Uint8Array,
+  codec: CompressionStream | DecompressionStream,
+  maxBytes: number,
+): Promise<Uint8Array> {
   const source = new ReadableStream<BufferSource>({
-    start(controller) { controller.enqueue(Uint8Array.from(input)); controller.close(); },
+    start(controller) {
+      controller.enqueue(Uint8Array.from(input));
+      controller.close();
+    },
   });
   const reader = source.pipeThrough(codec).getReader();
   const chunks: Uint8Array[] = [];
@@ -116,9 +145,11 @@ async function transform(input: Uint8Array, codec: CompressionStream | Decompres
       length += value.byteLength;
       if (length > maxBytes) {
         await reader.cancel();
-        throw new RangeError(maxBytes === MAX_PORTABLE_DECODED_BYTES
-          ? 'Cloudflare KV decoded value exceeds 25 MiB'
-          : 'Cloudflare KV transformed value exceeds configured limit');
+        throw new RangeError(
+          maxBytes === MAX_PORTABLE_DECODED_BYTES
+            ? 'Cloudflare KV decoded value exceeds 25 MiB'
+            : 'Cloudflare KV transformed value exceeds configured limit',
+        );
       }
       chunks.push(value);
     }
@@ -127,6 +158,9 @@ async function transform(input: Uint8Array, codec: CompressionStream | Decompres
   }
   const output = new Uint8Array(length);
   let offset = 0;
-  for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength; }
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return output;
 }

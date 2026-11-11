@@ -5,6 +5,7 @@ For the cache-system correctness, memory, load and fault audit, use the [audit r
 These are the reproducible numbers published on <https://lazy-layers-cache.vercel.app>.
 
 They compare `lazy-layers-cache`'s serializer (MessagePack + size-tiered LZ4/Zstd compression) against:
+
 1. **Raw JSON.stringify(value)**: Pure serialization baseline.
 2. **BentoCache default Redis payload**: BentoCache 1.6.1's default L2 storage format (`JSON.stringify`), which wraps each value in a `CacheEntry` envelope (`{ value, createdAt, logicalExpiration }`) as written to Redis.
 

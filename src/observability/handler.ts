@@ -20,10 +20,7 @@ export interface ObservabilityHandlerDeps {
   options: ResolvedObservabilityOptions;
 }
 
-export type ObservabilityRequestHandler = (
-  req: IncomingMessage,
-  res: ServerResponse,
-) => boolean;
+export type ObservabilityRequestHandler = (req: IncomingMessage, res: ServerResponse) => boolean;
 
 /**
  * Create a framework-agnostic request handler for the dashboard. Returns `true`
@@ -36,15 +33,23 @@ export function createObservabilityHandler(
   const { collector, inspector, options } = deps;
   const base = options.route;
   const metricsPath = `${base}/metrics`;
-  const maxStreamClients = eventLimit(options.maxStreamClients ?? DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS, 'maxStreamClients');
-  const maxStreamEventBytes = eventLimit(options.maxStreamEventBytes ?? DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES, 'maxStreamEventBytes');
+  const maxStreamClients = eventLimit(
+    options.maxStreamClients ?? DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
+    'maxStreamClients',
+  );
+  const maxStreamEventBytes = eventLimit(
+    options.maxStreamEventBytes ?? DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
+    'maxStreamEventBytes',
+  );
   let activeStreams = 0;
 
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
 
-    const isAlias = base === '/__lazylayers' && (path === '/observelazyily' || path.startsWith('/observelazyily/'));
+    const isAlias =
+      base === '/__lazylayers' &&
+      (path === '/observelazyily' || path.startsWith('/observelazyily/'));
     const underRoute = path === base || path.startsWith(`${base}/`) || isAlias;
     if (!underRoute) {
       return false;
@@ -108,7 +113,9 @@ export function createObservabilityHandler(
             return;
           }
           activeStreams += 1;
-          streamEvents(req, res, collector, maxStreamEventBytes, () => { activeStreams -= 1; });
+          streamEvents(req, res, collector, maxStreamEventBytes, () => {
+            activeStreams -= 1;
+          });
           return;
         case metricsPath: {
           if (!options.prometheus.enabled) {
@@ -162,10 +169,15 @@ function streamEvents(
     res.off('drain', onDrain);
     release();
   };
-  const onDrain = (): void => { if (!closed) blocked = res.writableNeedDrain; };
+  const onDrain = (): void => {
+    if (!closed) blocked = res.writableNeedDrain;
+  };
   const canWrite = (): boolean => {
     if (closed) return false;
-    if (res.writableEnded || res.destroyed || !res.writable) { cleanup(); return false; }
+    if (res.writableEnded || res.destroyed || !res.writable) {
+      cleanup();
+      return false;
+    }
     if (res.writableNeedDrain) blocked = true;
     return !blocked;
   };
@@ -210,7 +222,9 @@ function streamEvents(
     }
     if (closed) return;
     unsubscribe = collector.subscribe(writeEvent);
-    heartbeat = setInterval(() => { write(': ping\n\n'); }, 25_000);
+    heartbeat = setInterval(() => {
+      write(': ping\n\n');
+    }, 25_000);
     heartbeat.unref?.();
   } catch (error) {
     cleanup();
