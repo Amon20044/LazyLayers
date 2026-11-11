@@ -1,3 +1,4 @@
+import type { EvictionPolicyOption } from '../memory/policies/types.js';
 import type { CompressionMode, CompressionTier, DeserializeOptions } from '../utils/serializer.js';
 
 export type CacheLevel = 'L1' | 'L2';
@@ -29,6 +30,12 @@ export interface CacheLevelOptions {
   admission?: { enabled?: boolean; maxEntryBytes?: number };
   /** Independent L1/L2 write representation; omitted means the package default. */
   codec?: CacheCodecOptions;
+  /**
+   * L1 only. Which resident entry leaves when the store needs room: `'lru'`
+   * (default), `'sieve'`, `'fifo'`, a name added with `registerEvictionPolicy`,
+   * or a factory such as `sievePolicy({ maxVisits: 3 })`.
+   */
+  policy?: EvictionPolicyOption;
 }
 
 export interface CacheLoaderContext {

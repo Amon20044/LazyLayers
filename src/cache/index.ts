@@ -53,7 +53,27 @@ export {
   OriginLoadOverloadError,
 } from './originLoadGate.js';
 export { MemoryStore } from './memoryStore.js';
-export type { MemoryStoreStats } from './memoryStore.js';
+export type { EncodedEntry, MemoryStoreStats } from './memoryStore.js';
+export {
+  DEFAULT_EVICTION_POLICY,
+  FifoPolicy,
+  fifoPolicy,
+  LruPolicy,
+  lruPolicy,
+  MAX_SIEVE_VISITS,
+  SievePolicy,
+  sievePolicy,
+  evictionPolicyNames,
+  registerEvictionPolicy,
+  resolveEvictionPolicy,
+} from '../memory/policies/index.js';
+export type {
+  BuiltInEvictionPolicyName,
+  EvictionPolicy,
+  EvictionPolicyFactory,
+  EvictionPolicyOption,
+  SievePolicyOptions,
+} from '../memory/policies/index.js';
 export { CloudflareKVStore } from './cloudflareKvStore.js';
 export type { CloudflareKVNamespace, CloudflareKVStoreOptions } from './cloudflareKvStore.js';
 export { CloudflareKVRestNamespace } from './cloudflareKvRest.js';

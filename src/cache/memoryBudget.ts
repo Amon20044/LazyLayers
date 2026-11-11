@@ -189,6 +189,21 @@ export class MemoryBudget {
       this.used + bytes <= this.target
     );
   }
+  /** Bytes currently reserved. Cheap: no snapshot object is built. */
+  get accountedBytes(): number {
+    return this.used;
+  }
+
+  /** Bytes reservations may currently reach; lowered under memory pressure. */
+  get targetBytes(): number {
+    return this.target;
+  }
+
+  /** Current pressure state. Cheap: no snapshot object is built. */
+  get pressureState(): MemoryBudgetSnapshot['pressureState'] {
+    return this.state;
+  }
+
   snapshot(): MemoryBudgetSnapshot {
     return {
       hardCap: this.hardCap,
