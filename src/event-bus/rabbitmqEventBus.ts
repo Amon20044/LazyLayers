@@ -1,9 +1,5 @@
-import amqp, {
-  type Channel,
-  type ChannelModel,
-  type ConfirmChannel,
-  type ConsumeMessage,
-} from 'amqplib';
+import type { Channel, ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
+import { importPeer } from '../utils/optionalPeer.js';
 
 import type { EventBus, EventBusHealth, EventBusStatus } from './eventBus.interface.js';
 import type { InvalidationEvent } from '../types/event.types.js';
@@ -268,6 +264,7 @@ export class RabbitMQEventBus implements EventBus {
   }
 
   private async openConnection(url: string): Promise<void> {
+    const amqp = await loadAmqp();
     const connection = await amqp.connect(url);
 
     try {
@@ -539,4 +536,19 @@ export class RabbitMQEventBus implements EventBus {
   private isInitialized(): boolean {
     return this.connection !== null && this.channel !== null && this.publishChannel !== null;
   }
+}
+
+type AmqpModule = typeof import('amqplib');
+
+let amqpModule: Promise<AmqpModule> | undefined;
+
+/** amqplib is an optional peer dependency, loaded on the first connection. */
+function loadAmqp(): Promise<AmqpModule> {
+  amqpModule ??= importPeer('amqplib', 'RabbitMQEventBus', () => import('amqplib')).then(
+    (module) => ((module as AmqpModule & { default?: AmqpModule }).default ?? module) as AmqpModule,
+  );
+  amqpModule.catch(() => {
+    amqpModule = undefined;
+  });
+  return amqpModule;
 }

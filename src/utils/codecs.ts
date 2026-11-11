@@ -1,5 +1,3 @@
-import { compressSync as lz4Compress, uncompressSync as lz4Uncompress } from 'lz4-napi';
-import { compressSync as snappyCompress, uncompressSync as snappyUncompress } from 'snappy';
 import zlib from 'node:zlib';
 import { HC1_GZIP_TAG, HC1_LZ4_TAG, HC1_SNAPPY_TAG, HC1_ZSTD_TAG } from './serializerPolicy.js';
 
@@ -47,8 +45,76 @@ export const ZSTD_AVAILABLE =
  * between them and zstd is small, while their speed advantage is large, and
  * this runs synchronously on the write path.
  */
-export const LZ4_AVAILABLE = (): boolean => true;
-export const SNAPPY_AVAILABLE = (): boolean => true;
+/**
+ * The two native codecs are optional peer dependencies (`lz4-napi`, `snappy`).
+ * They are looked up in the background when this module loads; await
+ * {@link nativeCodecsReady} before relying on them, or hand them over with
+ * {@link registerNativeCodecs} to make them available synchronously.
+ *
+ * Until a codec is available, writes that would use it fall back to another
+ * codec (every choice is valid wire format), and a record already compressed
+ * with it reads as a cache miss.
+ */
+export interface NativeCodec {
+  compressSync(input: Buffer): Buffer;
+  uncompressSync(input: Buffer): Buffer | string;
+}
+
+let lz4: NativeCodec | undefined;
+let snappy: NativeCodec | undefined;
+
+export const LZ4_AVAILABLE = (): boolean => lz4 !== undefined;
+export const SNAPPY_AVAILABLE = (): boolean => snappy !== undefined;
+
+/** Make native codecs available now, from modules the application imported itself. */
+export function registerNativeCodecs(codecs: { lz4?: NativeCodec; snappy?: NativeCodec }): void {
+  if (codecs.lz4 !== undefined) lz4 = asNativeCodec(codecs.lz4, 'lz4');
+  if (codecs.snappy !== undefined) snappy = asNativeCodec(codecs.snappy, 'snappy');
+}
+
+/** Resolves when the optional native codecs have been found, or found missing. Never rejects. */
+export const nativeCodecsReady: Promise<void> = Promise.all([
+  findNativeCodec(() => import('lz4-napi')).then((found) => {
+    lz4 ??= found;
+  }),
+  findNativeCodec(() => import('snappy')).then((found) => {
+    snappy ??= found;
+  }),
+]).then(() => undefined);
+
+async function findNativeCodec(load: () => Promise<unknown>): Promise<NativeCodec | undefined> {
+  try {
+    const module = (await load()) as Partial<NativeCodec> & { default?: Partial<NativeCodec> };
+    const candidate = typeof module.compressSync === 'function' ? module : module.default;
+    return candidate &&
+      typeof candidate.compressSync === 'function' &&
+      typeof candidate.uncompressSync === 'function'
+      ? (candidate as NativeCodec)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function asNativeCodec(codec: NativeCodec, name: string): NativeCodec {
+  if (typeof codec?.compressSync !== 'function' || typeof codec.uncompressSync !== 'function') {
+    throw new TypeError(`${name} must provide compressSync and uncompressSync`);
+  }
+  return codec;
+}
+
+function requireNative(
+  codec: NativeCodec | undefined,
+  name: string,
+  packageName: string,
+): NativeCodec {
+  if (codec === undefined) {
+    throw new Error(
+      `The ${name} codec is not available; install the optional package ${packageName}`,
+    );
+  }
+  return codec;
+}
 
 const CODECS: Record<CodecName, Codec> = {
   none: {
@@ -82,26 +148,26 @@ const CODECS: Record<CodecName, Codec> = {
   lz4: {
     name: 'lz4',
     tag: HC1_LZ4_TAG,
-    compress: (input) => lz4Compress(input),
+    compress: (input) => requireNative(lz4, 'lz4', 'lz4-napi').compressSync(input),
     decompress: (input, maxOutputBytes) => {
       if (maxOutputBytes !== undefined) {
         // lz4-napi's raw block API uses lz4_flex's little-endian size prefix.
         if (input.byteLength < 4 || input.readUInt32LE(0) > maxOutputBytes)
           throw new RangeError('LZ4 decoded value exceeds limit');
       }
-      return lz4Uncompress(input);
+      return requireNative(lz4, 'lz4', 'lz4-napi').uncompressSync(input) as Buffer;
     },
   },
   snappy: {
     name: 'snappy',
     tag: HC1_SNAPPY_TAG,
-    compress: (input) => snappyCompress(input),
+    compress: (input) => requireNative(snappy, 'snappy', 'snappy').compressSync(input),
     // snappy types the return as string | Buffer depending on options. We never
     // pass options, so it is always a Buffer.
     decompress: (input, maxOutputBytes) => {
       if (maxOutputBytes !== undefined && snappyOutputLength(input) > maxOutputBytes)
         throw new RangeError('Snappy decoded value exceeds limit');
-      return snappyUncompress(input) as Buffer;
+      return requireNative(snappy, 'snappy', 'snappy').uncompressSync(input) as Buffer;
     },
   },
 };
@@ -171,20 +237,29 @@ export const DEFAULT_TIERS: CompressionTier[] = [
   { codec: ZSTD_AVAILABLE ? 'zstd' : 'lz4' },
 ];
 
-/** Every codec is a dependency now, so auto and the default agree. */
+/** Unavailable codecs resolve at selection time, so auto and the default agree. */
 export function autoTiers(): CompressionTier[] {
   return DEFAULT_TIERS;
 }
 
 /**
- * Pick the codec for a payload. Falls back to lz4 (or none) when a tier names something
- * this process cannot run, so a config written for one machine never throws on
- * another.
+ * Fast codecs to try, in order, when a tier names one this process cannot run.
+ * gzip is left out on purpose: it is too slow to run synchronously on a write
+ * path unless it was chosen explicitly.
+ */
+const FALLBACK_CODECS: readonly CodecName[] = ['lz4', 'snappy', 'zstd'];
+
+/**
+ * Pick the codec for a payload. When a tier names something this process
+ * cannot run, use the first available fast codec, or store uncompressed, so a
+ * config written for one machine never throws on another.
  */
 export function selectCodec(tiers: CompressionTier[], byteLength: number): Codec {
   for (const tier of tiers) {
     if (tier.maxBytes === undefined || byteLength < tier.maxBytes) {
-      return codecAvailable(tier.codec) ? CODECS[tier.codec] : CODECS.lz4;
+      if (codecAvailable(tier.codec)) return CODECS[tier.codec];
+      const fallback = FALLBACK_CODECS.find(codecAvailable);
+      return fallback === undefined ? CODECS.none : CODECS[fallback];
     }
   }
 

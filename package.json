@@ -184,22 +184,50 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
     "@hono/node-server": "^1.19.17",
+    "@nats-io/jetstream": "^3.4.0",
+    "@nats-io/transport-node": "^3.4.0",
     "@types/node": "^26.2.0",
+    "amqplib": "^2.0.1",
     "hono": "^4.13.9",
+    "ioredis": "^6.0.0",
     "lru-cache": "11.5.2",
+    "lz4-napi": "^2.9.0",
     "mongodb": "^7.8.0",
     "mongodb-memory-server": "^11.3.0",
+    "snappy": "^7.2.2",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2",
     "wrangler": "^4.140.0"
   },
   "dependencies": {
+    "msgpackr": "^2.0.5"
+  },
+  "peerDependencies": {
     "@nats-io/jetstream": "^3.4.0",
     "@nats-io/transport-node": "^3.4.0",
     "amqplib": "^2.0.1",
     "ioredis": "^6.0.0",
     "lz4-napi": "^2.9.0",
-    "msgpackr": "^2.0.5",
     "snappy": "^7.2.2"
+  },
+  "peerDependenciesMeta": {
+    "@nats-io/jetstream": {
+      "optional": true
+    },
+    "@nats-io/transport-node": {
+      "optional": true
+    },
+    "amqplib": {
+      "optional": true
+    },
+    "ioredis": {
+      "optional": true
+    },
+    "lz4-napi": {
+      "optional": true
+    },
+    "snappy": {
+      "optional": true
+    }
   }
 }

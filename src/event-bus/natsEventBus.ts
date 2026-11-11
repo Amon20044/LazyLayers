@@ -1,21 +1,6 @@
-import {
-  AckPolicy,
-  DeliverPolicy,
-  jetstream as jetstreamClient,
-  jetstreamManager,
-  ReplayPolicy,
-  RetentionPolicy,
-  StorageType,
-  type ConsumerMessages,
-  type JetStreamManager,
-} from '@nats-io/jetstream';
-import {
-  connect as connectNats,
-  nanos,
-  type NatsConnection,
-  type NodeConnectionOptions,
-  type Subscription,
-} from '@nats-io/transport-node';
+import type { ConsumerMessages, JetStreamManager } from '@nats-io/jetstream';
+import type { NatsConnection, NodeConnectionOptions, Subscription } from '@nats-io/transport-node';
+import { importPeer } from '../utils/optionalPeer.js';
 
 import type { InvalidationEvent } from '../types/event.types.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
@@ -110,7 +95,7 @@ export class NatsEventBus implements EventBus {
     const connection = await this.getConnection();
 
     if (this.getMode() === 'jetstream') {
-      const manager = await jetstreamManager(connection);
+      const manager = await (await loadNats()).jetstream.jetstreamManager(connection);
       await this.ensureJetStreamResources(manager);
     } else {
       await connection.flush();
@@ -375,7 +360,7 @@ export class NatsEventBus implements EventBus {
     const payload = encodeInvalidationEvent(event);
 
     if (this.getMode() === 'jetstream') {
-      const js = jetstreamClient(connection);
+      const js = (await loadNats()).jetstream.jetstream(connection);
       await js.publish(subject, payload);
     } else {
       connection.publish(subject, payload);
@@ -446,11 +431,11 @@ export class NatsEventBus implements EventBus {
     const stream = this.getStreamName();
     const durableName = this.getDurableName();
     const connection = await this.getConnection();
-    const manager = await jetstreamManager(connection);
+    const manager = await (await loadNats()).jetstream.jetstreamManager(connection);
 
     await this.ensureJetStreamResources(manager);
 
-    const js = jetstreamClient(connection);
+    const js = (await loadNats()).jetstream.jetstream(connection);
     const consumer = await js.consumers.get(stream, durableName);
     const messages = await consumer.consume({
       max_bytes: this.options.handlerMaxBytes ?? 16 * 1024 * 1024,
@@ -513,6 +498,7 @@ export class NatsEventBus implements EventBus {
   }
 
   private async ensureStream(manager: JetStreamManager, stream: string): Promise<void> {
+    const nats = await loadNats();
     try {
       await manager.streams.info(stream);
       return;
@@ -526,12 +512,15 @@ export class NatsEventBus implements EventBus {
     await manager.streams.add({
       name: stream,
       subjects: [this.getSubject()],
-      retention: RetentionPolicy.Limits,
-      storage: this.options.jetstream?.storage === 'memory' ? StorageType.Memory : StorageType.File,
+      retention: nats.jetstream.RetentionPolicy.Limits,
+      storage:
+        this.options.jetstream?.storage === 'memory'
+          ? nats.jetstream.StorageType.Memory
+          : nats.jetstream.StorageType.File,
       max_age:
         this.options.jetstream?.maxAgeMs === undefined
           ? undefined
-          : nanos(this.options.jetstream.maxAgeMs),
+          : nats.transport.nanos(this.options.jetstream.maxAgeMs),
       max_msgs: this.options.jetstream?.maxMsgs ?? -1,
     });
   }
@@ -541,6 +530,7 @@ export class NatsEventBus implements EventBus {
     stream: string,
     durableName: string,
   ): Promise<void> {
+    const nats = await loadNats();
     try {
       await manager.consumers.info(stream, durableName);
       return;
@@ -556,11 +546,11 @@ export class NatsEventBus implements EventBus {
 
     await manager.consumers.add(stream, {
       durable_name: durableName,
-      ack_policy: AckPolicy.Explicit,
-      deliver_policy: DeliverPolicy.All,
-      replay_policy: ReplayPolicy.Instant,
+      ack_policy: nats.jetstream.AckPolicy.Explicit,
+      deliver_policy: nats.jetstream.DeliverPolicy.All,
+      replay_policy: nats.jetstream.ReplayPolicy.Instant,
       filter_subject: this.getSubject(),
-      ack_wait: nanos(this.options.jetstream?.ackWaitMs ?? 30_000),
+      ack_wait: nats.transport.nanos(this.options.jetstream?.ackWaitMs ?? 30_000),
       max_deliver: this.options.jetstream?.maxDeliver ?? 10,
     });
   }
@@ -571,7 +561,7 @@ export class NatsEventBus implements EventBus {
       return this.connection;
     }
 
-    this.connection = await connectNats(this.options.connectionOptions);
+    this.connection = await (await loadNats()).transport.connect(this.options.connectionOptions);
     // An injected connection that closed gets replaced by one this bus dialled,
     // and the replacement is ours to drain. Without this the replacement would
     // leak on every disconnect().
@@ -694,4 +684,23 @@ export class NatsEventBus implements EventBus {
 
     return durableName;
   }
+}
+
+interface NatsModules {
+  jetstream: typeof import('@nats-io/jetstream');
+  transport: typeof import('@nats-io/transport-node');
+}
+
+let natsModules: Promise<NatsModules> | undefined;
+
+/** The NATS client packages are optional peer dependencies, loaded on first use. */
+function loadNats(): Promise<NatsModules> {
+  natsModules ??= Promise.all([
+    importPeer('@nats-io/jetstream', 'NatsEventBus', () => import('@nats-io/jetstream')),
+    importPeer('@nats-io/transport-node', 'NatsEventBus', () => import('@nats-io/transport-node')),
+  ]).then(([jetstream, transport]) => ({ jetstream, transport }));
+  natsModules.catch(() => {
+    natsModules = undefined;
+  });
+  return natsModules;
 }
