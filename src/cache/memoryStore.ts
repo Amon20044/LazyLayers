@@ -1,5 +1,5 @@
 import { coarseNow } from '../memory/coarseClock.js';
-import { FREQUENCY_SKETCH_BYTES, FrequencySketch } from '../memory/frequencySketch.js';
+import { FREQUENCY_SKETCH_BYTES, FrequencySketch, sketchIndex } from '../memory/frequencySketch.js';
 import { resolveEvictionPolicy } from '../memory/policies/registry.js';
 import type { EvictionPolicy } from '../memory/policies/types.js';
 import { SlotTable } from '../memory/slotTable.js';
@@ -105,6 +105,8 @@ export class MemoryStore<K extends CacheKey, V>
   private originalBytes: Float64Array;
   /** 1 when the slot's bytes are known to be well formed; see {@link storeTrustedEncoded}. */
   private trusted: Uint8Array;
+  /** The admission sketch counter of each resident key, so hits do not hash the key again. */
+  private sketchSlots: Uint16Array;
   private readonly policy: EvictionPolicy;
   private readonly maxEntries: number;
   private readonly maxEntryBytes: number | undefined;
@@ -136,9 +138,11 @@ export class MemoryStore<K extends CacheKey, V>
     this.table = new SlotTable<K, Buffer>(this.maxEntries, (capacity) => this.growSlots(capacity));
     this.originalBytes = new Float64Array(this.table.capacity);
     this.trusted = new Uint8Array(this.table.capacity);
+    this.sketchSlots = new Uint16Array(this.table.capacity);
     this.policy = createPolicy(this.table.capacity);
 
-    if (this.memoryBudget.tryReserve(FREQUENCY_SKETCH_BYTES, 'metadata')) {
+    // The sketch only informs admission; without admission it would be pure cost.
+    if (this.admissionEnabled && this.memoryBudget.tryReserve(FREQUENCY_SKETCH_BYTES, 'metadata')) {
       this.sketch = new FrequencySketch();
     }
     this.unregister = this.memoryBudget.register(() => this.evictOne());
@@ -414,6 +418,7 @@ export class MemoryStore<K extends CacheKey, V>
     const slot = table.insert(key, owned, now() + ttlMs, bytes);
     this.originalBytes[slot] = validOriginalBytes(originalBytes);
     this.trusted[slot] = trusted ? 1 : 0;
+    if (this.sketch) this.sketchSlots[slot] = sketchIndex(key);
     this.policy.onInsert(slot);
     // An overwrite is a use of the key: it keeps the popularity it had.
     if (priorSlot !== 0) this.policy.onHit(slot);
@@ -455,12 +460,12 @@ export class MemoryStore<K extends CacheKey, V>
     let sampled = 0;
     let admit = false;
 
+    const sketchSlots = this.sketchSlots;
     this.policy.peekVictims(ADMISSION_SAMPLE_SIZE, (slot) => {
       sampled += 1;
-      const victimKey = table.keys[slot] as K;
-      const victimBytes = table.bytes[slot] as number;
-      if ((table.expiresAt[slot] as number) <= clock) admit = true;
-      else if (candidateScore >= sketch.estimate(victimKey) / victimBytes) admit = true;
+      const victimScore =
+        sketch.estimateIndex(sketchSlots[slot] as number) / (table.bytes[slot] as number);
+      if ((table.expiresAt[slot] as number) <= clock || candidateScore >= victimScore) admit = true;
       return !admit;
     });
 
@@ -474,15 +479,18 @@ export class MemoryStore<K extends CacheKey, V>
    * its bytes are released as soon as anyone asks for it.
    */
   private liveSlot(key: K, countAsHit: boolean): number {
-    if (countAsHit) this.sketch?.record(key);
     const table = this.table;
     const slot = table.slotOf(key);
-    if (slot === 0) return 0;
-    if ((table.expiresAt[slot] as number) <= now()) {
-      this.removeSlot(slot);
+    if (slot === 0 || (table.expiresAt[slot] as number) <= now()) {
+      if (slot !== 0) this.removeSlot(slot);
+      // A miss still counts toward the key's popularity for admission.
+      if (countAsHit) this.sketch?.record(key);
       return 0;
     }
-    if (countAsHit) this.policy.onHit(slot);
+    if (countAsHit) {
+      this.sketch?.recordIndex(this.sketchSlots[slot] as number);
+      this.policy.onHit(slot);
+    }
     return slot;
   }
 
@@ -537,6 +545,9 @@ export class MemoryStore<K extends CacheKey, V>
     const trusted = new Uint8Array(capacity);
     trusted.set(this.trusted);
     this.trusted = trusted;
+    const sketchSlots = new Uint16Array(capacity);
+    sketchSlots.set(this.sketchSlots);
+    this.sketchSlots = sketchSlots;
   }
 
   // ── Inspection and configuration ──────────────────────────────────────────
