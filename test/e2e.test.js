@@ -622,10 +622,9 @@ test('E2E: Observability handler serves UI, JSON APIs, and Prometheus metrics', 
   assert.equal(dashRes.status, 200);
   assert.match(dashRes.body, /observability/);
 
-  // Test Dashboard Alias Route
+  // The pre-8.0 alias route is gone
   const aliasRes = await mockReq('/observelazyily');
-  assert.equal(aliasRes.status, 200);
-  assert.match(aliasRes.body, /observability/);
+  assert.equal(aliasRes.status, 404);
 
   // Test JSON Overview API
   const apiRes = await mockReq('/__lazylayers/api/overview');

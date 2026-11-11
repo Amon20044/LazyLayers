@@ -160,16 +160,21 @@ test('resolveObservabilityOptions: defaults, env overrides, precedence', () => {
   const def = resolveObservabilityOptions(true);
   assert.equal(def.enabled, true);
   assert.equal(def.route, '/__lazylayers');
-  assert.equal(def.auth.username, 'lazydev');
-  assert.equal(def.auth.password, 'lazydev');
+  assert.equal(def.auth.username, undefined, 'there are no built-in credentials');
+  assert.equal(def.auth.password, undefined);
+  assert.equal(def.auth.generatedToken, true, 'a random token protects an unconfigured dashboard');
+  assert.ok(def.auth.token.length >= 32);
+  assert.notEqual(resolveObservabilityOptions(true).auth.token, def.auth.token);
   assert.equal(def.server.host, '127.0.0.1');
   assert.equal(def.server.port, 7077);
 
   process.env.LAZY_OBS_USER = 'envuser';
+  process.env.LAZY_OBS_PASSWORD = 'envpass';
   process.env.LAZY_OBS_PORT = '9999';
   try {
     const fromEnv = resolveObservabilityOptions({ enabled: true });
     assert.equal(fromEnv.auth.username, 'envuser');
+    assert.equal(fromEnv.auth.generatedToken, false);
     assert.equal(fromEnv.server.port, 9999);
 
     // explicit option beats env
@@ -177,8 +182,13 @@ test('resolveObservabilityOptions: defaults, env overrides, precedence', () => {
     assert.equal(explicit.auth.username, 'opt');
   } finally {
     delete process.env.LAZY_OBS_USER;
+    delete process.env.LAZY_OBS_PASSWORD;
     delete process.env.LAZY_OBS_PORT;
   }
+  assert.throws(
+    () => resolveObservabilityOptions({ enabled: true, auth: { username: 'only-user' } }),
+    /both a username and a password/,
+  );
 
   assert.equal(resolveObservabilityOptions(undefined).enabled, false);
   assert.equal(resolveObservabilityOptions({ enabled: true, server: false }).server, null);
@@ -194,49 +204,96 @@ test('handler: route passthrough, auth, and JSON endpoints', async () => {
     l1: store,
     options: {},
     source: 'test',
-    route: '/observelazyily',
+    route: '/__lazylayers',
     maxValueBytes: 256 * 1024,
     l2CircuitBreaker: { currentState: 'closed' },
     eventBusCircuitBreaker: { currentState: 'closed' },
   });
 
-  const options = resolveObservabilityOptions({ enabled: true, server: false });
+  const options = resolveObservabilityOptions({
+    enabled: true,
+    server: false,
+    auth: { username: 'admin', password: 'secret' },
+  });
   const handler = createObservabilityHandler({ collector, inspector, options });
 
-  // passthrough: unrelated path
+  // passthrough: unrelated path, and the removed pre-8.0 alias
   assert.equal(handler(mockReq('/something-else'), mockRes()), false);
+  assert.equal(handler(mockReq('/observelazyily'), mockRes()), false);
 
-  // unauthorized without credentials
+  // unauthorized without credentials, and with the old built-in ones
   const unauth = mockRes();
-  assert.equal(handler(mockReq('/observelazyily/api/overview'), unauth), true);
+  assert.equal(handler(mockReq('/__lazylayers/api/overview'), unauth), true);
   await tick();
   assert.equal(unauth.statusCode, 401);
+  const legacy = mockRes();
+  const legacyAuth = `Basic ${Buffer.from('lazydev:lazydev').toString('base64')}`;
+  handler(mockReq('/__lazylayers/api/overview', { authorization: legacyAuth }), legacy);
+  await tick();
+  assert.equal(legacy.statusCode, 401);
 
-  // authorized with lazydev/lazydev basic auth
+  // authorized with the configured basic auth
   const ok = mockRes();
-  const auth = `Basic ${Buffer.from('lazydev:lazydev').toString('base64')}`;
-  handler(mockReq('/observelazyily/api/overview', { authorization: auth }), ok);
+  const auth = `Basic ${Buffer.from('admin:secret').toString('base64')}`;
+  handler(mockReq('/__lazylayers/api/overview', { authorization: auth }), ok);
   await tick();
   assert.equal(ok.statusCode, 200);
   assert.equal(JSON.parse(ok.body).hits, 1);
 
   // L1 endpoint returns inspection
   const l1 = mockRes();
-  handler(mockReq('/observelazyily/api/l1', { authorization: auth }), l1);
+  handler(mockReq('/__lazylayers/api/l1', { authorization: auth }), l1);
   await tick();
   assert.equal(l1.statusCode, 200);
   assert.equal(JSON.parse(l1.body).keys[0].key, 'k');
 
   // dashboard HTML
   const html = mockRes();
-  handler(mockReq('/observelazyily', { authorization: auth }), html);
+  handler(mockReq('/__lazylayers', { authorization: auth }), html);
   await tick();
   assert.equal(html.statusCode, 200);
   assert.match(html.body, /observability/);
 });
 
+test('handler: a generated token signs the browser in with an HttpOnly cookie', async () => {
+  const collector = new ObservabilityCollector(10);
+  const inspector = new ObservabilityInspector({
+    options: {},
+    source: 'test',
+    route: '/__lazylayers',
+    maxValueBytes: 1024,
+    l2CircuitBreaker: { currentState: 'closed' },
+    eventBusCircuitBreaker: { currentState: 'closed' },
+  });
+  const options = resolveObservabilityOptions({ enabled: true, server: false });
+  const handler = createObservabilityHandler({ collector, inspector, options });
+  const token = options.auth.token;
+
+  const page = mockRes();
+  handler(mockReq(`/__lazylayers?token=${encodeURIComponent(token)}`), page);
+  await tick();
+  assert.equal(page.statusCode, 200);
+  const cookie = page.headers['Set-Cookie'] ?? page.headers['set-cookie'];
+  assert.match(
+    String(cookie),
+    /^lazylayers_obs=.+; Path=\/__lazylayers; HttpOnly; SameSite=Strict$/,
+  );
+
+  const api = mockRes();
+  handler(mockReq('/__lazylayers/api/overview', { cookie: String(cookie).split(';')[0] }), api);
+  await tick();
+  assert.equal(api.statusCode, 200, 'the cookie authorizes follow-up requests');
+
+  const wrong = mockRes();
+  handler(mockReq('/__lazylayers/api/overview', { cookie: 'lazylayers_obs=nope' }), wrong);
+  await tick();
+  assert.equal(wrong.statusCode, 401);
+});
+
 test('cache with observability:true exposes a mountable handler', async () => {
-  const cache = createCache({ observability: { enabled: true, server: false } });
+  const cache = createCache({
+    observability: { enabled: true, server: false, quiet: true, auth: { token: 'test-token' } },
+  });
   const handler = cache.getObservabilityHandler();
   assert.equal(typeof handler, 'function');
   assert.equal(cache.getObservabilityServer(), undefined);
@@ -245,8 +302,7 @@ test('cache with observability:true exposes a mountable handler', async () => {
   await cache.get('hello');
 
   const res = mockRes();
-  const auth = `Basic ${Buffer.from('lazydev:lazydev').toString('base64')}`;
-  handler(mockReq('/observelazyily/api/overview', { authorization: auth }), res);
+  handler(mockReq('/__lazylayers/api/overview', { authorization: 'Bearer test-token' }), res);
   await tick();
   assert.equal(res.statusCode, 200);
   assert.ok(JSON.parse(res.body).counters.sets >= 1);
@@ -283,17 +339,21 @@ test('prometheus endpoint: 404 when disabled, public scrape when enabled', async
   const inspector = new ObservabilityInspector({
     options: {},
     source: 'test',
-    route: '/observelazyily',
+    route: '/__lazylayers',
     maxValueBytes: 1024,
     l2CircuitBreaker: { currentState: 'closed' },
     eventBusCircuitBreaker: { currentState: 'closed' },
   });
 
-  const off = resolveObservabilityOptions({ enabled: true, server: false });
+  const off = resolveObservabilityOptions({
+    enabled: true,
+    server: false,
+    auth: { username: 'admin', password: 'secret' },
+  });
   const disabledHandler = createObservabilityHandler({ collector, inspector, options: off });
   const r1 = mockRes();
-  const auth = `Basic ${Buffer.from('lazydev:lazydev').toString('base64')}`;
-  disabledHandler(mockReq('/observelazyily/metrics', { authorization: auth }), r1);
+  const auth = `Basic ${Buffer.from('admin:secret').toString('base64')}`;
+  disabledHandler(mockReq('/__lazylayers/metrics', { authorization: auth }), r1);
   await tick();
   assert.equal(r1.statusCode, 404, 'metrics 404 when prometheus disabled');
 
@@ -305,7 +365,7 @@ test('prometheus endpoint: 404 when disabled, public scrape when enabled', async
   const handler = createObservabilityHandler({ collector, inspector, options: on });
   const r2 = mockRes();
   // no auth header — public scrape must be allowed
-  handler(mockReq('/observelazyily/metrics'), r2);
+  handler(mockReq('/__lazylayers/metrics'), r2);
   await tick();
   assert.equal(r2.statusCode, 200);
   assert.match(r2.headers['Content-Type'], /text\/plain/);
@@ -347,6 +407,9 @@ function mockRes() {
     body: '',
     writable: true,
     writableEnded: false,
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
     writeHead(code, headers) {
       this.statusCode = code;
       this.headersSent = true;
