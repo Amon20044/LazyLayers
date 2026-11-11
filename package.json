@@ -178,6 +178,7 @@
     "url": "git+https://github.com/Amon20044/LazyLayers.git"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.7",
     "@hono/node-server": "^1.19.17",
     "@types/node": "^26.2.0",
     "hono": "^4.13.9",
