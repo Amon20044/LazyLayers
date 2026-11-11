@@ -187,7 +187,14 @@ export const GZIP_MIN_BYTES = 64 * 1024;
 /** Required minimum savings ratio for compression to be worth it. */
 export const GZIP_SAVINGS_THRESHOLD = MIN_COMPRESSION_SAVINGS;
 
-export { ZSTD_AVAILABLE, LZ4_AVAILABLE, SNAPPY_AVAILABLE } from './codecs.js';
+export {
+  LZ4_AVAILABLE,
+  type NativeCodec,
+  nativeCodecsReady,
+  registerNativeCodecs,
+  SNAPPY_AVAILABLE,
+  ZSTD_AVAILABLE,
+} from './codecs.js';
 export type { CompressionTier, CodecName } from './codecs.js';
 
 export type CacheEncoding =

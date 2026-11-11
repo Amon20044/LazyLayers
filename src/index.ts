@@ -161,6 +161,7 @@ export {
 export type { CacheLoggerOptions, CacheRuntimeEnv } from './utils/debugLog.js';
 export type { CacheLogger, LogFields, LogMethod } from './utils/logger.js';
 export { ms } from './utils/duration.js';
+export { MissingPeerDependencyError } from './utils/optionalPeer.js';
 export type { Duration, DurationString, DurationUnit } from './utils/duration.js';
 export type {
   BufferInspection,
@@ -174,6 +175,8 @@ export {
   configureCompression,
   getCompressionTiers,
   LZ4_AVAILABLE,
+  nativeCodecsReady,
+  registerNativeCodecs,
   NULL_SENTINEL,
   SNAPPY_AVAILABLE,
   ZSTD_AVAILABLE,
@@ -255,5 +258,6 @@ export type {
   CodecName,
   CompressionMode,
   CompressionTier,
+  NativeCodec,
   SerializeOptions,
 } from './utils/serializer.js';

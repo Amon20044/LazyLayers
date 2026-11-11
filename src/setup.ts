@@ -1,4 +1,6 @@
-import { Redis as IORedis, type RedisOptions } from 'ioredis';
+import type { Redis as IORedis, RedisOptions } from 'ioredis';
+import { importPeer } from './utils/optionalPeer.js';
+import { nativeCodecsReady } from './utils/codecs.js';
 
 import type { EventBus, EventBusHealth, RedisEventBusOptions } from './event-bus/index.js';
 import { RedisEventBus } from './event-bus/index.js';
@@ -143,6 +145,8 @@ export class ManagedLazyLayersCache<
 export async function setupCache<K extends CacheKey = string, V = unknown>(
   options: SetupCacheOptions<K, V> = {},
 ): Promise<ManagedLazyLayersCache<K, V>> {
+  // Optional native codecs load in the background; a managed cache starts with them settled.
+  await nativeCodecsReady;
   const {
     namespace: rawNamespace,
     redis: redisInput,
@@ -179,7 +183,8 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
   let ownedRedis: IORedis | undefined;
 
   if (!redis && redisUrl) {
-    ownedRedis = new IORedis(redisUrl, {
+    const { Redis } = await importPeer('ioredis', 'setupCache with Redis', () => import('ioredis'));
+    ownedRedis = new Redis(redisUrl, {
       maxRetriesPerRequest: 2,
       enableAutoPipelining: true,
       enableReadyCheck: true,
