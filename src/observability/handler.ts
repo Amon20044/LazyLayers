@@ -8,6 +8,7 @@ import { renderDashboard } from './dashboard.js';
 import { renderPrometheus } from './prometheus.js';
 import { encodeBoundedEvent, eventLimit } from './eventEncoding.js';
 import {
+  OBSERVABILITY_SESSION_COOKIE,
   DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
   DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
   type RecordedEvent,
@@ -47,15 +48,12 @@ export function createObservabilityHandler(
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
 
-    const isAlias =
-      base === '/__lazylayers' &&
-      (path === '/observelazyily' || path.startsWith('/observelazyily/'));
-    const underRoute = path === base || path.startsWith(`${base}/`) || isAlias;
+    const underRoute = path === base || path.startsWith(`${base}/`);
     if (!underRoute) {
       return false;
     }
 
-    const canonicalPath = isAlias ? path.replace(/^\/observelazyily/, base) : path;
+    const canonicalPath = path;
 
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') {
       sendJson(res, 405, { error: 'method not allowed' });
@@ -66,7 +64,16 @@ export function createObservabilityHandler(
     const publicMetrics =
       options.prometheus.enabled && options.prometheus.public && canonicalPath === metricsPath;
 
-    if (!publicMetrics && !isAuthorized(req, url, options)) {
+    const authorization = publicMetrics ? 'public' : authorize(req, url, options);
+    if (authorization === 'query-token') {
+      // Keep the browser signed in for the page's own API and stream requests.
+      res.setHeader(
+        'Set-Cookie',
+        `${OBSERVABILITY_SESSION_COOKIE}=${encodeURIComponent(options.auth.token ?? '')}; ` +
+          `Path=${base}; HttpOnly; SameSite=Strict`,
+      );
+    }
+    if (authorization === 'denied') {
       res.writeHead(401, {
         'WWW-Authenticate': 'Basic realm="lazy-layers-cache observability"',
         'Content-Type': 'application/json',
@@ -237,41 +244,55 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function isAuthorized(
+type Authorization = 'open' | 'public' | 'query-token' | 'token' | 'basic' | 'denied';
+
+function authorize(
   req: IncomingMessage,
   url: URL,
   options: ResolvedObservabilityOptions,
-): boolean {
+): Authorization {
   const { auth } = options;
   if (auth.disabled) {
-    return true;
+    return 'open';
   }
 
   const header = req.headers.authorization;
 
   if (auth.token) {
     const queryToken = url.searchParams.get('token');
-    if (queryToken && safeEqual(queryToken, auth.token)) {
-      return true;
-    }
-    if (header?.startsWith('Bearer ') && safeEqual(header.slice(7), auth.token)) {
-      return true;
-    }
+    if (queryToken && safeEqual(queryToken, auth.token)) return 'query-token';
+    if (header?.startsWith('Bearer ') && safeEqual(header.slice(7), auth.token)) return 'token';
+    const cookieToken = readCookie(req.headers.cookie, OBSERVABILITY_SESSION_COOKIE);
+    if (cookieToken !== undefined && safeEqual(cookieToken, auth.token)) return 'token';
   }
 
-  if (header?.startsWith('Basic ')) {
+  if (auth.username !== undefined && auth.password !== undefined && header?.startsWith('Basic ')) {
     const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
     const separator = decoded.indexOf(':');
     if (separator >= 0) {
       const user = decoded.slice(0, separator);
       const pass = decoded.slice(separator + 1);
       if (safeEqual(user, auth.username) && safeEqual(pass, auth.password)) {
-        return true;
+        return 'basic';
       }
     }
   }
 
-  return false;
+  return 'denied';
+}
+
+function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0 || part.slice(0, separator).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(separator + 1).trim());
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** Constant-time-ish string compare (length-safe). */

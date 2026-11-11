@@ -166,9 +166,10 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
   broadcastSet?: boolean;
   broadcastSetMaxBytes?: number;
   /**
-   * Enable the live observability dashboard. `true` uses defaults (localhost
-   * server on port 7077 at /observelazyily, credentials lazydev/lazydev), or pass
-   * an options object. Disabled by default — zero hot-path cost when off.
+   * Enable the live observability dashboard. `true` uses defaults: a server on
+   * 127.0.0.1:7077 at `/__lazylayers`, protected by a random token printed at
+   * startup unless credentials are configured. Pass an options object to
+   * change any of it. Disabled by default, with no hot-path cost when off.
    */
   observability?: boolean | ObservabilityOptions;
 }
@@ -414,8 +415,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       console.warn(
         `[lazy-layers-cache] Observability dashboard enabled${where}. ` +
           'It exposes cache contents + live activity and is intended for development/staging. ' +
-          'Secure it (token / localhost bind) and avoid leaving it on in production. ' +
+          'Avoid leaving it on in production. ' +
           'Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.',
+      );
+    }
+    if (resolved.auth.generatedToken) {
+      // Printed even when quiet: without it nobody can open the dashboard.
+      const url = this.observabilityServer?.url ?? resolved.route;
+      console.warn(
+        `[lazy-layers-cache] No dashboard credentials configured; generated a one-time token. ` +
+          `Open ${url}?token=${resolved.auth.token} ` +
+          '(set observability.auth.token or LAZY_OBS_TOKEN to choose your own).',
       );
     }
   }
