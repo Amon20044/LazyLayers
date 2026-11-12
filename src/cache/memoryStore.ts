@@ -7,7 +7,11 @@ import {
   describeReferenceEntry,
   inspectionPage,
 } from '../memory/inspection.js';
-import { FREQUENCY_SKETCH_BYTES, FrequencySketch, sketchIndex } from '../memory/frequencySketch.js';
+import {
+  FREQUENCY_SKETCH_BYTES,
+  FrequencySketch,
+  sketchIndexOfHash,
+} from '../memory/frequencySketch.js';
 import { resolveEvictionPolicy } from '../memory/policies/registry.js';
 import type { EvictionPolicy } from '../memory/policies/types.js';
 import { SlotTable } from '../memory/slotTable.js';
@@ -210,6 +214,12 @@ export class MemoryStore<K extends CacheKey, V>
   /** Lowest expiry seen in the current sweep pass, and among entries inserted during it. */
   private passEarliestExpiry = Number.POSITIVE_INFINITY;
   private evictionClock = 0;
+  /**
+   * The key of the last miss and its {@link keyHash32}. A miss is usually
+   * followed by a write of the same key, which then does not hash it again.
+   */
+  private lastMissKey: K | undefined;
+  private lastMissHash = 0;
   private bytes = 0;
   private rejected = 0;
   private admitted = 0;
@@ -740,8 +750,10 @@ export class MemoryStore<K extends CacheKey, V>
     this.trusted[slot] = trusted ? 1 : 0;
     if (this.refreshAt !== undefined) this.refreshAt[slot] = 0;
     if (this.tagStamps !== undefined) this.tagStamps[slot] = undefined;
-    if (this.sketch) this.sketchSlots[slot] = sketchIndex(key);
-    this.policy.onInsert(slot, this.policy.usesKeyHash === true ? keyHash32(key) : 0);
+    const needsHash = this.sketch !== undefined || this.policy.usesKeyHash === true;
+    const hash = !needsHash ? 0 : key === this.lastMissKey ? this.lastMissHash : keyHash32(key);
+    if (this.sketch) this.sketchSlots[slot] = sketchIndexOfHash(hash);
+    this.policy.onInsert(slot, this.policy.usesKeyHash === true ? hash : 0);
     // An overwrite is a use of the key: it keeps the popularity it had.
     if (outcome === REPLACED) this.policy.onHit(slot);
     this.bytes += bytes;
@@ -810,7 +822,12 @@ export class MemoryStore<K extends CacheKey, V>
     if (slot === 0 || (table.expiresAt[slot] as number) <= now()) {
       if (slot !== 0) this.removeSlot(slot, 'expired');
       // A miss still counts toward the key's popularity for admission.
-      if (countAsHit) this.sketch?.record(key);
+      if (countAsHit && this.sketch !== undefined) {
+        const hash = keyHash32(key);
+        this.lastMissKey = key;
+        this.lastMissHash = hash;
+        this.sketch.recordIndex(sketchIndexOfHash(hash));
+      }
       return 0;
     }
     if (countAsHit) {
