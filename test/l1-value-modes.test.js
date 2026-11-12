@@ -292,3 +292,51 @@ test('peekLocal reads L1 synchronously and never reaches L2', async () => {
     memoryBudget.close();
   }
 });
+
+test('fail-safe snapshots come from L1 as values leave it, never from deletes', async () => {
+  for (const valueMode of ['encoded', 'reference']) {
+    const memoryBudget = new MemoryBudget({ maxMemory: 16 * 1024 * 1024, sampleIntervalMs: 0 });
+    const cache = new HybridCache({
+      memoryBudget,
+      logging: quiet,
+      levels: { L1: { valueMode, freezeValues: false, ttlMs: 10, maxEntries: 2 } },
+      failSafe: { staleTtlMs: 10_000 },
+    });
+    const failing = async () => {
+      throw new Error('origin down');
+    };
+    try {
+      for (let i = 0; i < 200; i++) await cache.get('hot');
+      await cache.set('hot', { v: 1 });
+      for (let i = 0; i < 200; i++) await cache.get('hot');
+      assert.equal(cache.runtimeGauges().staleEntries, 0, `${valueMode}: hits create no snapshots`);
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      assert.deepEqual(
+        await cache.getOrSet('hot', failing),
+        { v: 1 },
+        `${valueMode}: expired value serves`,
+      );
+
+      await cache.set('evicted', 'first');
+      await cache.set('filler-1', 1);
+      await cache.set('filler-2', 2);
+      assert.equal(
+        await cache.getOrSet('evicted', failing),
+        'first',
+        `${valueMode}: evicted value serves`,
+      );
+
+      await cache.set('gone', 'secret');
+      await cache.delete('gone');
+      await assert.rejects(
+        cache.getOrSet('gone', failing),
+        /origin down/,
+        `${valueMode}: deleted value never serves`,
+      );
+    } finally {
+      await cache.close();
+      memoryBudget.close();
+    }
+  }
+});

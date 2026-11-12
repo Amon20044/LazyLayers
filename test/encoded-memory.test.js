@@ -126,7 +126,9 @@ test('fail-safe retains one encoded snapshot and releases its shared budget on c
   const value = { nested: { count: 1 } };
   await cache.set('profile', value);
   value.nested.count = 2;
-  assert.ok(b.snapshot().categories.stale > 0);
+  // While L1 holds the value there is no second copy; the snapshot is taken
+  // from L1's own bytes when the entry expires.
+  assert.equal(b.snapshot().categories.stale ?? 0, 0);
   await new Promise((resolve) => setTimeout(resolve, 15));
   assert.deepEqual(
     await cache.getOrSet('profile', async () => {
@@ -134,6 +136,7 @@ test('fail-safe retains one encoded snapshot and releases its shared budget on c
     }),
     { nested: { count: 1 } },
   );
+  assert.ok(b.snapshot().categories.stale > 0, 'the expired value became a snapshot');
   await cache.close();
   assert.equal(b.snapshot().accountedBytes, 0);
 });
