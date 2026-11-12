@@ -50,7 +50,13 @@ export interface L1Gauges {
   policy: string;
   valueMode?: string;
   policyStats: Readonly<Record<string, number>>;
-  budget: { hardCap: number; target: number; accountedBytes: number; pressureState: string };
+  budget: {
+    hardCap: number;
+    target: number;
+    accountedBytes: number;
+    pressureState: string;
+    pressureCauses?: string[];
+  };
 }
 
 /** Everything the Prometheus endpoint reports besides event counters. */

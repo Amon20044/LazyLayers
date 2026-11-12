@@ -6,6 +6,7 @@ import type { ScrapeGauges } from './inspector.js';
 export type PrometheusGauges = ScrapeGauges;
 
 const PRESSURE_STATES = ['normal', 'pressure', 'critical'] as const;
+const PRESSURE_CAUSES = ['budget', 'available', 'psi', 'heap', 'process'] as const;
 
 /**
  * Render the collector's counters + gauges in Prometheus text exposition format
@@ -141,6 +142,16 @@ export function renderPrometheus(
     for (const state of PRESSURE_STATES) {
       lines.push(
         `${prefix}_memory_pressure${formatLabels({ state })} ${l1.budget.pressureState === state ? 1 : 0}`,
+      );
+    }
+    const causes = l1.budget.pressureCauses ?? [];
+    lines.push(
+      `# HELP ${prefix}_memory_pressure_cause 1 for each cause of the current memory pressure`,
+    );
+    lines.push(`# TYPE ${prefix}_memory_pressure_cause gauge`);
+    for (const cause of PRESSURE_CAUSES) {
+      lines.push(
+        `${prefix}_memory_pressure_cause${formatLabels({ cause })} ${causes.includes(cause) ? 1 : 0}`,
       );
     }
     lines.push(`# HELP ${prefix}_l1_info Configuration of the built-in L1`);

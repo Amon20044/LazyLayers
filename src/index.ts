@@ -90,6 +90,7 @@ export type {
   MemoryBudgetOptions,
   MemoryBudgetSnapshot,
   MemoryCategory,
+  PressureCause,
   MemoryLimit,
   MemoryStoreStats,
   EncodedEntry,

@@ -22,8 +22,8 @@ export class SlotTable<K, V> {
   readonly values: (V | undefined)[] = [undefined];
   /** Monotonic expiry time in ms (`performance.now()` scale), or Infinity. */
   expiresAt: Float64Array;
-  /** Bytes charged to the memory budget for this entry. */
-  bytes: Float64Array;
+  /** Bytes charged to the memory budget for this entry (at most 4 GiB). */
+  bytes: Uint32Array;
 
   private free: Uint32Array;
   private freeCount = 0;
@@ -43,7 +43,7 @@ export class SlotTable<K, V> {
     this.maxSlots = maxEntries + 1;
     this.slotCapacity = Math.min(INITIAL_SLOT_CAPACITY, this.maxSlots);
     this.expiresAt = new Float64Array(this.slotCapacity);
-    this.bytes = new Float64Array(this.slotCapacity);
+    this.bytes = new Uint32Array(this.slotCapacity);
     this.free = new Uint32Array(this.slotCapacity);
   }
 
@@ -126,7 +126,7 @@ export class SlotTable<K, V> {
     }
     this.onGrow(capacity);
     this.expiresAt = growFloat64(this.expiresAt, capacity);
-    this.bytes = growFloat64(this.bytes, capacity);
+    this.bytes = growUint32(this.bytes, capacity);
     this.free = growUint32(this.free, capacity);
     this.slotCapacity = capacity;
   }
