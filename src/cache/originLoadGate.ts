@@ -73,14 +73,22 @@ export class OriginLoadGate<K extends CacheKey = string> {
     return this.active >= this.options.maxConcurrent;
   }
 
-  async acquire(key: K, signal?: AbortSignal): Promise<() => void> {
+  /**
+   * A slot at once when one is free, with no promise to wait on; undefined
+   * when every slot is taken and the caller must queue with {@link acquire}.
+   */
+  tryAcquire(signal?: AbortSignal): (() => void) | undefined {
     if (this.closed) throw new OriginLoadClosedError();
     signal?.throwIfAborted();
-    if (this.active < this.options.maxConcurrent) {
-      this.active += 1;
-      this.maxObserved = Math.max(this.maxObserved, this.active);
-      return this.reservation();
-    }
+    if (this.active >= this.options.maxConcurrent) return undefined;
+    this.active += 1;
+    if (this.active > this.maxObserved) this.maxObserved = this.active;
+    return this.reservation();
+  }
+
+  async acquire(key: K, signal?: AbortSignal): Promise<() => void> {
+    const slot = this.tryAcquire(signal);
+    if (slot !== undefined) return slot;
     if (this.queued.size >= this.options.maxQueued || this.options.maxQueued === 0) {
       this.rejected += 1;
       throw new OriginLoadOverloadError(key);
