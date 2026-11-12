@@ -62,7 +62,7 @@ There is no global cache mutex. A global mutex would make unrelated keys wait be
 LazyLayers protects the origin at two useful scopes:
 
 1. In one process, callers for the same key share one in-flight promise.
-2. Across processes, `RedisStore` takes one distributed lock per cold key. A server that loses the lock polls for the winner's value. At the bounded deadline it serves eligible stale data or throws by default. It runs unlocked only when you explicitly set `distributedLock.onTimeout: 'load'`.
+2. Across processes, `RedisStore` takes one distributed lock per cold key. A server that loses the lock waits for the winner's value: woken over the event bus when the winner finishes, or by polling without one. At the bounded deadline it serves eligible stale data or throws by default. It runs unlocked only when you explicitly set `distributedLock.onTimeout: 'load'`.
 
 This keeps `user:1` from stampeding without making `user:2` wait for it. The in-flight map is capped at 10,000 tracked keys by `setupCache`, so a burst over many distinct keys cannot grow that bookkeeping without a bound.
 

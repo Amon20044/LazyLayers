@@ -77,8 +77,9 @@ class ScriptRedis {
     }
     if (name === 'lazyLayersPublishAndReleaseV1') {
       const published = await this.publish(keys[0], keys[1], argv[0], argv[1], argv[2]);
-      if (published === 1) await this.release(keys[1], argv[0]);
-      return published;
+      if (published !== 1) return published;
+      await this.release(keys[1], argv[0]);
+      return this.values.delete(keys[2]) ? 2 : 1;
     }
     if (name === 'lazyLayersGetSnapshotV1') {
       return this.snapshot(keys[0]);
@@ -86,9 +87,9 @@ class ScriptRedis {
     if (name === 'lazyLayersReadOrAcquireV1') {
       const found = this.snapshot(keys[0]);
       if (found[0] !== false) return found;
-      return (await this.set(keys[1], argv[0], 'PX', argv[1], 'NX')) === 'OK'
-        ? [false, -4]
-        : [false, -5];
+      if ((await this.set(keys[1], argv[0], 'PX', argv[1], 'NX')) === 'OK') return [false, -4];
+      await this.set(keys[2], '1', 'PX', argv[1]);
+      return [false, -5];
     }
     if (name === 'lazyLayersSetAndFenceV1') {
       return this.setAndFence(keys[0], keys[1], argv[0], argv[1]);

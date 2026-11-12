@@ -15,6 +15,12 @@ export interface BaseInvalidationEvent {
 export interface DeleteEvent extends BaseInvalidationEvent {
   type: 'del';
   keys: string[];
+  /**
+   * Keys whose distributed lease was just released, so callers waiting for
+   * it can read the key at once. Releases without this field see a delete of
+   * no keys, and ignore it.
+   */
+  leases?: string[];
 }
 
 export interface PatternEvent extends BaseInvalidationEvent {

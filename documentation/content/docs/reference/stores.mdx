@@ -71,8 +71,8 @@ You rarely construct one yourself. The cache builds it for you from the options 
   Hard ceiling shared by built-in stores in one process. Percentages resolve against effective host or container memory. A value above 75% of effective memory is lowered to 75%, with a `LAZY_LAYERS_MAX_MEMORY` warning.
 </ParamField>
 
-<ParamField path="levels.L1.maxProcessMemory" type="MemoryLimit">
-  Resident memory (RSS) the whole process should stay under. Above 90% of it the cache shrinks; above 100% it also refuses new L1 writes. Unlike `maxMemory`, this reacts to everything the process holds.
+<ParamField path="levels.L1.maxProcessMemory" type="MemoryLimit" default="effective memory">
+  Resident memory (RSS) the whole process should stay under. Above 90% of it the cache shrinks; above 100% it also refuses new L1 writes. Unlike `maxMemory`, this reacts to everything the process holds, including memory outside the V8 heap. Defaults to effective memory (the container limit, or host memory); set it lower to leave headroom.
 </ParamField>
 
 <ParamField path="levels.L1.minMemory" type="MemoryLimit">
@@ -80,7 +80,7 @@ You rarely construct one yourself. The cache builds it for you from the options 
 </ParamField>
 
 <ParamField path="levels.L1.autoEvict.enabled" type="boolean" default="true">
-  Samples free memory, Linux pressure, the V8 heap and RSS every 5 seconds, and shrinks or gradually recovers the active target. Disabling it stops the periodic sampling only: writes still evict to fit `maxEntries` and `maxMemory`, and still check the V8 heap, starting sampling again if it nears its limit. See [memory limits and pressure](/docs/concepts/eviction#memory-limits-and-pressure).
+  Samples free memory, Linux pressure, the V8 heap and RSS every 5 seconds, and shrinks or gradually recovers the active target. Disabling it stops the periodic sampling only: writes still evict to fit `maxEntries` and `maxMemory`, and still check the V8 heap and RSS, starting sampling again if either nears its limit. See [memory limits and pressure](/docs/concepts/eviction#memory-limits-and-pressure).
 </ParamField>
 
 <ParamField path="levels.L1.admission" type="{ enabled?: boolean; maxEntryBytes?: number }">
@@ -90,7 +90,7 @@ You rarely construct one yourself. The cache builds it for you from the options 
 That is the whole surface.
 
 - **The replacement policy is configurable.** `levels.L1.policy` selects `s3fifo` (default), `lru`, `sieve`, `fifo`, or your own; see [eviction and value modes](/docs/concepts/eviction). Bounded frequency history affects admission, not victim ordering.
-- **Byte accounting is explicit.** Encoded payloads, key and metadata estimates, and fail-safe snapshots share the configured budget. It is not an RSS guarantee.
+- **Byte accounting is explicit.** Encoded payloads, key and metadata overhead, and fail-safe snapshots share the configured budget. RSS is watched separately, through `maxProcessMemory`.
 
 Keep `maxEntries` as a count defense for tiny keys and use `maxMemory` for cache-owned retained bytes. Under Node clustering every worker has an independent process-local budget unless the deployment divides a host allowance explicitly.
 

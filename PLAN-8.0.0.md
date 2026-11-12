@@ -33,7 +33,9 @@ from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed o
 | §13 benchmarks | `benchmarks/policies.mjs`, `benchmarks/competitors/` (pinned versions, fresh process per run, interleaved rounds, load average recorded). |
 | Release docs | `CHANGELOG.md` (8.0.0 unreleased), `MIGRATION.md`, README, docs site pages for eviction and batching, corrected docs. |
 | §8.4 write path | One-copy encode (msgpackr `RESERVE_START_SPACE`, internal `encodeWithStats`), read-once `CACHE_FORMAT`, bounded size estimate for reference mode (`sizeOf: 'estimate' \| 'encoded' \| fn`), sweep skipped until the earliest possible expiry. |
-| §6 Phase 2 (partial) | `FailSafeStore`, `NegativeCache` and L1 inspection extracted into their own modules. |
+| §6 Phase 2 (partial) | `FailSafeStore`, `NegativeCache`, `TagTokens`, `LeaseWaiters` and L1 inspection extracted into their own modules. |
+| §8.6 lock waits | Waiters wake on the owner's `set` broadcast or a lease announcement (`del` with `leases`), sent only when Redis saw a waiter; polling reconciles every `reconcileMs`; each poll is one read-and-acquire round trip. |
+| Limits removed | The cache's TTL reaches L2 (it did not); `earlyRefresh` uses the TTL actually written; `maxProcessMemory` defaults to effective memory and writes check RSS; reference-mode sizes from a V8 layout model checked against measured heap; tags requested must be stored, `tagCheckMs` without a bus, last-known tokens during an L2 outage, bounded token map. |
 | §9.5 conformance | `lazy-layers-cache/testing`: store, event bus and policy kits; every built-in adapter passes them. |
 
 ### Measured (Apple M5, Node 24.21, same machine as the 0.7.0 baseline)
@@ -63,15 +65,13 @@ from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed o
 - **Fail-safe and byte pressure:** evictions made to free bytes report `reclaimed` and keep no
   snapshot. Without this, a full byte budget turned each eviction into a snapshot of almost the
   same size and writes were rejected (found by review, now covered by a test).
-- **Reference-mode sizing:** defaults to a bounded structural estimate rather than the encoded size;
-  encoding a value to measure it cost more than the rest of a write.
+- **Reference-mode sizing:** defaults to a model of V8's object layout rather than the encoded size;
+  encoding a value to measure it cost more than the rest of a write. The model is checked against
+  measured heap use in `test/size-estimate.test.js`.
 
 ### Remaining
 
 - Finish splitting `src/cache/hybridCache.ts` (§6 Phase 2) and resolve per-call options once (`ResolvedOptions`).
-- Notification-based lock waits (§8.6). The read-or-acquire and publish-and-release scripts are
-  done: a miss costs 2 Redis round trips instead of 7, verified by the fault matrix and the
-  mixed-version test.
 - Off-loop compression for large values (§8.4). Slab storage for small encoded values (§8.8): encoded mode costs about 350 bytes per entry against about 70 for `lru-cache`.
 - Wave 2 and 3 features (§10): adaptive TTL, L2 read
   auto-batching, OpenTelemetry package, more stores, Redis Cluster certification, sizing advice.

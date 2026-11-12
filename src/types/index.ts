@@ -13,6 +13,7 @@ export type {
   AtomicPublicationResult,
   AtomicPublishStore,
   LeaseReadResult,
+  LeaseReleaseResult,
   LeaseReadStore,
   EncodedCacheStore,
   DistributedLockOptions,

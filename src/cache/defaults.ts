@@ -42,3 +42,9 @@ export const DEFAULT_BREAKER_COOLDOWN_MS = 30 * 1_000;
 export const DEFAULT_LOCK_TTL_MS = 10_000;
 export const DEFAULT_LOCK_WAIT_TIMEOUT_MS = 10_050;
 export const DEFAULT_LOCK_POLL_MS = 50;
+
+/**
+ * With a shared L2 and no event bus, how long a tag token read from L2 is
+ * trusted before it is read again.
+ */
+export const DEFAULT_TAG_CHECK_MS = 1_000;

@@ -46,6 +46,21 @@ export function tagOfKey(key: string): string | undefined {
   return key.startsWith(TAG_KEY_PREFIX) ? key.slice(TAG_KEY_PREFIX.length) : undefined;
 }
 
+/**
+ * True when `stamp` records every tag in `requested`, so a value stored with
+ * it may be served to a read asking for those tags. A read that asks for tags
+ * the value was not stored with must load it again: invalidating one of the
+ * missing tags could not reach it.
+ */
+export function stampCovers(stamp: TagStamp | undefined, requested: unknown): boolean {
+  if (requested === undefined) return true;
+  if (!Array.isArray(requested)) return false;
+  if (requested.length === 0) return true;
+  if (stamp === undefined) return false;
+  for (const tag of requested) if (!stamp.tags.includes(tag)) return false;
+  return true;
+}
+
 export function newTagToken(): string {
   return randomUUID();
 }

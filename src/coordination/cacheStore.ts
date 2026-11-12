@@ -20,6 +20,11 @@ export class RemoteCacheStore<V> implements CacheStore<CacheKey, V> {
     private readonly options: CacheOptions = {},
   ) {}
 
+  /** How long a write that brings no TTL of its own lives in the tier. */
+  get defaultTtlMs(): number {
+    return this.options.levels?.L2?.ttlMs ?? this.options.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+  }
+
   private ttl(options: CacheOptions = {}): number {
     const ms =
       options.levels?.L2?.ttlMs ??

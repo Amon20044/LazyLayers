@@ -166,6 +166,11 @@ export class CloudflareKVStore<V> implements CacheStore<CacheKey, V> {
     return name;
   }
 
+  /** How long a write that brings no TTL of its own lives in KV. */
+  get defaultTtlMs(): number {
+    return this.options.levels?.L2?.ttlMs ?? this.options.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+  }
+
   private ttl(options: CacheOptions): number {
     if (options.levels?.L2?.maxEntries !== undefined) {
       throw new RangeError('Cloudflare KV does not support L2 maxEntries');

@@ -195,7 +195,7 @@ After acquisition, the cache is read again so a value published since the origin
 </Step>
 
 <Step title="Wait for a result or retry acquisition">
-Waiters sleep up to `pollMs`, then reread the layers and retry the lock if the value is still missing. A failed or crashed owner can be replaced by a waiter. Once contention has been observed, later Redis errors do not trigger an automatic unlocked load.
+Waiters sleep until they are woken, or until the next poll: `reconcileMs` with an event bus, `pollMs` without. They are woken by the owner's `set` broadcast, by its lease announcement, or directly when the owner is on the same instance. They then read the key, taking the lease in the same operation where the store supports it, so a failed or crashed owner is replaced by one waiter at once. Once contention has been observed, later Redis errors do not trigger an automatic unlocked load.
 </Step>
 
 <Step title="Bound the wait without starting another load">

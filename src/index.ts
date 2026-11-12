@@ -30,6 +30,7 @@ export type {
   AtomicPublicationResult,
   AtomicPublishStore,
   LeaseReadResult,
+  LeaseReleaseResult,
   LeaseReadStore,
   CacheEntry,
   CacheCodecOptions,

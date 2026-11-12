@@ -99,15 +99,17 @@ Nothing is scanned or deleted one by one, so the cost does not grow with the num
 - **Loads in flight.** A load that started before the invalidation stores its value under the old token. The caller that waited gets it, but it is never served afterwards.
 - **Shared tokens.** With an L2, tokens are kept there, under reserved keys beginning `__lazy-layers:tag:`, so every server agrees. A token record that is missing, for example because Redis evicted it, is replaced by a new one, which turns its tag's entries into misses rather than reviving them.
 - **Peers.** They learn of an invalidation through the bus, as a `del` of each tag's reserved key. Releases without tags delete that key, which they never hold, and carry on.
-- **Without a bus.** Another server notices within one L1 TTL, the same bound as any L1 entry there.
+- **Without a bus.** Another server notices within `tagCheckMs`: 1 second by default, or the L1 TTL when that is shorter. A server trusts a token it read for that long, and reads tokens in steady use again in the background before the time runs out, so reads never wait for it. `tagCheckMs: 0` reads the tokens before every read of a tagged value.
+- **While L2 is down.** Tokens cannot be read, so a server uses the last token it knew for each tag: tagged values are still served and cached, and nothing newer could be learned anyway. An invalidation made on this server during the outage still takes effect here.
+- **Reading for tags.** `getOrSet` with `tags` serves a value only if it was stored with every one of them. A value stored without them, by a plain `set` or by a release before 8.0, is loaded again and stored with its tags, so invalidating any of them reaches it.
 
 Limits and trade-offs:
 
 - An entry carries at most 32 tags, each up to 256 characters. Tags belong to the whole cache, not to a namespace.
 - Tagged values are kept by the built-in L1 and by an encoded L2 such as Redis. A custom L1 or a value-only L2 does not store them, so they are always loaded.
 - A tagged value is never kept as a fail-safe snapshot, never remembered as a miss, and not broadcast to peers' L1. Peers read it from L2 instead.
-- A tagged record in L2 starts with `HC1T`. Releases before 8.0 read it as a miss and load the value themselves, untagged, so during a rolling upgrade their copies are not reached by `invalidateTags`.
-- Reading a tagged value checks its tokens, which costs nothing while they are known. A server learns a new token by reading it from L2 the first time it needs it, one read per tag.
+- A tagged record in L2 starts with `HC1T`, which releases before 8.0 read as a miss. During a rolling upgrade they load and store their own untagged copy; an 8.0 server reading the key for its tags treats that copy as a miss and stores a tagged one. Only the L1 of a server still running 0.7 keeps its copy, until its L1 TTL, so finish the upgrade before relying on `invalidateTags`.
+- Reading a tagged value checks its tokens, which costs nothing while they are known. A server learns a new token by reading it from L2 the first time it needs it, one read per tag. It remembers up to 50,000 tokens and reads a forgotten one again when next needed.
 
 ## Three event types, one of which carries a value
 

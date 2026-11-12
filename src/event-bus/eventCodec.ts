@@ -93,12 +93,8 @@ function isDeleteEvent(
   maxKeyBytes: number,
 ): boolean {
   const keys = value.keys;
-  if (
-    !Array.isArray(keys) ||
-    keys.length > maxKeys ||
-    !keys.every((key) => typeof key === 'string' && Buffer.byteLength(key) <= maxKeyBytes)
-  )
-    return false;
+  if (!isKeyList(keys, maxKeys, maxKeyBytes)) return false;
+  if (value.leases !== undefined && !isKeyList(value.leases, maxKeys, maxKeyBytes)) return false;
   if (value.keyTypes === undefined) return true;
   if (!Array.isArray(value.keyTypes) || value.keyTypes.length !== keys.length) return false;
   return value.keyTypes.every(
@@ -107,6 +103,14 @@ function isDeleteEvent(
       (type === 'number' &&
         Number.isFinite(Number(keys[index])) &&
         String(Number(keys[index])) === keys[index]),
+  );
+}
+
+function isKeyList(keys: unknown, maxKeys: number, maxKeyBytes: number): keys is string[] {
+  return (
+    Array.isArray(keys) &&
+    keys.length <= maxKeys &&
+    keys.every((key) => typeof key === 'string' && Buffer.byteLength(key) <= maxKeyBytes)
   );
 }
 

@@ -128,7 +128,10 @@ export class AuditRedis {
         if (argv[2] !== undefined && bytes > Number(argv[2])) return [false, -3, bytes, ttl];
         return [Buffer.from(entry.value), ttl, bytes];
       }
-      if (this.live(keys[1])) return [false, -5];
+      if (this.live(keys[1])) {
+        this.values.set(keys[2], { value: '1', expiresAt: Date.now() + Number(argv[1]) });
+        return [false, -5];
+      }
       this.values.set(keys[1], { value: String(argv[0]), expiresAt: Date.now() + Number(argv[1]) });
       return [false, -4];
     }
@@ -163,7 +166,12 @@ export class AuditRedis {
         value: Buffer.from(argv[1]),
         expiresAt: Date.now() + Number(argv[2]),
       });
-      if (name === 'lazyLayersPublishAndReleaseV1') this.values.delete(keys[1]);
+      if (name === 'lazyLayersPublishAndReleaseV1') {
+        this.values.delete(keys[1]);
+        const waited = this.live(keys[2]) !== undefined;
+        this.values.delete(keys[2]);
+        return waited ? 2 : 1;
+      }
       return 1;
     }
     throw new Error(`Unexpected Redis script ${name}`);
