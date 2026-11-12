@@ -1,5 +1,10 @@
 import { coarseNow } from '../memory/coarseClock.js';
 import { deepFreeze } from '../memory/deepFreeze.js';
+import {
+  describeEncodedEntry,
+  describeReferenceEntry,
+  inspectionPage,
+} from '../memory/inspection.js';
 import { FREQUENCY_SKETCH_BYTES, FrequencySketch, sketchIndex } from '../memory/frequencySketch.js';
 import { resolveEvictionPolicy } from '../memory/policies/registry.js';
 import type { EvictionPolicy } from '../memory/policies/types.js';
@@ -45,15 +50,6 @@ const ADMISSION_SAMPLE_SIZE = 8;
 
 /** Default largest single entry, before the budget-derived limit. */
 const DEFAULT_MAX_ENTRY_BYTES = 16 * 1024 * 1024;
-
-const ENCODING_BY_TAG: Readonly<Record<string, KeyInspection['encoding']>> = {
-  HC1M: 'msgpack',
-  HC1J: 'json',
-  HC1G: 'msgpack-gzip',
-  HC1Z: 'msgpack-zstd',
-  HC1L: 'msgpack-lz4',
-  HC1S: 'msgpack-snappy',
-};
 
 /** Outcome of {@link MemoryStore.makeRoom}. */
 const REJECTED = -1;
@@ -489,26 +485,41 @@ export class MemoryStore<K extends CacheKey, V>
   async inspect(options: StoreInspectOptions = {}): Promise<StoreInspection> {
     if (this.closed) return { size: 0, keys: [] };
     const table = this.table;
-    const limit = inspectionLimit(options.limit);
-    const offset = Math.max(0, Number.parseInt(options.cursor ?? '0', 10) || 0);
-    const maxValueBytes = Math.floor(options.maxValueBytes ?? 256 * 1024);
+    const page = inspectionPage(options);
     const clock = now();
     const keys: KeyInspection[] = [];
     let matched = 0;
 
     for (const [rawKey, slot] of table.index) {
-      if ((table.expiresAt[slot] as number) <= clock) continue;
-      if (options.match && !matchesPattern(String(rawKey), options.match)) continue;
-      if (matched++ < offset) continue;
-      if (keys.length === limit) break;
+      const remainingMs = (table.expiresAt[slot] as number) - clock;
+      if (remainingMs <= 0) continue;
+      const key = String(rawKey);
+      if (page.match && !matchesPattern(key, page.match)) continue;
+      if (matched++ < page.offset) continue;
+      if (keys.length === page.limit) break;
       keys.push(
-        this.describeSlot(rawKey, slot, clock, options.includeValues !== false, maxValueBytes),
+        this.valueMode === 'reference'
+          ? describeReferenceEntry(
+              key,
+              table.values[slot],
+              this.originalBytes[slot] as number,
+              remainingMs,
+              page,
+            )
+          : describeEncodedEntry(
+              key,
+              table.values[slot] as Buffer,
+              this.originalBytes[slot] as number,
+              remainingMs,
+              page,
+              this.decodeLimits,
+            ),
       );
     }
 
     return {
       size: table.size,
-      cursor: keys.length === limit ? String(offset + keys.length) : undefined,
+      cursor: keys.length === page.limit ? String(page.offset + keys.length) : undefined,
       keys,
     };
   }
@@ -787,76 +798,7 @@ export class MemoryStore<K extends CacheKey, V>
     this.sketchSlots = sketchSlots;
   }
 
-  // ── Inspection and configuration ──────────────────────────────────────────
-
-  private describeSlot(
-    rawKey: K,
-    slot: number,
-    clock: number,
-    includeValues: boolean,
-    maxValueBytes: number,
-  ): KeyInspection {
-    if (this.valueMode === 'reference') {
-      return this.describeReference(rawKey, slot, clock, includeValues, maxValueBytes);
-    }
-    const buffer = this.table.values[slot] as Buffer;
-    const knownOriginal = this.originalBytes[slot] as number;
-    const originalBytes = knownOriginal > 0 ? knownOriginal : buffer.byteLength;
-    const remaining = (this.table.expiresAt[slot] as number) - clock;
-    const inspection: KeyInspection = {
-      key: String(rawKey),
-      ttlRemainingMs: Number.isFinite(remaining) ? remaining : -1,
-      serializedBytes: buffer.byteLength,
-      deserializedBytes: originalBytes,
-      compressionRatio: sizeSavings(buffer.byteLength, originalBytes),
-      encoding: ENCODING_BY_TAG[buffer.toString('ascii', 0, 4)] ?? 'legacy',
-    };
-    if (!includeValues) return inspection;
-
-    // An unknown expanded size is unsafe to decode for a dashboard preview.
-    if (
-      knownOriginal === 0 ||
-      !Number.isFinite(maxValueBytes) ||
-      maxValueBytes < 1 ||
-      originalBytes > maxValueBytes
-    ) {
-      inspection.truncated = true;
-      return inspection;
-    }
-    const decoded = decodeCacheRecord(buffer, {
-      ...this.decodeLimits,
-      maxDecodedBytes: Math.min(this.decodeLimits.maxDecodedBytes, maxValueBytes),
-    });
-    if (decoded.hit) inspection.value = decoded.value;
-    else inspection.truncated = true;
-    return inspection;
-  }
-
-  private describeReference(
-    rawKey: K,
-    slot: number,
-    clock: number,
-    includeValues: boolean,
-    maxValueBytes: number,
-  ): KeyInspection {
-    const size = this.originalBytes[slot] as number;
-    const remaining = (this.table.expiresAt[slot] as number) - clock;
-    const inspection: KeyInspection = {
-      key: String(rawKey),
-      ttlRemainingMs: Number.isFinite(remaining) ? remaining : -1,
-      serializedBytes: size,
-      deserializedBytes: size,
-      compressionRatio: 0,
-      encoding: 'reference',
-    };
-    if (!includeValues) return inspection;
-    if (!Number.isFinite(maxValueBytes) || maxValueBytes < 1 || size > maxValueBytes) {
-      inspection.truncated = true;
-    } else {
-      inspection.value = this.table.values[slot];
-    }
-    return inspection;
-  }
+  // ── Configuration ─────────────────────────────────────────────────────────
 
   private entryByteLimit(): number {
     return (
@@ -928,9 +870,4 @@ function validOriginalBytes(value: number | undefined): number {
 
 function remainingMs(expiresAt: number): number {
   return Math.max(0, expiresAt - now());
-}
-
-function inspectionLimit(requested: number | undefined): number {
-  const limit = requested ?? 100;
-  return Number.isFinite(limit) ? Math.min(1000, Math.max(1, Math.floor(limit))) : 100;
 }
