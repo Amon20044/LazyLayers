@@ -73,7 +73,6 @@ results are under `benchmarks/results/`.
 - Paired micro benchmark (`benchmarks/audit.mjs`): warm read −53%, warm read with fail-safe −64%,
   L2-to-L1 promotion −11%; no scenario flagged as a regression.
 - 10,000 concurrent callers on one cold key: 66 ms to 31 ms (20 ms loader), one loader call.
-- Read-through hit over 10,000 keys: 810 ns to 182 ns (reference mode).
 
 ### Compatibility
 

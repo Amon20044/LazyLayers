@@ -1,22 +1,84 @@
-# lazy-layers-cache 0.8.0 — implementation plan
+# lazy-layers-cache 8.0.0 — implementation plan
 
 Status: proposed. Baseline: 0.7.0 (published to npm, source uncommitted in the working tree).
 
-This document is written for the person implementing 0.8.0. It states what to build, in what order, why,
+This document is written for the person implementing 8.0.0. It states what to build, in what order, why,
 and how to tell when each part is done. Read sections 1–4 before touching code. Sections 5–13 are the
 work, in order. Section 14 is the checklist that gates the release.
 
-Version note: the request said "8.0.0". The package is at 0.7.0, so this plan targets **0.8.0**. Nothing
-below changes if the number is different; replace the string.
+Version note: the release is numbered **8.0.0**, a major version, as requested. The breaking changes
+(optional peer dependencies, dashboard credentials, debug logging) justify a major bump either way.
 
 ---
 
-## 1. What 0.8.0 is
+---
+
+## 0. Status (updated during implementation)
+
+This section records what has been built, what was measured, and where the implementation departed
+from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed or published.
+
+### Done
+
+| Plan section | Delivered |
+|---|---|
+| Phase 0 | 0.7.0 committed and tagged (`v0.7.0`, `v0.6.3`); baseline results in `benchmarks/results/0.7.0/`; `scripts/build-baseline.mjs`; `test/mixed-version.test.js` (0.7.0 ⇄ working tree over one Redis and bus, both directions). |
+| Phase 1 | Biome (format + lint), `npm run check` / `npm run fix`, formatting commit in `.git-blame-ignore-revs`, lint errors fixed, `.editorconfig`, `CONTRIBUTING.md`, `ARCHITECTURE.md`, `CODE_OF_CONDUCT.md`, issue and PR templates, CI runs `check`, the mixed-version test and the quick policy matrix. |
+| §7 L1 engine | Slot table, `EvictionPolicy` contract, LRU / SIEVE (with `maxVisits`) / FIFO, registry, reference-model tests (SIEVE matches the paper's pseudocode), policy matrix with Bélády optimum. `lru-cache` removed from runtime dependencies. |
+| §7.5 gate | Run. SIEVE wins every skewed workload (up to 13.6 points) but loses up to 9.9 points on abrupt hot-set shifts, so **LRU stays the default**. Recorded in `benchmarks/results/8.0.0-dev/policies.md`. |
+| §8 hot path | Synchronous L1 hit, no copies, trusted bytes skip validation, events only with listeners, cached 1 ms clock, per-slot admission hash, reference value mode, `peekLocal`, leader registered before the first await (stampede shares the L2 read), followers share the leader promise, fail-safe snapshots taken on L1 expiry/eviction. |
+| §9 extensions | Optional peers for ioredis, amqplib, NATS, lz4-napi, snappy (`importPeer`, `MissingPeerDependencyError`), `registerNativeCodecs`, `nativeCodecsReady`, `describe()` capability, per-cache `logger`, conformance kits at `lazy-layers-cache/testing`. |
+| §10 wave 1 | `getMany` / `setMany` / `deleteMany` / `getOrSetMany`, `namespace()`, `staleWhileRevalidate`, `ttlJitter`, `ms()`. |
+| §11 observability | Loader latency histogram, stale-by-reason, L1 / budget / in-flight gauges, `l1_info`, `/api/gauges`, Engine panel, layer labels from `describe()`, no default credentials, alias route removed. |
+| §13 benchmarks | `benchmarks/policies.mjs`, `benchmarks/competitors/` (pinned versions, fresh process per run, interleaved rounds, load average recorded). |
+| Release docs | `CHANGELOG.md` (8.0.0 unreleased), `MIGRATION.md`, README, docs site pages for eviction and batching, corrected docs. |
+
+### Measured (Apple M5, Node 24.21, same machine as the 0.7.0 baseline)
+
+| | 0.7.0 | 8.0.0 |
+|---|---:|---:|
+| Warm L1 `get()`, fail-safe on | 4,372 ns | 1,141 ns encoded, 120 ns reference |
+| Paired micro benchmark: warm read / with fail-safe / promotion | — | −53% / −64% / −11% |
+| 10,000 callers on one cold key (20 ms loader) | 66 ms | 31 ms |
+| Runtime dependencies | 8 | 1 |
+
+### Departures from the plan, and why
+
+- **Durations:** `ms('2.5h')` instead of accepting strings in every `*Ms` option. Keeps option types
+  numeric and parsing off request paths.
+- **Fail-safe retention:** implemented as a removal hook from the built-in L1 instead of a logical
+  vs physical expiry inside each entry. Same effect (no per-hit work, no second copy), smaller
+  change. Snapshot lifetime now runs from expiry, matching the option's documentation.
+- **Overwrite in SIEVE:** a replaced key is re-inserted and marked visited (it keeps its popularity)
+  rather than keeping its queue position.
+- **Metric prefix:** kept `lazycache` to avoid breaking existing dashboards.
+- **Tests:** stay JavaScript against `dist/`; services are already optional (tests skip with a
+  reason), so a contributor needs only Node.
+- **hybridCache.ts split (Phase 2):** not done. The file grew to ~2,900 lines. Splitting it into
+  read path, load path, writes, fail-safe and invalidation modules remains the most valuable
+  refactor.
+
+### Remaining
+
+- Split `src/cache/hybridCache.ts` (§6 Phase 2) and resolve per-call options once (`ResolvedOptions`).
+- Redis round trips (§8.6): read-or-acquire and publish-and-release scripts, notification-based lock
+  waits. Needs the full fault matrix and the mixed-version test.
+- Off-loop compression for large values and one-copy encode (§8.4).
+- Wave 2 and 3 features (§10): early refresh, tag invalidation, adaptive TTL, L2 read
+  auto-batching, OpenTelemetry package, more stores, Redis Cluster certification, sizing advice.
+- Multi-instance benchmark scenarios and the deterministic simulation harness (§13.3).
+- Rebuild the dashboard as a source app (§11.2); today it is improved in place.
+- Rerun the competitor benchmarks on an idle machine before quoting them publicly.
+- Push the branch and the `v0.7.0` / `v0.6.3` tags (CI's mixed-version step needs `v0.7.0`).
+
+---
+
+## 1. What 8.0.0 is
 
 One sentence: **the release where the cache core becomes small, fast, pluggable and easy to contribute
 to, with SIEVE as a first-class L1 eviction policy and benchmarks anyone can reproduce.**
 
-Five outcomes, in the order they are built. Nothing is cut to save time. An item leaves 0.8.0 only
+Five outcomes, in the order they are built. Nothing is cut to save time. An item leaves 8.0.0 only
 when its own tests or measurements show it is not ready or does not help, and that evidence is kept.
 
 1. **The fastest path everywhere.** A warm L1 hit does a map lookup, an expiry check and one byte
@@ -32,7 +94,7 @@ when its own tests or measurements show it is not ready or does not help, and th
 5. **Evidence that sells.** A benchmark suite against named competitors with pinned versions, raw data
    in the repository, and the losing cases published next to the winning ones.
 
-### Non-goals for 0.8.0
+### Non-goals for 8.0.0
 
 - No rewrite in another language, no worker-thread L1, no separate routing service.
 - No general plugin or middleware system. Contracts and events are the extension points.
@@ -78,7 +140,7 @@ timeouts, origin load gate, decode limits, the audit culture of "no claim withou
   generated-by or tool attribution in commits, pull requests, release notes or documentation.
 - Work in the phases of section 5. One phase is one or more pull requests. `npm run ci` is green at the
   end of every pull request. Never mix a file move with a behaviour change in one commit.
-- Publish prereleases as `0.8.0-alpha.N` and `0.8.0-beta.N` on the npm `next` dist-tag. `latest` moves
+- Publish prereleases as `8.0.0-alpha.N` and `8.0.0-beta.N` on the npm `next` dist-tag. `latest` moves
   only at the final gate.
 - Every behaviour change ships with a test that fails before it and passes after it.
 - Every performance claim ships with the raw result file and the command that produced it. A result that
@@ -135,8 +197,8 @@ KISS is the non-goals list.
 | Formatter and linter | Biome. | One dev dependency, fast, formats and lints. |
 | Test runner | `node:test` through `tsx`, importing `src/`. | Already in use; removes the build-before-test step. |
 | Dashboard | Rebuilt as a small source app compiled into one embedded asset. | A 1,577-line string template cannot be reviewed or extended. |
-| Wire formats | HC1 and event wire unchanged. | Rolling deploys across 0.7 and 0.8. |
-| Native or WebAssembly core | No. Optional off-heap store may be explored after 0.8.0. | Boundary cost exceeds the JS lookup; Workers cannot load native code (8.11). |
+| Wire formats | HC1 and event wire unchanged. | Rolling deploys across 0.7 and 8.0. |
+| Native or WebAssembly core | No. Optional off-heap store may be explored after 8.0.0. | Boundary cost exceeds the JS lookup; Workers cannot load native code (8.11). |
 | Primary comparison | Bentocache. | Closest feature set (section 17). |
 
 ---
@@ -154,7 +216,7 @@ KISS is the non-goals list.
 | 6 | Features for scale | 4, 5 | beta.2 |
 | 7 | Observability and dashboard | 5 | beta.3 |
 | 8 | Benchmarks, docs, site | 4, 6, 7 | rc.1 |
-| 9 | Release | all | 0.8.0 |
+| 9 | Release | all | 8.0.0 |
 
 Phases 3–4 and 5 can proceed in parallel after phase 2.
 
@@ -171,7 +233,7 @@ Phases 3–4 and 5 can proceed in parallel after phase 2.
    `benchmarks/results/0.7.0/` with the environment manifest. Every later comparison uses these files.
 3. Add a **mixed-version test**: one 0.7.0 instance (installed from npm into a fixture) and one working
    tree instance share Redis and a bus; writes, invalidations and peer priming flow both ways. It stays
-   in the integration suite until 0.9.
+   in the integration suite until 9.0.
 
 Done when: tags exist, baseline files are committed, the mixed-version test passes on the 0.7.0 tree.
 
@@ -657,8 +719,8 @@ from this package; `size-limit` budget for the root entry is set from the measur
 
 ## 10. Phase 6: features for scale
 
-All of these are in scope for 0.8.0. They are built in three waves so each wave can ship in a
-prerelease. An item moves out of 0.8.0 only if its tests or measurements show it is not ready.
+All of these are in scope for 8.0.0. They are built in three waves so each wave can ship in a
+prerelease. An item moves out of 8.0.0 only if its tests or measurements show it is not ready.
 Section 17 shows how this list closes the gap with Bentocache.
 
 | Wave | Feature | Design notes |
@@ -779,7 +841,7 @@ Put this list in `ARCHITECTURE.md` and add a test for each.
    to be invalidated.
 10. One loader call per key per process under concurrent `getOrSet`, and one per fleet when the
     distributed lock is healthy.
-11. A 0.7 and a 0.8 instance interoperate on HC1 and on the event wire.
+11. A 0.7 and an 8.0 instance interoperate on HC1 and on the event wire.
 
 ---
 
@@ -870,7 +932,7 @@ value of L1, every scenario runs at three injected network delays between applic
 | Bus partition | One instance loses the bus while others invalidate. | Stale reads on the isolated instance. For this library the count must be zero (trust state). |
 | Slow Redis | Redis latency rises to 200 ms for a minute. | Whether request latency is bounded by timeouts and the breaker. |
 | Memory-capped containers | Each instance has a 256 MiB limit and receives large values. | Whether a process is killed for memory; resident memory over time; eviction and rejection counts. |
-| Mixed versions | Half the fleet runs 0.7.0, half 0.8.0. | Correctness of reads and invalidations in both directions. |
+| Mixed versions | Half the fleet runs 0.7.0, half 8.0.0. | Correctness of reads and invalidations in both directions. |
 
 Run each scenario for every layered competitor that supports the needed pieces. Where a library lacks
 one (no bus, no cross-process lock), run it anyway in its best documented configuration and state the
@@ -929,7 +991,7 @@ Deterministic simulation (for correctness, not speed)
 
 ## 14. Phase 9: release gate
 
-All must be true before `latest` moves to 0.8.0.
+All must be true before `latest` moves to 8.0.0.
 
 - [ ] `npm run ci` green on Node 20, 22, 24; unit suite green on Linux, macOS, Windows.
 - [ ] Integration, fault and mixed-version suites green.
@@ -948,8 +1010,8 @@ All must be true before `latest` moves to 0.8.0.
 - [ ] Every built-in adapter passes its conformance kit.
 - [ ] Dashboard has no default credentials and no backend-specific text.
 - [ ] `MIGRATION.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, `ROADMAP.md`, docs and `llms` files updated.
-- [ ] Benchmarks reproducible from one command; raw results committed for 0.8.0.
-- [ ] Published from CI with npm provenance; git tag `v0.8.0`; GitHub release with notes.
+- [ ] Benchmarks reproducible from one command; raw results committed for 8.0.0.
+- [ ] Published from CI with npm provenance; git tag `v8.0.0`; GitHub release with notes.
 - [ ] At least two prereleases were installed in a real application and ran for a week each.
 
 ---
@@ -1032,7 +1094,7 @@ README is not proof that it is missing from the library.
 | Pluggable logger (pino) | Module-level console logger shared by all caches | Pending | Wave 1 |
 | Documentation with JSDoc | Documentation site exists; TSDoc coverage is uneven | Partial | 3.2, 13.5 |
 
-Count: 6 done, 5 partial, 7 pending. After 0.8.0 every row should read "Done".
+Count: 6 done, 5 partial, 7 pending. After 8.0.0 every row should read "Done".
 
 ### 17.2 What this library has that their README does not list
 
@@ -1059,7 +1121,7 @@ Each of these exists in the code today. Treat "not listed" as a prompt to verify
 | Coordination without Redis | Locks, counters and rate limits on Durable Objects or MongoDB. | `src/coordination/` |
 | Fault and audit harness | Docker-based correctness, load and fault tests with raw results. | `audit/`, `benchmarks/` |
 
-### 17.3 What 0.8.0 adds beyond parity
+### 17.3 What 8.0.0 adds beyond parity
 
 - Pluggable eviction with SIEVE, with published miss-ratio curves per workload.
 - A synchronous L1 read and a `reference` value mode.
