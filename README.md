@@ -131,20 +131,22 @@ Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/producti
 
 8.0 adds pluggable eviction with SIEVE, a reference value mode, batch loads, namespaces, stale-while-revalidate, TTL jitter, a per-cache logger, and new metrics. The install has one runtime dependency, and the dashboard is secure by default. Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy.
 
-Measured on one idle machine against 0.7.0 rebuilt from its tag ([details](benchmarks/results/8.0.0-dev/versus-0.7.0.md)):
+Measured on one machine against 0.7.0 rebuilt from its tag. Every number, how it was measured, and the full comparison with other caches are in [BENCHMARKS.md](BENCHMARKS.md):
 
 | | 0.7.0 | 8.0.0 |
 | --- | ---: | ---: |
 | Read-through hit (`getOrSet`, 10,000 keys) | 6,490 ns | 1,610 ns encoded · 180 ns reference |
 | 10,000 concurrent callers on one cold key (20 ms loader) | 72.9 ms | 30.8 ms |
 | Read-through over skewed traffic | 9,077 ns | 4,003 ns encoded · 2,011 ns reference + SIEVE |
+| Redis round trips per `getOrSet` miss | 7 | 2 |
+| Delay before a waiting server has another server's value (with an event bus) | 36 ms | 0.8 ms |
 | Runtime dependencies | 8 | 1 |
 
 Read the [changelog](CHANGELOG.md) and the [migration guide](MIGRATION.md) before upgrading.
 
 ## How it compares
 
-[`benchmarks/competitors/`](benchmarks/competitors) runs nine other caches at pinned versions, each in a fresh process and configured as its documentation shows. On an idle Apple M5 with Node 24.21 ([full tables](benchmarks/results/8.0.0-dev/competitors.md)):
+[`benchmarks/competitors/`](benchmarks/competitors) runs nine other caches at pinned versions, each in a fresh process and configured as its documentation shows. On an Apple M5 with Node 24.21. [BENCHMARKS.md](BENCHMARKS.md) has every table, a feature-by-feature comparison, and where another library is the better choice:
 
 | Read-through cache | Warm hit | 10,000-caller herd | Skewed traffic |
 | --- | ---: | ---: | ---: |

@@ -31,7 +31,8 @@ before upgrading.
   eviction. S3-FIFO is the default because it had the lowest average miss ratio on the policy matrix
   and stayed within 4.5 points of LRU in its worst case.
 - **Reference value mode.** `levels.L1.valueMode: 'reference'` keeps the stored object and returns
-  it without decoding. Values are charged by a fast size estimate (or their exact encoded size with
+  it without decoding. Values are charged their heap size, computed from V8's object layout and
+  checked against measured heap use in the test suite (or their exact encoded size with
   `levels.L1.sizeOf: 'encoded'`, or a function) and deep-frozen outside production
   (`levels.L1.freezeValues`).
 - `cache.peekLocal(key)`: a synchronous L1 read that never touches L2.
@@ -46,7 +47,12 @@ before upgrading.
   load that started before the invalidation cannot bring its value back. Peers learn of it as a
   `del` of a reserved key, which earlier releases ignore. Tagged L2 records start with `HC1T`,
   which earlier releases read as a miss. Counted in `deletes_total{kind="tags"}` and reported as
-  `delete-tags`.
+  `delete-tags`. A `getOrSet` with tags serves only a value stored with all of them, so a copy
+  stored without them (by a plain `set`, or by 0.7 during a rolling upgrade) is loaded again with
+  its tags. Without an event bus, other instances see an invalidation within `tagCheckMs` (1 s by
+  default, or the L1 TTL when shorter; `0` checks on every read); tokens in steady use are read
+  again in the background, so reads do not wait. While L2 is down, the last known tokens are used,
+  so tagged values are still served and cached. At most 50,000 tokens are remembered.
 - `earlyRefresh`: after a share of a value's lifetime (the L2 TTL when there is an L2), the first
   `getOrSet` hit returns the cached value and reloads the key once in the background, through the
   usual deduplication, origin gate and lock. A failed reload is retried halfway to expiry. Counted in
@@ -64,9 +70,17 @@ before upgrading.
 - Benchmarks: `benchmarks/policies.mjs` (policy miss ratios next to the offline optimum),
   `benchmarks/policies-store.mjs` (the same traces through `MemoryStore`, admission on and off) and
   `benchmarks/competitors/` (pinned competitor versions, fresh process per measurement).
+- **Event-driven lock waits.** With an event bus, a caller waiting for another instance's load is
+  woken when that load finishes: by its `set` broadcast, or by a lease announcement (a `del` event
+  with no keys and a `leases` field, which earlier releases accept and ignore). Polling only
+  reconciles a lost notification, every `distributedLock.reconcileMs` (default four times
+  `pollMs`). Announcements are sent only when someone waited: a reader that finds the lease held
+  leaves a mark in Redis that `publishAndRelease` clears and reports (`LeaseReleaseResult`).
+- `defaultTtlMs` on `RedisStore`, `CloudflareKVStore` and `RemoteCacheStore`: how long a write that
+  brings no TTL lives there.
 - Production guards: a `maxMemory` above 75% of effective memory is lowered to 75%, with a
-  `LAZY_LAYERS_MAX_MEMORY` warning; writes check the V8 heap every 1,024 reservations or 4 MiB, even
-  with `autoEvict` disabled, and start sampling until memory is normal again; more than 1,000
+  `LAZY_LAYERS_MAX_MEMORY` warning; writes check the V8 heap and RSS every 1,024 reservations or
+  4 MiB, even with `autoEvict` disabled, and start sampling until memory is normal again; more than 1,000
   caches on one budget produce a `LAZY_LAYERS_MANY_CACHES` warning.
 - Contributor tooling: Biome formatting and linting, `npm run check` and `npm run fix`, and
   `scripts/build-baseline.mjs` for paired comparisons against a released tag.
@@ -91,14 +105,29 @@ before upgrading.
   evicting older entries; only critical memory refuses them. Bookkeeping (loads in flight,
   invalidation state) is checked against `maxMemory`, not the lowered target, so pressure no
   longer fails reads with overload errors.
-- The budget enters pressure when the V8 heap passes 85% of its limit (critical at 95%), and with
-  the new `levels.L1.maxProcessMemory`, when RSS passes 90% of it. Snapshots and Prometheus
-  (`memory_pressure_cause`) report which signal is pressing.
+- The budget enters pressure when the V8 heap passes 85% of its limit (critical at 95%), and when
+  RSS passes 90% of the new `levels.L1.maxProcessMemory`, which defaults to effective memory (the
+  container limit, or host memory). So with nothing configured, a process nearing its container
+  limit makes the cache give memory back, including memory outside the heap such as Buffers.
+  Snapshots and Prometheus (`memory_pressure_cause`) report which signal is pressing.
+- Reference-mode values are charged by a model of V8's object layout instead of a rough walk. On
+  measured shapes it is within 3% of real heap use for values that own their contents (the old
+  walk was off by 0.27× to 3×), and high, never low, where `JSON.parse` shares short strings
+  between values (`test/size-estimate.test.js`).
+
+### Fixed
+
+- The cache's own TTL now reaches the L2 store. `new HybridCache({ ttlMs: 5_000, l2: redisStore })`
+  wrote Redis entries with the store's default of one hour; the cache now passes the TTL it
+  resolved (per call, then `levels.L2.ttlMs`, then `ttlMs`) with every write, as documented, and
+  the store's own `ttlMs` applies only when the cache sets none. `earlyRefresh` is timed against the
+  TTL the value was actually written with, including a store's own.
 
 ### Performance
 
 Measured on an Apple M5, Node 24.21, against 0.7.0 rebuilt from its tag on the same machine in the
-same session, on an otherwise idle machine. Raw results are in `benchmarks/results/8.0.0-dev/`.
+same session. Every number, with how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md); raw
+results are in `benchmarks/results/8.0.0-dev/`.
 
 - Paired micro benchmark (`benchmarks/audit.mjs`, compared with `scripts/audit-compare.mjs`): warm
   L1 read −67%, warm read with fail-safe −75%, in-flight registration −15% to −60%, L2-to-L1
@@ -110,6 +139,9 @@ same session, on an otherwise idle machine. Raw results are in `benchmarks/resul
   (sequential misses on distinct keys, same machine and session). A miss looks up L1 once, hashes
   its key once, skips L2 calls when there is no L2, and arms no timeout timer for a loader that
   settles within a few microtasks.
+- A caller waiting for another instance's load is woken within one bus hop of it finishing,
+  instead of at its next 50 ms poll, and each poll it still makes is one Redis round trip instead
+  of two.
 - Redis round trips per `getOrSet` miss: 7 to 2 with the distributed lock, 4 to 2 without it.
   The read takes the key's lease in the same script when the key is empty
   (`getEncodedOrAcquireLock`, v2 key layout), a load no longer rereads a key it has just read, and
@@ -118,9 +150,9 @@ same session, on an otherwise idle machine. Raw results are in `benchmarks/resul
 - Read-through over Zipf traffic at 10% capacity: 9,077 ns to 4,003 ns encoded, 2,011 ns
   reference with SIEVE, which also raises the hit ratio from 72.9% to 75.4%.
 - Against nine other caches (`benchmarks/competitors/`, pinned versions): the fastest read-through
-  hit of any library tested in reference mode, and the highest hit ratio on skewed traffic with
-  SIEVE. Inserts and the read-through miss path remain slower than the leanest libraries; see
-  `benchmarks/results/8.0.0-dev/competitors.md`.
+  hit of any library tested in reference mode, and the highest hit ratio on skewed traffic, 78.2%
+  with S3-FIFO against 76.6% for the best other library. Inserts and the read-through miss path
+  remain slower than the leanest libraries; see [BENCHMARKS.md](BENCHMARKS.md).
 
 ### Compatibility
 

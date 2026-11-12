@@ -75,6 +75,7 @@
     "CHANGELOG.md",
     "README.md",
     "MIGRATION.md",
+    "BENCHMARKS.md",
     "LICENSE"
   ],
   "engines": {
