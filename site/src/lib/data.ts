@@ -201,12 +201,13 @@ export const ADOPTION_STAGES: AdoptionStage[] = [
     stage: '01',
     scope: '1 Process',
     title: 'Zero Infrastructure',
-    detail: 'In-memory LRU with getOrSet() lazy loading, maxEntries key capacity, LRU eviction policies, and inflight herd deduplication.',
+    detail: 'In-memory L1 with getOrSet() lazy loading, pluggable eviction (LRU or SIEVE), entry and byte limits, and inflight herd deduplication.',
     code: `const cache = new LazyLayersCache({
   ttlMs: 60_000,
   levels: {
     L1: {
-      maxEntries: 10_000, // Maximum in-memory capacity with LRU eviction
+      maxEntries: 10_000, // Maximum in-memory capacity
+      policy: 'sieve', // or 'lru' (default) or 'fifo'
       ttlMs: 60_000,
     },
   },
@@ -250,7 +251,7 @@ export interface ComparisonRow {
 
 export const COMPARISON_ROWS: ComparisonRow[] = [
   {
-    feature: 'In-memory L1 (LRU)',
+    feature: 'In-memory L1 (LRU or SIEVE)',
     ll: '✓ Built-in',
     llStatus: 'check',
     bento: '✓ Built-in',
@@ -358,8 +359,35 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     keyvStatus: 'win',
   },
   {
+    feature: 'Eviction policy',
+    ll: '✓ LRU, SIEVE, FIFO or your own',
+    llStatus: 'win',
+    bento: 'LRU (lru-cache)',
+    bentoStatus: 'neutral',
+    keyv: 'Store-dependent',
+    keyvStatus: 'neutral',
+  },
+  {
+    feature: 'Stale-while-revalidate',
+    ll: '✓ staleWhileRevalidate',
+    llStatus: 'check',
+    bento: '✓ Grace period + soft timeout',
+    bentoStatus: 'check',
+    keyv: 'Not built in',
+    keyvStatus: 'neutral',
+  },
+  {
+    feature: 'Batch load (one loader call for many misses)',
+    ll: '✓ getOrSetMany',
+    llStatus: 'win',
+    bento: 'Per-key getOrSet',
+    bentoStatus: 'neutral',
+    keyv: 'getMany (no loader)',
+    keyvStatus: 'neutral',
+  },
+  {
     feature: 'Tagging & Namespaces',
-    ll: 'Prefixes & Wildcard patterns',
+    ll: 'Namespaces + wildcard patterns (no tags yet)',
     llStatus: 'neutral',
     bento: 'Comprehensive tag trees',
     bentoStatus: 'win',
@@ -368,7 +396,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
   },
   {
     feature: 'Maturity',
-    ll: 'Active (v0.5.x)',
+    ll: 'Active (v8.x)',
     llStatus: 'neutral',
     bento: 'Mature (1.x)',
     bentoStatus: 'win',
@@ -441,7 +469,7 @@ export const FAQS = [
   },
   {
     q: 'What problem does cross-instance invalidation solve?',
-    a: 'Every application instance keeps its own fast in-process L1 LRU cache. When one instance updates or deletes a record, other instances would otherwise continue serving their stale local copy until its TTL expires. An invalidation bus notifies peer instances immediately, reducing the stale window to network propagation latency.',
+    a: 'Every application instance keeps its own fast in-process L1 cache. When one instance updates or deletes a record, other instances would otherwise continue serving their stale local copy until its TTL expires. An invalidation bus notifies peer instances immediately, reducing the stale window to network propagation latency.',
   },
   {
     q: 'What is the difference between invalidation and L1 priming?',
@@ -469,7 +497,7 @@ export const FAQS = [
   },
   {
     q: 'How do I access the live observability dashboard?',
-    a: 'Set observability: true in cache options. LazyLayers exposes a lightweight, zero-dependency dashboard at /__lazylayers (with /observelazyily supported as an alias). It includes real-time L1/L2 memory inspection, compression savings gauges, and Prometheus metrics at /__lazylayers/metrics.',
+    a: 'Set observability: true in cache options. LazyLayers serves a lightweight, zero-dependency dashboard at /__lazylayers, protected by a random token printed at startup unless you configure credentials. It includes real-time L1/L2 inspection, an engine panel (eviction policy, memory budget, loads in flight, loader latency), compression savings, and Prometheus metrics at /__lazylayers/metrics.',
   },
   {
     q: 'Are the published benchmark numbers reproducible?',
