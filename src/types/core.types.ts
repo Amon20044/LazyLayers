@@ -82,7 +82,12 @@ export type CacheLoader<V> = (context?: CacheLoaderContext) => Promise<V | undef
 export interface InflightEntry<K extends CacheKey, V> {
   key: K;
   promise: Promise<V | undefined>;
+  /** Wall-clock start, from `Date.now()`. */
   startedAt: number;
+  /**
+   * When the load stops being shared, on the cache's monotonic millisecond
+   * clock (the `performance.now()` scale), not `Date.now()`.
+   */
   expiresAt?: number;
 }
 

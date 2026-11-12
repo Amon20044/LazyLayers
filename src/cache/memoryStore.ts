@@ -889,7 +889,8 @@ export class MemoryStore<K extends CacheKey, V>
       if (slot !== 0) this.removeSlot(slot, 'expired');
       // A miss still counts toward the key's popularity for admission.
       if (countAsHit && this.sketch !== undefined) {
-        const hash = keyHash32(key);
+        // Callers joining one load miss the same key over and over: hash it once.
+        const hash = key === this.lastMissKey ? this.lastMissHash : keyHash32(key);
         this.lastMissKey = key;
         this.lastMissHash = hash;
         this.sketch.recordIndex(sketchIndexOfHash(hash));
