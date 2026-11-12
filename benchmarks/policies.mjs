@@ -18,6 +18,7 @@
 import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { performance } from 'node:perf_hooks';
+import { distinctKeys, workloads } from './traces.mjs';
 
 const moduleUrl =
   process.env.LAZY_AUDIT_MODULE ?? new URL('../dist/index.js', import.meta.url).href;
@@ -46,92 +47,7 @@ const POLICIES = [
 
 // ── Traces ──────────────────────────────────────────────────────────────────
 
-function random(seed) {
-  let state = seed >>> 0;
-  return () => {
-    state ^= state << 13;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    return (state >>> 0) / 0x1_0000_0000;
-  };
-}
-
-function zipfSampler(keys, alpha, next) {
-  const cdf = new Float64Array(keys);
-  let total = 0;
-  for (let rank = 0; rank < keys; rank++) {
-    total += 1 / (rank + 1) ** alpha;
-    cdf[rank] = total;
-  }
-  return () => {
-    const target = next() * total;
-    let low = 0;
-    let high = keys - 1;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (cdf[middle] < target) low = middle + 1;
-      else high = middle;
-    }
-    return low;
-  };
-}
-
-/** Each workload returns an Int32Array of key ids. */
-const WORKLOADS = {
-  'zipf-0.6': () => fromSampler(zipfSampler(KEYS, 0.6, random(SEED))),
-  'zipf-0.8': () => fromSampler(zipfSampler(KEYS, 0.8, random(SEED))),
-  'zipf-1.0': () => fromSampler(zipfSampler(KEYS, 1.0, random(SEED))),
-  'zipf-1.2': () => fromSampler(zipfSampler(KEYS, 1.2, random(SEED))),
-  uniform: () => {
-    const next = random(SEED);
-    return fromSampler(() => Math.floor(next() * KEYS));
-  },
-  // A popular working set with a steady stream of keys seen exactly once.
-  'zipf+one-hit-wonders': () => {
-    const next = random(SEED);
-    const hot = zipfSampler(KEYS, 1.0, next);
-    let fresh = KEYS;
-    return fromSampler(() => (next() < 0.3 ? fresh++ : hot()));
-  },
-  // Long sequential scans interleaved with a popular working set.
-  'zipf+scans': () => {
-    const next = random(SEED);
-    const hot = zipfSampler(KEYS, 1.0, next);
-    let scan = 0;
-    let scanning = 0;
-    return fromSampler(() => {
-      if (scanning === 0 && next() < 0.001) scanning = KEYS / 2;
-      if (scanning > 0) {
-        scanning -= 1;
-        return KEYS + (scan++ % (KEYS * 4));
-      }
-      return hot();
-    });
-  },
-  // A loop slightly larger than most cache sizes: the classic LRU failure.
-  loop: () => fromSampler(counter((i) => i % Math.floor(KEYS / 2))),
-  // Popular keys change every 10% of the trace.
-  'shifting-hot-set': () => {
-    const next = random(SEED);
-    const hot = zipfSampler(KEYS / 4, 1.0, next);
-    return fromSampler(counter((i) => Math.floor(i / (REQUESTS / 10)) * (KEYS / 4) + hot()));
-  },
-};
-
-function counter(map) {
-  let i = 0;
-  return () => map(i++);
-}
-
-function fromSampler(sample) {
-  const trace = new Int32Array(REQUESTS);
-  for (let i = 0; i < REQUESTS; i++) trace[i] = sample();
-  return trace;
-}
-
-function distinctKeys(trace) {
-  return new Set(trace).size;
-}
+const WORKLOADS = workloads({ requests: REQUESTS, keys: KEYS, seed: SEED });
 
 // ── Miss ratio through a policy ─────────────────────────────────────────────
 

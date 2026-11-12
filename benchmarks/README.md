@@ -18,7 +18,13 @@ npm run build
 node --expose-gc benchmarks/policies.mjs [--quick] [--output=path.json]
 ```
 
-Replays nine synthetic workloads (Zipf at four skews, uniform, one-time keys, scans, a loop, a shifting hot set) at five cache sizes through LRU, SIEVE, SIEVE with three visits, and FIFO, next to Bélády's offline optimum, and measures CPU per request for the policy alone and through `MemoryStore`. Results and the default-policy decision: [`results/8.0.0-dev/policies.md`](results/8.0.0-dev/policies.md).
+Replays nine synthetic workloads (Zipf at four skews, uniform, one-time keys, scans, a loop, a shifting hot set) at five cache sizes through LRU, SIEVE, SIEVE with three visits, S3-FIFO (promoting after one hit and after two), and FIFO, next to Bélády's offline optimum, and measures CPU per request for the policy alone and through `MemoryStore`. Results and the default-policy decision: [`results/8.0.0-dev/policies.md`](results/8.0.0-dev/policies.md).
+
+```bash
+node benchmarks/policies-store.mjs [--quick] [--output=path.json]
+```
+
+Replays the same traces (`traces.mjs`) through the real `MemoryStore` with admission on and off, to confirm the default policy is still best once admission control sits in front of it: [`results/8.0.0-dev/policies-store.md`](results/8.0.0-dev/policies-store.md).
 
 ## Competitors
 

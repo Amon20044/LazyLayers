@@ -30,7 +30,7 @@ SIEVE ([Zhang et al., NSDI 2024](https://www.usenix.org/conference/nsdi24/presen
 
 ### Which to choose
 
-Measured with `benchmarks/policies.mjs` on synthetic traces; the full table, with the offline optimum for each case, is in the repository at `benchmarks/results/8.0.0-dev/policies.md`.
+Measured with `benchmarks/policies.mjs` on synthetic traces; the full table, with the offline optimum for each case, is in the repository at `benchmarks/results/8.0.0-dev/policies.md`. Replayed through the real store with admission on, the default (`benchmarks/policies-store.mjs`), S3-FIFO missed 3.8 points less than LRU on average, with the same worst case.
 
 | Policy | Mean miss ratio | Worst against LRU | Best against LRU |
 | --- | ---: | ---: | ---: |

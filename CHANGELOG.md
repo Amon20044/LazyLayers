@@ -49,7 +49,8 @@ before upgrading.
   and negative entries, invalidation trust, and `l1_info`. A new `/api/gauges` endpoint.
 - `describe()` on stores (`StoreDescription`). The dashboard labels layers from it instead of
   assuming Redis and LRU, and shows an Engine panel.
-- Benchmarks: `benchmarks/policies.mjs` (policy miss ratios next to the offline optimum) and
+- Benchmarks: `benchmarks/policies.mjs` (policy miss ratios next to the offline optimum),
+  `benchmarks/policies-store.mjs` (the same traces through `MemoryStore`, admission on and off) and
   `benchmarks/competitors/` (pinned competitor versions, fresh process per measurement).
 - Production guards: a `maxMemory` above 75% of effective memory is lowered to 75%, with a
   `LAZY_LAYERS_MAX_MEMORY` warning; writes check the V8 heap every 1,024 reservations or 4 MiB, even
