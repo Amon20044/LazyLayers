@@ -18,7 +18,14 @@ import type {
 import { decodeCacheRecord, serializeWithStats } from '../utils/serializer.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
 import { CacheLog, type CacheLogger } from '../utils/logger.js';
+import {
+  DEFAULT_FAIL_SAFE_MAX_BYTES,
+  DEFAULT_FAIL_SAFE_MAX_ENTRIES,
+  FailSafeStore,
+  type SnapshotLimits,
+} from './failSafeStore.js';
 import { CacheNamespace } from './namespace.js';
+import { NegativeCache } from './negativeCache.js';
 import { CircuitBreaker, type CircuitBreakerOptions } from './circuitBreaker.js';
 import {
   DEFAULT_CACHE_TTL_MS,
@@ -80,22 +87,6 @@ import {
   publishTelemetry,
   TELEMETRY_CHANNEL_NAME,
 } from '../observability/telemetry.js';
-
-/**
- * A fail-safe snapshot. `encoded` holds wire bytes; when it is undefined the
- * snapshot is the `value` reference itself (L1 `reference` mode).
- */
-interface StaleEntry {
-  encoded: Buffer | undefined;
-  value: unknown;
-  bytes: number;
-  expiresAt: number;
-}
-
-interface NegativeEntry {
-  expiresAt: number;
-  bytes: number;
-}
 
 interface KeyRevision {
   value: number;
@@ -208,19 +199,19 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private readonly source: string;
   private readonly l2CircuitBreaker: CircuitBreaker;
   private readonly eventBusCircuitBreaker: CircuitBreaker;
-  private readonly stale = new Map<K, StaleEntry>();
+  /** Fail-safe snapshots: values kept after they leave the cache, for when the origin fails. */
+  private readonly stale: FailSafeStore<K>;
   private readonly memoryBudget?: MemoryBudget;
   private readonly ownsL1: boolean;
   private readonly unregisterStaleBudget?: () => void;
-  private staleBytes = 0;
-  private readonly negative = new Map<K, NegativeEntry>();
+  /** Keys recently confirmed missing at the origin. */
+  private readonly negative: NegativeCache<K>;
   private readonly generations = new Map<string, number>();
   private readonly seenEvents = new Map<string, number>();
   private readonly keyRevisions = new Map<K, KeyRevision>();
   private readonly activeLeaders = new Set<AbortController>();
   private readonly maxActiveLeaders: number;
   private generationBytes = 0;
-  private negativeBytes = 0;
   private seenEventBytes = 0;
   private keyRevisionBytes = 0;
   private inflightBytes = 0;
@@ -270,9 +261,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.memoryBudget =
       options.memoryBudget ??
       (this.l1 as { memoryBudget?: MemoryBudget } | undefined)?.memoryBudget;
+    this.stale = new FailSafeStore<K>(this.memoryBudget);
+    this.negative = new NegativeCache<K>(this.memoryBudget, MAX_AUXILIARY_MAP_BYTES);
     this.unregisterStaleBudget =
       this.memoryBudget && options.failSafe?.enabled !== false
-        ? this.memoryBudget.register(() => this.evictOneStale())
+        ? this.memoryBudget.register(() => this.stale.evictOldest())
         : undefined;
     this.l2 = options.l2 === false ? undefined : options.l2;
     this.source = options.source ?? createSourceId();
@@ -503,7 +496,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       generationEntries: this.generations.size,
       generationBytes: this.generationBytes,
       generationTrackingSaturated: this.generationTrackingSaturated,
-      negativeBytes: this.negativeBytes,
+      negativeBytes: this.negative.bytes,
       eventDedupeBytes: this.seenEventBytes,
       keyRevisionBytes: this.keyRevisionBytes,
       inflightBytes: this.inflightBytes,
@@ -723,7 +716,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       inflightFollowers: this.activeFollowers,
       rejectedFollowers: this.rejectedFollowers,
       staleEntries: this.stale.size,
-      staleBytes: this.staleBytes,
+      staleBytes: this.stale.bytes,
       negativeEntries: this.negative.size,
       invalidationTrusted: this.invalidationTrusted,
     };
@@ -2046,49 +2039,31 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.closed || !this.versionedCacheSafe() || !this.failSafeEnabled(options)) {
       return;
     }
-
-    const staleTtlMs =
-      options.failSafe?.staleTtlMs ?? this.options.failSafe?.staleTtlMs ?? DEFAULT_STALE_TTL_MS;
-
-    if (staleTtlMs <= 0) {
-      return;
-    }
+    const staleTtlMs = this.staleTtlMs(options);
+    if (staleTtlMs <= 0) return;
+    const expiresAt = coarseNow() + staleTtlMs;
 
     const shareable = shared && reusable !== undefined;
-    if (shareable) {
-      const existing = this.stale.get(key);
-      if (existing !== undefined && existing.encoded === reusable) {
-        existing.expiresAt = coarseNow() + staleTtlMs;
-        return;
-      }
-    }
+    if (shareable && this.stale.refresh(key, reusable, expiresAt)) return;
 
     let encoded: Uint8Array;
     try {
       encoded = reusable ?? serializeWithStats(value).buffer;
     } catch {
+      this.stale.remove(key);
       return;
     }
-    this.removeStale(key);
-    const maxEntries = options.failSafe?.maxEntries ?? this.options.failSafe?.maxEntries ?? 1_000;
-    const maxBytes =
-      options.failSafe?.maxBytes ?? this.options.failSafe?.maxBytes ?? 16 * 1024 * 1024;
-    if (maxEntries === 0 || maxBytes === 0) return;
-    const bytes = encoded.byteLength + Buffer.byteLength(String(key)) * 2 + 80;
-    if (bytes > maxBytes) return;
-    if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'stale')) return;
     // Bytes from the built-in L1 are exact-size, unpooled and never written
     // again, so they can be shared. Anything else gets an owned copy so a small
     // view cannot keep a larger allocation alive or be changed by its owner.
-    let owned: Buffer;
-    if (shareable) {
-      owned = encoded as Buffer;
-    } else {
-      owned = Buffer.allocUnsafeSlow(encoded.byteLength);
-      owned.set(encoded);
-    }
-    const entry = { encoded: owned, value: undefined, bytes, expiresAt: coarseNow() + staleTtlMs };
-    this.insertStale(key, entry, maxEntries, maxBytes);
+    const owned = shareable ? (encoded as Buffer) : ownedCopy(encoded);
+    this.stale.store(
+      key,
+      { encoded: owned },
+      encoded.byteLength,
+      expiresAt,
+      this.failSafeLimits(options),
+    );
   }
 
   /**
@@ -2127,24 +2102,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private rememberStaleReference(key: K, value: V, payloadBytes: number): void {
     const options = this.options;
     if (this.closed || !this.versionedCacheSafe() || !this.failSafeEnabled(options)) return;
-    const staleTtlMs = options.failSafe?.staleTtlMs ?? DEFAULT_STALE_TTL_MS;
+    const staleTtlMs = this.staleTtlMs(options);
     if (staleTtlMs <= 0) return;
-
-    const existing = this.stale.get(key);
-    if (existing !== undefined && existing.encoded === undefined && existing.value === value) {
-      existing.expiresAt = coarseNow() + staleTtlMs;
-      return;
-    }
-
-    this.removeStale(key);
-    const maxEntries = options.failSafe?.maxEntries ?? 1_000;
-    const maxBytes = options.failSafe?.maxBytes ?? 16 * 1024 * 1024;
-    if (maxEntries === 0 || maxBytes === 0) return;
-    const bytes = payloadBytes + Buffer.byteLength(String(key)) * 2 + 80;
-    if (bytes > maxBytes) return;
-    if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'stale')) return;
-    const entry = { encoded: undefined, value, bytes, expiresAt: coarseNow() + staleTtlMs };
-    this.insertStale(key, entry, maxEntries, maxBytes);
+    const expiresAt = coarseNow() + staleTtlMs;
+    if (this.stale.refresh(key, value, expiresAt)) return;
+    this.stale.store(key, { value }, payloadBytes, expiresAt, this.failSafeLimits(options));
   }
 
   /**
@@ -2182,49 +2144,42 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const options = this.options;
     if (this.closed || !this.invalidationTrusted || !this.failSafeEnabled(options)) return;
     if (this.memoryBudget !== undefined && this.memoryBudget.pressureState !== 'normal') return;
-    const staleTtlMs = options.failSafe?.staleTtlMs ?? DEFAULT_STALE_TTL_MS;
+    const staleTtlMs = this.staleTtlMs(options);
     if (staleTtlMs <= 0) return;
     const clock = coarseNow();
-    const staleExpiresAt = Math.min(expiresAt, clock) + staleTtlMs;
-    if (staleExpiresAt <= clock) return;
-
-    const maxEntries = options.failSafe?.maxEntries ?? 1_000;
-    const maxBytes = options.failSafe?.maxBytes ?? 16 * 1024 * 1024;
-    if (maxEntries === 0 || maxBytes === 0) return;
-    const bytes = payloadBytes + Buffer.byteLength(String(key)) * 2 + 80;
-    if (bytes > maxBytes) return;
-    this.removeStale(key);
-    if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'stale')) return;
-    const entry: StaleEntry = this.referenceL1
-      ? { encoded: undefined, value: stored, bytes, expiresAt: staleExpiresAt }
-      : { encoded: stored as Buffer, value: undefined, bytes, expiresAt: staleExpiresAt };
-    this.insertStale(key, entry, maxEntries, maxBytes);
+    const usableUntil = Math.min(expiresAt, clock) + staleTtlMs;
+    if (usableUntil <= clock) {
+      this.stale.remove(key);
+      return;
+    }
+    const held = this.referenceL1 ? { value: stored } : { encoded: stored as Buffer };
+    this.stale.store(key, held, payloadBytes, usableUntil, this.failSafeLimits(options));
   }
 
-  /** Add a reserved snapshot, then trim the oldest snapshots to the count and byte limits. */
-  private insertStale(key: K, entry: StaleEntry, maxEntries: number, maxBytes: number): void {
-    this.stale.set(key, entry);
-    this.staleBytes += entry.bytes;
-    while (this.stale.size > maxEntries || this.staleBytes > maxBytes) {
-      const oldest = this.stale.keys().next().value;
-      if (oldest === undefined) break;
-      this.removeStale(oldest);
-    }
+  /** Fail-safe limits for one operation: per-call options, then the cache's, then defaults. */
+  private failSafeLimits(options: CacheOptions): SnapshotLimits {
+    return {
+      maxEntries:
+        options.failSafe?.maxEntries ??
+        this.options.failSafe?.maxEntries ??
+        DEFAULT_FAIL_SAFE_MAX_ENTRIES,
+      maxBytes:
+        options.failSafe?.maxBytes ??
+        this.options.failSafe?.maxBytes ??
+        DEFAULT_FAIL_SAFE_MAX_BYTES,
+    };
+  }
+
+  private staleTtlMs(options: CacheOptions): number {
+    return (
+      options.failSafe?.staleTtlMs ?? this.options.failSafe?.staleTtlMs ?? DEFAULT_STALE_TTL_MS
+    );
   }
 
   private getStale(key: K): V | undefined {
     if (this.closed || !this.versionedCacheSafe() || !this.invalidationTrusted) return undefined;
-    const entry = this.stale.get(key);
-
-    if (!entry) {
-      return undefined;
-    }
-
-    if (entry.expiresAt <= coarseNow()) {
-      this.removeStale(key);
-      return undefined;
-    }
-
+    const entry = this.stale.get(key, coarseNow());
+    if (entry === undefined) return undefined;
     return entry.encoded === undefined ? (entry.value as V) : this.decodeValue(entry.encoded);
   }
 
@@ -2234,25 +2189,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private removeStale(key: K): void {
-    const entry = this.stale.get(key);
-    if (entry) {
-      this.staleBytes -= entry.bytes;
-      this.memoryBudget?.release(entry.bytes, 'stale');
-    }
-    this.stale.delete(key);
+    this.stale.remove(key);
   }
 
   private clearStale(): void {
-    if (this.staleBytes > 0) this.memoryBudget?.release(this.staleBytes, 'stale');
     this.stale.clear();
-    this.staleBytes = 0;
-  }
-
-  private evictOneStale(): boolean {
-    const oldest = this.stale.keys().next().value;
-    if (oldest === undefined) return false;
-    this.removeStale(oldest);
-    return true;
   }
 
   private isEncodedStore(store: CacheStore<K, V> | undefined): store is EncodedCacheStore<K, V> {
@@ -2400,18 +2341,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private hasNegative(key: K): boolean {
     if (this.negative.size === 0) return false;
     if (this.closed || !this.versionedCacheSafe() || !this.invalidationTrusted) return false;
-    const entry = this.negative.get(key);
-
-    if (!entry) {
-      return false;
-    }
-
-    if (entry.expiresAt <= Date.now()) {
-      this.removeNegative(key);
-      return false;
-    }
-
-    return true;
+    return this.negative.has(key, Date.now());
   }
 
   private setNegative(key: K, options: CacheOptions): void {
@@ -2419,55 +2349,23 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (options.negativeCache?.enabled === false || this.options.negativeCache?.enabled === false) {
       return;
     }
-
     const ttlMs =
       options.negativeCache?.ttlMs ?? this.options.negativeCache?.ttlMs ?? DEFAULT_NEGATIVE_TTL_MS;
-
-    if (ttlMs <= 0) {
-      return;
-    }
-
+    if (ttlMs <= 0) return;
     const maxEntries =
       options.negativeCache?.maxEntries ??
       this.options.negativeCache?.maxEntries ??
       DEFAULT_NEGATIVE_MAX_ENTRIES;
-    if (maxEntries === 0) return;
-
-    while (maxEntries !== undefined && this.negative.size >= maxEntries) {
-      const oldestKey = this.negative.keys().next().value;
-
-      if (oldestKey === undefined) {
-        break;
-      }
-
-      this.removeNegative(oldestKey);
+    if (this.negative.remember(key, Date.now() + ttlMs, this.keyMetadataBytes(key), maxEntries)) {
+      this.emit({ type: 'negative:set', key, ttlMs });
     }
-
-    const bytes = this.keyMetadataBytes(key);
-    if (bytes > MAX_AUXILIARY_MAP_BYTES) return;
-    this.removeNegative(key);
-    while (this.negativeBytes + bytes > MAX_AUXILIARY_MAP_BYTES) {
-      const oldestKey = this.negative.keys().next().value;
-      if (oldestKey === undefined) break;
-      this.removeNegative(oldestKey);
-    }
-    if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'coordination-metadata')) return;
-    this.negative.set(key, { expiresAt: Date.now() + ttlMs, bytes });
-    this.negativeBytes += bytes;
-    this.emit({ type: 'negative:set', key, ttlMs });
   }
 
   private removeNegative(key: K): void {
-    const entry = this.negative.get(key);
-    if (!entry) return;
-    this.negativeBytes -= entry.bytes;
-    this.memoryBudget?.release(entry.bytes, 'coordination-metadata');
-    this.negative.delete(key);
+    this.negative.remove(key);
   }
 
   private clearNegative(): void {
-    this.memoryBudget?.release(this.negativeBytes, 'coordination-metadata');
-    this.negativeBytes = 0;
     this.negative.clear();
   }
 
@@ -2913,6 +2811,13 @@ function unmodifiedMemoryStore<K extends CacheKey, V>(
     store.has === builtIn.has &&
     store.setEncoded === builtIn.setEncoded;
   return unmodified ? (store as MemoryStore<K, V>) : undefined;
+}
+
+/** An exact-size, unpooled copy, so a small view cannot keep a larger allocation alive. */
+function ownedCopy(bytes: Uint8Array): Buffer {
+  const owned = Buffer.allocUnsafeSlow(bytes.byteLength);
+  owned.set(bytes);
+  return owned;
 }
 
 function createSourceId(): string {
