@@ -36,6 +36,7 @@ from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed o
 | §6 Phase 2 (partial) | `FailSafeStore`, `NegativeCache`, `TagTokens`, `LeaseWaiters` and L1 inspection extracted into their own modules. |
 | §8.6 lock waits | Waiters wake on the owner's `set` broadcast or a lease announcement (`del` with `leases`), sent only when Redis saw a waiter; polling reconciles every `reconcileMs`; each poll is one read-and-acquire round trip. |
 | Optimization round | Measured A/B against the previous commit: read-through −55% (Zipf) / −58% (miss), inserts −35%, memory per entry −21% / −12%. Timer-free loader timeouts (`loadTimeout.ts`), three async frames per miss, synchronous L1 writes, hashed key revisions (`keyRevisions.ts`), O(1) ghost queue (`ghostQueue.ts`) and fail-safe eviction ring, `MemoryStore.setSync`. Competitor sources and notes in `research/competitors/`. |
+| §8.8 small encoded values | Done differently from the planned slab: records of up to 2 KiB are one-byte strings (16-byte header, no ArrayBuffer), decoded through a shared scratch buffer. 276 → 76 bytes per entry (LRU), inserts −37%, reads unchanged. No allocator and no fragmentation, and records stay immutable, so snapshots can still share them. |
 | Limits removed | The cache's TTL reaches L2 (it did not); `earlyRefresh` uses the TTL actually written; `maxProcessMemory` defaults to effective memory and writes check RSS; reference-mode sizes from a V8 layout model checked against measured heap; tags requested must be stored, `tagCheckMs` without a bus, last-known tokens during an L2 outage, bounded token map. |
 | §9.5 conformance | `lazy-layers-cache/testing`: store, event bus and policy kits; every built-in adapter passes them. |
 
@@ -73,7 +74,7 @@ from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed o
 ### Remaining
 
 - Finish splitting `src/cache/hybridCache.ts` (§6 Phase 2) and resolve per-call options once (`ResolvedOptions`).
-- Off-loop compression for large values (§8.4). Slab storage for small encoded values (§8.8): encoded mode costs about 350 bytes per entry against about 70 for `lru-cache`.
+- Off-loop compression for large values (§8.4).
 - Wave 2 and 3 features (§10): adaptive TTL, L2 read
   auto-batching, OpenTelemetry package, more stores, Redis Cluster certification, sizing advice.
 - Multi-instance benchmark scenarios and the deterministic simulation harness (§13.3).
