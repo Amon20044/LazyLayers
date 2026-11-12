@@ -5,6 +5,7 @@ import type { DeleteEvent, SetEvent } from '../types/event.types.js';
 import type {
   AtomicPublishStore,
   AtomicPublicationResult,
+  LeaseReleaseResult,
   LeaseReadStore,
   CacheCodecOptions,
   CacheKey,
@@ -38,6 +39,7 @@ import {
   DEFAULT_NEGATIVE_MAX_ENTRIES,
   DEFAULT_NEGATIVE_TTL_MS,
   DEFAULT_STALE_TTL_MS,
+  DEFAULT_TAG_CHECK_MS,
 } from './defaults.js';
 import {
   DEFAULT_ORIGIN_MAX_CONCURRENT,
@@ -73,9 +75,12 @@ import {
   storeReference,
   storeTrustedEncoded,
 } from './memoryStore.js';
+import { TagTokens } from './tagTokens.js';
+import { LeaseWaiters } from './leaseWaiters.js';
 import {
   isTaggedRecord,
   newTagToken,
+  stampCovers,
   TAG_TOKEN_TTL_MS,
   type TagStamp,
   tagKey,
@@ -120,6 +125,10 @@ interface MutationGuard<K extends CacheKey> {
   publicationAllowed?: boolean;
   /** Set when the store released the lease while publishing, so it is not released again. */
   leaseReleased?: boolean;
+  /** False when the store saw nobody wait for the lease; undefined when it cannot tell. */
+  leaseWaited?: boolean;
+  /** Set once a `set` broadcast for this load went out, which also wakes waiting peers. */
+  peersNotified?: boolean;
 }
 
 /** Closing is terminal; statistics remain available for shutdown diagnostics. */
@@ -140,6 +149,12 @@ export class InflightOverloadError extends Error {
 }
 
 const MAX_GENERATION_ENTRIES = 10_000;
+
+/**
+ * With an event bus, a waiter reads the key again every this many polls'
+ * worth of time, in case the notification that should wake it is lost.
+ */
+const RECONCILE_POLLS = 4;
 const MAX_GENERATION_BYTES = 2 * 1024 * 1024;
 const MAX_AUXILIARY_MAP_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MAX_WAITERS = 10_000;
@@ -239,6 +254,16 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
   broadcastSet?: boolean;
   broadcastSetMaxBytes?: number;
   /**
+   * With a shared L2 and no event bus, how long this cache trusts a tag token
+   * it has read, in milliseconds: other instances see an `invalidateTags`
+   * within this time. Tags in steady use are read again in the background
+   * before it runs out, so reads do not wait for it. 0 reads the tokens
+   * before every read of a tagged value. Default 1000, or the L1 TTL when
+   * shorter. A trusted event bus announces each invalidation, so with one the
+   * tokens are trusted until it does.
+   */
+  tagCheckMs?: number;
+  /**
    * Enable the live observability dashboard. `true` uses defaults: a server on
    * 127.0.0.1:7077 at `/__lazylayers`, protected by a random token printed at
    * startup unless credentials are configured. Pass an options object to
@@ -268,11 +293,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private readonly l2CircuitBreaker: CircuitBreaker;
   private readonly eventBusCircuitBreaker: CircuitBreaker;
   /** The token of each tag as last read from L2 or set here. See `invalidateTags`. */
-  private readonly tagTokens = new Map<string, { token: string; readAt: number }>();
-  /** Bumped by every tag invalidation, so a token read that raced one is not remembered. */
-  private tagInvalidations = 0;
+  private readonly tagTokens: TagTokens;
+  /** How long a tag token read from L2 is trusted without an event bus. See `tagCheckMs`. */
+  private readonly tagCheckMs: number;
   /** True once this cache has seen a tag, so `has()` must check tags. */
   private tagsInUse = false;
+  /** Callers waiting for another instance's load, woken when its lease is free. */
+  private readonly leaseWaiters = new LeaseWaiters();
   /** Fail-safe snapshots: values kept after they leave the cache, for when the origin fails. */
   private readonly stale: FailSafeStore<K>;
   private readonly memoryBudget?: MemoryBudget;
@@ -327,6 +354,18 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
     configureCacheLogger(options.logging);
     this.log = new CacheLog(options.logger);
+    if (
+      options.tagCheckMs !== undefined &&
+      (!Number.isFinite(options.tagCheckMs) || options.tagCheckMs < 0)
+    ) {
+      throw new RangeError('tagCheckMs must be a finite number of milliseconds, 0 or more');
+    }
+    this.tagCheckMs =
+      options.tagCheckMs ?? Math.min(DEFAULT_TAG_CHECK_MS, this.resolveTtlMs({}, 'L1'));
+    this.tagTokens = new TagTokens({
+      checkMs: () => this.tagTokenCheckMs(),
+      read: (tags) => this.readTagTokens(tags),
+    });
     this.ownsL1 = options.l1 === undefined;
     this.l1 = options.l1 === false ? undefined : (options.l1 ?? new MemoryStore<K, V>(options));
     this.syncL1 = unmodifiedMemoryStore(this.l1);
@@ -410,11 +449,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           try {
             if (event.type === 'del') {
               await this.applyRemoteDelete(event, eventId);
+              this.wakeLeaseWaiters(event.keys, event.leases);
               return;
             }
 
             if (event.type === 'set') {
               await this.applyRemoteSet(event, eventId);
+              this.wakeLeaseWaiters(event.keys);
               return;
             }
 
@@ -613,6 +654,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.closed = true;
     this.mutationEpoch += 1;
     this.invalidationRevision += 1;
+    this.tagTokens.close();
     // Reject queued origin work with its established gate error before aborting
     // the active leaders' cooperative cancellation signals.
     this.originGate.close();
@@ -742,10 +784,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         () => {
           if (!this.isCurrent(guard)) return Promise.resolve();
           if (encodedL2 && l2EncodedStore)
-            return this.l2.setEncoded(storageKey, encodedL2, options);
+            return this.l2.setEncoded(storageKey, encodedL2, this.withL2Ttl(options));
           // A store of decoded values cannot keep tags: remove the old value instead.
           if (stamp !== undefined) return this.l2?.delete(storageKey) ?? Promise.resolve();
-          return this.l2?.set(storageKey, value, options) ?? Promise.resolve();
+          return this.l2?.set(storageKey, value, this.withL2Ttl(options)) ?? Promise.resolve();
         },
         undefined,
         encodedL2?.byteLength ?? 0,
@@ -775,8 +817,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   /**
    * The body of `get`. With `lease`, an L2 miss also takes the key's lease.
    * `l1Checked`: the caller has just found no usable entry in the built-in L1.
+   * `tags`: tags the read asks for; a value stored without all of them is a miss.
    */
-  private async readKey(key: K, lease?: ReadLease<K>, l1Checked = false): Promise<V | undefined> {
+  private async readKey(
+    key: K,
+    lease?: ReadLease<K>,
+    l1Checked = false,
+    tags?: unknown,
+  ): Promise<V | undefined> {
     if (!this.versionedCacheSafe()) return undefined;
 
     // Fast path: a synchronous L1 hit. Nothing can interleave with a read that
@@ -785,19 +833,44 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (!l1Checked && local !== undefined && this.invalidationTrusted && !this.hasNegative(key)) {
       const storageKey = this.toStorageKey(key);
       const value = local.getSync(storageKey);
-      if (value !== undefined && this.l1TagsCurrent(local, storageKey)) {
-        this.recordL1Hit(key, value, local.lastReadBuffer);
-        return value;
+      if (value !== undefined) {
+        const state = this.l1TagState(local, storageKey, tags);
+        if (state === true) {
+          this.recordL1Hit(key, value, local.lastReadBuffer);
+          return value;
+        }
+        if (state === undefined) {
+          const verified = await this.verifyL1Tags(key, local, storageKey);
+          if (verified !== undefined) return verified;
+        }
       }
       l1Checked = true;
     }
 
     const guard = this.observeKey(key);
     try {
-      return await this.readValue(key, guard, l1Checked, lease);
+      return await this.readValue(key, guard, l1Checked, lease, tags);
     } finally {
       this.releaseKey(guard);
     }
+  }
+
+  /**
+   * The L1 entry just read, once the tokens of its tags have been read from
+   * L2 and are still the ones it was stored under. Undefined when one is
+   * outdated, or when the entry changed while they were read.
+   */
+  private async verifyL1Tags(
+    key: K,
+    local: MemoryStore<K, V>,
+    storageKey: K,
+  ): Promise<V | undefined> {
+    const stamp = local.lastReadTags as TagStamp;
+    if (!(await this.tagStampCurrent(stamp)) || !this.invalidationTrusted) return undefined;
+    const value = local.getSync(storageKey);
+    if (value === undefined || local.lastReadTags !== stamp) return undefined;
+    this.recordL1Hit(key, value, local.lastReadBuffer);
+    return value;
   }
 
   /**
@@ -817,7 +890,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.hasNegative(key)) return undefined;
     const storageKey = this.toStorageKey(key);
     const value = local.getSync(storageKey);
-    if (value === undefined || !this.l1TagsCurrent(local, storageKey)) return undefined;
+    if (value === undefined || this.l1TagState(local, storageKey) !== true) return undefined;
     this.recordL1Hit(key, value, local.lastReadBuffer);
     return value;
   }
@@ -862,6 +935,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     guard: MutationGuard<K>,
     l1Checked = false,
     lease?: ReadLease<K>,
+    tags?: unknown,
   ): Promise<V | undefined> {
     if (this.invalidationTrusted && this.hasNegative(key)) {
       this.emit({ type: 'miss', key, level: 'negative' });
@@ -892,7 +966,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         await this.l1.delete(storageKey);
       }
 
-      if (l1Value !== undefined) {
+      // An L1 other than the built-in one never holds tagged values.
+      if (l1Value !== undefined && stampCovers(undefined, tags)) {
         if (!this.isCurrent(guard) || !this.invalidationTrusted) return l1Value;
         this.rememberStale(key, l1Value, this.options, l1Encoded?.buffer);
         if (this.hasEventListeners()) this.emit({ type: 'hit', key, level: 'L1' });
@@ -933,6 +1008,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       },
       undefined,
     );
+    // A value read for tags it was not stored with is loaded again, with them.
+    if (l2Value !== undefined && !stampCovers(stamp, tags)) l2Value = undefined;
     // A tagged value is served only while every one of its tags is current.
     if (l2Value !== undefined && stamp !== undefined && !(await this.tagStampCurrent(stamp))) {
       l2Value = undefined;
@@ -999,16 +1076,18 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     ) {
       const storageKey = this.toStorageKey(key);
       const value = local.getSync(storageKey);
-      if (value !== undefined && this.l1TagsCurrent(local, storageKey)) {
+      const state = value === undefined ? false : this.l1TagState(local, storageKey, options.tags);
+      if (state === true) {
         const refreshAt = local.lastReadRefreshAt;
-        this.recordL1Hit(key, value, local.lastReadBuffer);
+        this.recordL1Hit(key, value as V, local.lastReadBuffer);
         if (refreshAt !== 0 && coalesce && refreshAt <= coarseNow()) {
           this.refreshEarly(key, loader, options);
         }
-        return value;
+        return value as V;
       }
-      // The read-through does not look again; that would also count the miss twice.
-      l1Checked = true;
+      // The read-through does not look again, which would count the miss
+      // twice, unless the entry's tags' tokens must be read before it is served.
+      l1Checked = state === false;
     }
 
     // A read or load already in progress for this key: share it.
@@ -1082,7 +1161,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const lease = this.leaseForRead(options);
     let handedOver = false;
     try {
-      const cached = await this.readKey(key, lease, l1Checked);
+      const cached = await this.readKey(key, lease, l1Checked, options.tags);
       if (cached !== undefined) return cached;
       if (this.closed) throw new OriginLoadClosedError();
 
@@ -1161,6 +1240,47 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const storageKey = lease.storageKey as K;
     if (!supportsDistributedLock(l2)) return;
     void this.runL2('releaseLock', storageKey, () => l2.releaseLock(storageKey, lease.token));
+  }
+
+  /**
+   * True when peers announce here that a lease is free: over a subscribed,
+   * trusted event bus. Waiters then rely on the announcement and poll less.
+   */
+  private leaseNotificationsArrive(): boolean {
+    return (
+      this.options.eventBus !== undefined &&
+      this.options.subscribeToEvents !== false &&
+      this.invalidationTrusted
+    );
+  }
+
+  /**
+   * The lease of `key` was released after a load: wake the callers waiting
+   * for it on this instance, and tell peers over the bus, unless the load's
+   * `set` broadcast already did or the store saw nobody wait.
+   */
+  private announceLeaseFree(key: K, guard: MutationGuard<K>): void {
+    const name = String(key);
+    this.leaseWaiters.wake(name);
+    if (this.closed || this.options.eventBus === undefined) return;
+    if (guard.peersNotified === true || guard.leaseWaited === false) return;
+    // A delete of no keys: releases that do not know `leases` ignore it.
+    void this.publishInvalidation({
+      id: createEventId(),
+      type: 'del',
+      keys: [],
+      keyTypes: [],
+      leases: [name],
+      source: this.source,
+      ts: Date.now(),
+    }).catch(() => {});
+  }
+
+  /** A peer stored, deleted or released these keys: wake whoever waits for them here. */
+  private wakeLeaseWaiters(keys: readonly string[], leases?: readonly string[]): void {
+    if (this.leaseWaiters.size === 0) return;
+    for (const key of keys) this.leaseWaiters.wake(key);
+    if (leases !== undefined) for (const key of leases) this.leaseWaiters.wake(key);
   }
 
   private lockTtlMs(options: CacheOptions): number {
@@ -1280,11 +1400,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const list = validateTags(tags, Number.POSITIVE_INFINITY);
     if (list.length === 0) return;
     this.tagsInUse = true;
-    this.tagInvalidations += 1;
-    const clock = coarseNow();
     const tokens = list.map((tag) => {
       const token = newTagToken();
-      this.tagTokens.set(tag, { token, readAt: clock });
+      this.tagTokens.replace(tag, token);
       return token;
     });
     const l2 = this.l2;
@@ -1311,21 +1429,31 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     });
   }
 
-  /** Whether the L1 entry just read by `getSync` may be served, by its tags. */
-  private l1TagsCurrent(local: MemoryStore<K, V>, storageKey: K): boolean {
+  /**
+   * Whether the L1 entry just read by `getSync` may be served, by its tags:
+   * true when it may; false when it may not, because it lacks a tag in
+   * `requested` or one of its tags was invalidated; undefined when the tokens
+   * of its tags must first be read from L2.
+   */
+  private l1TagState(
+    local: MemoryStore<K, V>,
+    storageKey: K,
+    requested?: unknown,
+  ): boolean | undefined {
     const stamp = local.lastReadTags;
+    if (!stampCovers(stamp, requested)) return false;
     if (stamp === undefined) return true;
     this.tagsInUse = true;
     const state = this.tagStampState(stamp);
-    // Outdated for good: free it. Unknown: the slow path reads the tokens.
+    // Outdated for good: free it.
     if (state === false) void local.delete(storageKey).catch(() => {});
-    return state === true;
+    return state;
   }
 
   /** True when every tag of `stamp` is current, false when one is not, undefined when unknown here. */
   private tagStampState(stamp: TagStamp): boolean | undefined {
     for (let index = 0; index < stamp.tags.length; index++) {
-      const token = this.cachedTagToken(stamp.tags[index] as string);
+      const token = this.tagTokens.current(stamp.tags[index] as string);
       if (token === undefined) return undefined;
       if (token !== stamp.tokens[index]) return false;
     }
@@ -1342,30 +1470,37 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   /**
    * The current token of every tag, read from L2 when not known here and
-   * created when missing. Undefined when L2 could not be read: the caller must
-   * then not store a tagged value.
+   * created when missing. When L2 cannot be read, the last token known here
+   * is used, since nothing newer can be learned. Undefined when even that is
+   * missing: the caller must then not store a tagged value.
    */
   private async captureTagStamp(tags: readonly string[]): Promise<TagStamp | undefined> {
     this.tagsInUse = true;
     const tokens: string[] = new Array(tags.length);
     const unknown: number[] = [];
     for (let index = 0; index < tags.length; index++) {
-      const token = this.cachedTagToken(tags[index] as string);
+      const token = this.tagTokens.current(tags[index] as string);
       if (token === undefined) unknown.push(index);
       else tokens[index] = token;
     }
     if (unknown.length > 0) {
-      const invalidations = this.tagInvalidations;
+      const version = this.tagTokens.version;
       const read = await this.readTagTokens(unknown.map((index) => tags[index] as string));
-      if (read === undefined) return undefined;
+      if (read === undefined) {
+        for (const index of unknown) {
+          const token = this.tagTokens.lastKnown(tags[index] as string);
+          if (token === undefined) return undefined;
+          tokens[index] = token;
+        }
+        return { tags, tokens };
+      }
       // A token read while a tag was invalidated may be the old one: use it
       // for this stamp, which is then outdated, but do not remember it.
-      const remember = invalidations === this.tagInvalidations;
-      const clock = coarseNow();
+      const remember = version === this.tagTokens.version;
       for (const [position, index] of unknown.entries()) {
         const token = read[position] as string;
         tokens[index] = token;
-        if (remember) this.tagTokens.set(tags[index] as string, { token, readAt: clock });
+        if (remember) this.tagTokens.remember(tags[index] as string, token);
       }
     }
     return { tags, tokens };
@@ -1406,22 +1541,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   /**
-   * A tag's token as known here, or undefined. With a shared L2 and no
-   * trusted bus to announce invalidations, a token read from L2 is trusted for
-   * one L1 TTL, the same bound as any L1 entry without a bus.
+   * How long a token known here may be trusted: `tagCheckMs` when it lives
+   * in a shared L2 and no trusted bus announces invalidations; otherwise
+   * undefined, as this cache hears of every change.
    */
-  private cachedTagToken(tag: string): string | undefined {
-    const entry = this.tagTokens.get(tag);
-    if (entry === undefined) return undefined;
-    if (
-      this.isEncodedStore(this.l2) &&
-      !this.tagInvalidationsArrive() &&
-      coarseNow() - entry.readAt > this.resolveTtlMs({}, 'L1')
-    ) {
-      this.tagTokens.delete(tag);
-      return undefined;
-    }
-    return entry.token;
+  private tagTokenCheckMs(): number | undefined {
+    return this.isEncodedStore(this.l2) && !this.tagInvalidationsArrive()
+      ? this.tagCheckMs
+      : undefined;
   }
 
   /** True when peers announce tag invalidations here over a trusted event bus. */
@@ -1436,17 +1563,15 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   /** A peer invalidated `tag`. */
   private applyRemoteTagInvalidation(tag: string): void {
     this.tagsInUse = true;
-    this.tagInvalidations += 1;
     // With a shared L2 the new token is read from there when next needed.
     // Otherwise tokens are local, and any new one invalidates the old entries.
-    if (this.isEncodedStore(this.l2)) this.tagTokens.delete(tag);
-    else this.tagTokens.set(tag, { token: newTagToken(), readAt: coarseNow() });
+    this.tagTokens.replace(tag, this.isEncodedStore(this.l2) ? undefined : newTagToken());
   }
 
   /** Forget tokens read from L2, which may have changed while invalidations were missed. */
   private forgetTagTokens(): void {
-    this.tagInvalidations += 1;
-    if (this.isEncodedStore(this.l2)) this.tagTokens.clear();
+    if (this.isEncodedStore(this.l2)) this.tagTokens.forget();
+    else this.tagTokens.version += 1;
   }
 
   /** Write L1 and attach `stamp`; a tagged value is kept only by the built-in L1. */
@@ -1478,7 +1603,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return this.decodeValue(tagged.record);
   }
 
-  /** The TTL a write with `options` uses on `level`: per call, then the cache's, then the default. */
+  /**
+   * The TTL a write with `options` uses on `level`: per call, then the
+   * cache's, then, for L2, the store's own default, then the package default.
+   */
   private resolveTtlMs(options: CacheOptions, level: 'L1' | 'L2'): number {
     const own = this.options;
     return (
@@ -1486,8 +1614,21 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       options.ttlMs ??
       own.levels?.[level]?.ttlMs ??
       own.ttlMs ??
+      (level === 'L2' ? this.l2?.defaultTtlMs : undefined) ??
       DEFAULT_CACHE_TTL_MS
     );
+  }
+
+  /**
+   * `options` for an L2 write. When the call sets no TTL, the cache's own L2
+   * TTL is passed on, so the store applies the TTL the cache resolved
+   * instead of falling back to its own default.
+   */
+  private withL2Ttl(options: CacheOptions): CacheOptions {
+    if (options.levels?.L2?.ttlMs !== undefined || options.ttlMs !== undefined) return options;
+    const ttlMs = this.options.levels?.L2?.ttlMs ?? this.options.ttlMs;
+    if (ttlMs === undefined) return options;
+    return { ...options, levels: { ...options.levels, L2: { ...options.levels?.L2, ttlMs } } };
   }
 
   /** Scale this write's TTLs by one random factor when `ttlJitter` is set. */
@@ -1549,7 +1690,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   ): Promise<(V | undefined)[]> {
     this.ensureOpen();
     validateCacheBudgets(options);
-    const results = await this.getMany(keys);
+    const tags = options.tags;
+    const results =
+      tags === undefined
+        ? await this.getMany(keys)
+        : await mapInBatches(keys, (key) => this.readKey(key, undefined, false, tags));
     const pending = new Map<K, Promise<V | undefined>>();
     const toLoad: K[] = [];
 
@@ -1896,7 +2041,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         const record = stamp === undefined ? encodedL2 : wrapTaggedRecord(stamp, encodedL2);
         // Publish and release the lease in one operation where the store can.
         const publishAndRelease = atomicPublisher.publishAndRelease?.bind(atomicPublisher);
-        const publication = await this.runL2<AtomicPublicationResult | undefined>(
+        const released = await this.runL2<LeaseReleaseResult | undefined>(
           'publishIfOwner',
           guard.storageKey,
           () =>
@@ -1905,16 +2050,19 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
                   guard.storageKey,
                   ownerToken,
                   record,
-                  options,
+                  this.withL2Ttl(options),
                 )
               : Promise.resolve(undefined),
           undefined,
           encodedL2.byteLength,
         );
         // Released by the store, or never ours: nothing is left to release.
-        if (publishAndRelease !== undefined && publication !== undefined) {
+        if (publishAndRelease !== undefined && released !== undefined) {
           guard.leaseReleased = true;
         }
+        if (released === 'published-unwaited') guard.leaseWaited = false;
+        const publication: AtomicPublicationResult | undefined =
+          released === 'published-unwaited' ? 'published' : released;
 
         if (publication === 'not-owner') {
           /* A clean rejection is not a Redis outage. Re-read the winner when
@@ -2030,6 +2178,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         });
       } else {
         this.emit({ type: 'set:broadcast', key });
+        guard.peersNotified = true;
         await this.publishInvalidation(event);
       }
     }
@@ -2101,6 +2250,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       options.distributedLock?.pollMs ??
       this.options.distributedLock?.pollMs ??
       DEFAULT_LOCK_POLL_MS;
+    const reconcileMs =
+      options.distributedLock?.reconcileMs ??
+      this.options.distributedLock?.reconcileMs ??
+      pollMs * RECONCILE_POLLS;
     const waitTimeoutMs = this.getLockWaitTimeoutMs(options);
     const onTimeout =
       options.distributedLock?.onTimeout ?? this.options.distributedLock?.onTimeout ?? 'throw';
@@ -2110,21 +2263,26 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       !Number.isFinite(waitTimeoutMs) ||
       waitTimeoutMs < 0 ||
       !Number.isFinite(pollMs) ||
-      pollMs <= 0
+      pollMs <= 0 ||
+      !Number.isFinite(reconcileMs) ||
+      reconcileMs <= 0
     ) {
       throw new RangeError(
-        'Distributed lock ttlMs and pollMs must be positive and finite, and waitTimeoutMs must be non-negative and finite',
+        'Distributed lock ttlMs, pollMs and reconcileMs must be positive and finite, and waitTimeoutMs must be non-negative and finite',
       );
     }
     // What the read-through's own read found out about the lease, when it
     // applies to this storage key and TTL: the first round skips acquiring.
-    let known =
+    let known: ReadLease<K>['state'] =
       readLease?.state !== undefined &&
       readLease.storageKey === storageKey &&
       readLease.ttlMs === lockTtlMs
         ? readLease.state
         : undefined;
-    const token = known === 'acquired' && readLease ? readLease.token : createEventId();
+    // The read whose lease the next round adopts: the read-through's at first,
+    // then a waiter's own read once it finds the lease free.
+    let held = readLease;
+    let token = known === 'acquired' && held ? held.token : createEventId();
     const waitUntil = performance.now() + waitTimeoutMs;
     let contended = false;
 
@@ -2132,7 +2290,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       controller.signal.throwIfAborted();
       this.ensureOpen();
       const fromRead = known === 'acquired';
-      const acquiredAt = fromRead && readLease ? readLease.acquiredAt : Date.now();
+      const acquiredAt = fromRead && held ? held.acquiredAt : Date.now();
       const acquired =
         known === 'pending'
           ? undefined
@@ -2148,7 +2306,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
       if (acquired) {
         // From here the lease is released by this loop.
-        if (fromRead && readLease) readLease.adopted = true;
+        if (fromRead && held) held.adopted = true;
         const lease = maintainLock(
           key,
           lockTtlMs,
@@ -2195,6 +2353,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           if (guard.leaseReleased !== true) {
             await this.runL2('releaseLock', storageKey, () => l2.releaseLock(storageKey, token));
           }
+          this.announceLeaseFree(key, guard);
         }
       }
 
@@ -2213,12 +2372,38 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         const waiting: RefreshingOptions = { ...options, [EARLY_REFRESH]: false };
         options = waiting;
       }
+      // Sleep until the lease is announced free, or until the next poll. With
+      // a bus the announcement is what wakes a waiter, and polling only
+      // reconciles a lost one.
       const remainingMs = waitUntil - performance.now();
-      if (remainingMs > 0) await sleep(Math.min(pollMs, remainingMs), controller.signal);
+      if (remainingMs > 0) {
+        const intervalMs = this.leaseNotificationsArrive() ? reconcileMs : pollMs;
+        await this.leaseWaiters.wait(
+          String(key),
+          Math.min(intervalMs, remainingMs),
+          controller.signal,
+        );
+      }
 
-      const cached = await this.get(key);
+      // Read the key, and where the store can, take the lease in the same
+      // operation when it is free: one round trip per poll.
+      const poll = this.leaseForRead(options);
+      const cached = await this.readKey(key, poll, false, options.tags);
+      if (poll !== undefined) poll.decided = true;
       if (cached !== undefined) return cached;
-      if (this.hasNegative(key)) return undefined;
+      if (this.hasNegative(key)) {
+        this.dropLease(poll);
+        return undefined;
+      }
+      if (poll?.state === 'acquired' && poll.storageKey === storageKey) {
+        held = poll;
+        token = poll.token;
+        known = 'acquired';
+        continue;
+      }
+      // A read whose reply was lost may have taken the lease: give it back.
+      this.dropLease(poll);
+      if (poll?.state === 'contended') known = 'contended';
       if (performance.now() >= waitUntil) break;
     }
 
@@ -3531,22 +3716,6 @@ function batchResultToMap<K, V>(
     return new Map(keys.map((key, index) => [key, result[index]]));
   }
   throw new TypeError('A batch loader must return a Map or an array');
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-      reject(signal?.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', abort);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', abort, { once: true });
-  });
 }
 
 /**

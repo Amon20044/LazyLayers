@@ -38,6 +38,8 @@ Two things to know about it before you rely on it:
 
 <ParamField path="del" type="InvalidationEvent">
   Published by `delete`. Carries `keys` and a per-key `generation`. The publisher deletes shared L2; a peer drops each key from local L1, the negative cache, the stale copy and any in-flight promise.
+
+  Two kinds use reserved forms. `invalidateTags` publishes the reserved keys `__lazy-layers:tag:<tag>`. A server that finished a load others were waiting for, without a `set` broadcast to wake them, publishes a `del` with no keys and a `leases` list naming the key, so waiters read it at once. Releases before 8.0 delete keys they never hold, or none, and carry on.
 </ParamField>
 
 <ParamField path="pattern" type="InvalidationEvent">

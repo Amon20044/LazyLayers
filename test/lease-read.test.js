@@ -102,7 +102,10 @@ test('a lease taken by the read is released when the read-through serves a stale
   assert.ok(refreshedAt !== undefined, 'the background refresh ran');
   // Without the release it would wait for its own lease until the timeout.
   assert.ok(refreshedAt - started < 500);
-  await sleep(10);
+  // The refresh publishes after its loader returns; wait for it to finish.
+  for (let attempt = 0; attempt < 100 && cache.runtimeGauges().inflightKeys > 0; attempt += 1) {
+    await sleep(5);
+  }
   assert.equal(await cache.get('k'), 'new');
 });
 

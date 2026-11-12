@@ -115,6 +115,21 @@ never more than 4.5 points more. Set `levels: { L1: { policy: 'lru' } }` to keep
   `MemoryBudgetSnapshot.target` values therefore differ from 0.7's.
 - **`maxMemory` above 75% of effective memory** is lowered to 75%, with a warning. 0.7 accepted up
   to 100%. `MemoryBudget.requestedMaxMemory` keeps the configured value.
+- **`maxProcessMemory` defaults to effective memory.** With nothing configured, the cache now
+  shrinks when the process's RSS passes 90% of the container limit (or host memory), and writes
+  check RSS as well as the V8 heap. `MemoryBudget.maxProcessMemory` reports the limit in use.
+- **The cache's TTL reaches L2.** In 0.7, `new HybridCache({ ttlMs, l2: new RedisStore(redis) })`
+  wrote Redis entries with the store's own TTL (one hour by default) unless each call passed one.
+  The cache now passes the TTL it resolved with every L2 write, as documented. If you set `ttlMs`
+  on the cache for L1 only and a longer one on the store, move the cache's to `levels.L1.ttlMs`,
+  or set `levels.L2.ttlMs` on the cache.
+- **Reference-mode sizes.** Reference-mode values are charged their heap size from a model of V8's
+  object layout. Objects with many short fields and dictionary-mode objects are charged more than
+  before, plain integer arrays and wide objects less, so the same `maxMemory` holds a different
+  number of entries.
+- **Custom stores implementing `publishAndRelease`** (new in 8.0) may return
+  `'published-unwaited'` when they know nobody waited for the lease. Returning `'published'`
+  remains correct.
 
 ## 7. New, opt-in
 
@@ -123,11 +138,12 @@ None of these change behaviour until you use them.
 | Feature | How |
 | --- | --- |
 | LRU, SIEVE or your own eviction policy | `levels: { L1: { policy: 'lru' } }` |
-| Reference value mode (no decode on L1 hits) | `levels: { L1: { valueMode: 'reference' } }`; values are charged by a fast size estimate, or `sizeOf: 'encoded'` for the exact encoded size |
+| Reference value mode (no decode on L1 hits) | `levels: { L1: { valueMode: 'reference' } }`; values are charged their heap size from a model of V8's layout, or `sizeOf: 'encoded'` for the exact encoded size |
 | Synchronous local read | `cache.peekLocal(key)` |
 | Batch operations | `getMany`, `setMany`, `deleteMany`, `getOrSetMany(keys, loadMissing)` |
 | Namespaces | `cache.namespace('tenant:42')` |
-| Tag invalidation | `set(key, value, { tags: ['store:7'] })`, then `invalidateTags(['store:7'])`. During a rolling upgrade, 0.7 instances read tagged values as misses and store their own untagged copies, which `invalidateTags` does not reach |
+| Tag invalidation | `set(key, value, { tags: ['store:7'] })`, then `invalidateTags(['store:7'])`. During a rolling upgrade, 0.7 instances read tagged values as misses and store untagged copies; 8.0 instances reading with tags load those again with their tags, but a 0.7 instance's own L1 copy lives until its L1 TTL, so finish the upgrade before relying on it. `tagCheckMs` bounds how long instances without an event bus take to see an invalidation |
+| Event-driven lock waits | Configure an event bus: waiters are woken when the load finishes, and poll every `distributedLock.reconcileMs` only as a fallback |
 | Early refresh (reload before expiry) | `earlyRefresh: 0.8` |
 | Stale-while-revalidate | `staleWhileRevalidate: true` |
 | TTL jitter | `ttlJitter: 0.1` |

@@ -133,7 +133,17 @@ export interface DistributedLockOptions {
   ttlMs?: number;
   /** Defaults to max(lock ttlMs, loader hardMs) + pollMs. */
   waitTimeoutMs?: number;
+  /**
+   * How often a caller waiting for another instance's load reads the key
+   * again, in milliseconds. Default 50. With an event bus, waiters are woken
+   * as soon as the lease is free and read again only every `reconcileMs`.
+   */
   pollMs?: number;
+  /**
+   * With an event bus, how often a waiter reads the key again in case the
+   * notification that wakes it is lost. Default four times `pollMs`.
+   */
+  reconcileMs?: number;
   /** On contention timeout, use eligible stale data or throw (default), or explicitly allow an unlocked load. */
   onTimeout?: 'throw' | 'load';
 }
@@ -192,6 +202,12 @@ export interface CacheEntry<V> {
 }
 
 export interface CacheStore<K extends CacheKey, V> {
+  /**
+   * Optional: how long a write that brings no TTL of its own lives in this
+   * store. A cache with no TTL configured for this layer reads it to know how
+   * long the values it writes here will live, for `earlyRefresh`.
+   */
+  readonly defaultTtlMs?: number;
   set(key: K, value: V, options?: CacheOptions): Promise<void>;
   get(key: K): Promise<V | undefined>;
   getOrSet(key: K, loader: CacheLoader<V>, options?: CacheOptions): Promise<V | undefined>;
@@ -226,6 +242,14 @@ export interface EncodedCacheStore<K extends CacheKey, V> extends CacheStore<K, 
 export type AtomicPublicationResult = 'published' | 'not-owner';
 
 /**
+ * Result of `publishAndRelease`: `published` and `not-owner` as for
+ * `publishIfOwner`. A store that records readers finding the lease held
+ * returns `published-unwaited` when none did, so the cache need not tell
+ * other instances that the lease is free. `published` makes no such claim.
+ */
+export type LeaseReleaseResult = AtomicPublicationResult | 'published-unwaited';
+
+/**
  * Optional capability for stores that can publish an encoded value while
  * checking a distributed lease in the same server-side operation.
  *
@@ -252,7 +276,7 @@ export interface AtomicPublishStore<K extends CacheKey = CacheKey> {
     token: string,
     buffer: Uint8Array,
     options?: CacheOptions | number,
-  ): Promise<AtomicPublicationResult>;
+  ): Promise<LeaseReleaseResult>;
 }
 
 /**

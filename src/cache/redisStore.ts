@@ -3,6 +3,7 @@ import type { Redis as RedisClient } from 'ioredis';
 import type {
   StoreDescription,
   AtomicPublicationResult,
+  LeaseReleaseResult,
   LeaseReadResult,
   CacheKey,
   CacheOptions,
@@ -68,12 +69,18 @@ redis.call("set", KEYS[1], ARGV[2], "PX", ARGV[3])
 return 1
 `;
 
-/** PUBLISH_IF_OWNER_LUA, then the lease is released in the same execution. */
+/**
+ * PUBLISH_IF_OWNER_LUA, then the lease is released in the same execution.
+ * KEYS[3] marks that a reader found the lease held: 2 is returned, and the
+ * mark cleared, when one did, so the owner knows whether to announce that
+ * the lease is free.
+ */
 const PUBLISH_AND_RELEASE_LUA = `
 local current = redis.call("get", KEYS[2])
 if current == false or current ~= ARGV[1] then return 0 end
 redis.call("set", KEYS[1], ARGV[2], "PX", ARGV[3])
 redis.call("del", KEYS[2])
+if redis.call("del", KEYS[3]) == 1 then return 2 end
 return 1
 `;
 
@@ -81,7 +88,8 @@ return 1
  * SNAPSHOT_LUA, except that a missing value takes the lease (KEYS[2]) with
  * SET NX in the same execution: {false, -4} when it was taken, {false, -5}
  * when another owner holds it. A read-through miss then costs one round trip
- * instead of a read, an acquisition and a second read.
+ * instead of a read, an acquisition and a second read. A reader that finds
+ * the lease held leaves a mark (KEYS[3]) for the owner to find on release.
  */
 const READ_OR_ACQUIRE_LUA = `
 local size = redis.call("strlen", KEYS[1])
@@ -90,6 +98,7 @@ if size > limit then return {false, -3, size, redis.call("pttl", KEYS[1])} end
 local value = redis.call("get", KEYS[1])
 if value ~= false then return {value, redis.call("pttl", KEYS[1]), size} end
 if redis.call("set", KEYS[2], ARGV[1], "PX", ARGV[2], "NX") then return {false, -4} end
+redis.call("set", KEYS[3], "1", "PX", ARGV[2])
 return {false, -5}
 `;
 
@@ -271,12 +280,12 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       publishAndRelease: registerRedisScript(redis, {
         name: PUBLISH_AND_RELEASE_SCRIPT_NAME,
         lua: PUBLISH_AND_RELEASE_LUA,
-        numberOfKeys: 2,
+        numberOfKeys: 3,
       }),
       readOrAcquire: registerRedisScript(redis, {
         name: READ_OR_ACQUIRE_SCRIPT_NAME,
         lua: READ_OR_ACQUIRE_LUA,
-        numberOfKeys: 2,
+        numberOfKeys: 3,
       }),
       snapshot: registerRedisScript(redis, {
         name: SNAPSHOT_SCRIPT_NAME,
@@ -748,6 +757,11 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     };
   }
 
+  /** How long a write that brings no TTL of its own lives in Redis. */
+  get defaultTtlMs(): number {
+    return this.options.levels?.L2?.ttlMs ?? this.options.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+  }
+
   /**
    * True when {@link getEncodedOrAcquireLock} is available: with the v2 key
    * layout, where a key and its lease share a Cluster slot, and a client that
@@ -775,7 +789,7 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     const reply = await this.executeScript(
       READ_OR_ACQUIRE_SCRIPT_NAME,
       READ_OR_ACQUIRE_LUA,
-      [this.toRedisKey(key), this.toLockKey(key)],
+      [this.toRedisKey(key), this.toLockKey(key), this.toWaitersKey(key)],
       [token, lockTtlMs, this.maxEncodedBytes],
       true,
       this.registeredScripts.readOrAcquire,
@@ -845,7 +859,14 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     payload: Uint8Array,
     ttlOrOptions: CacheOptions | number = {},
   ): Promise<AtomicPublicationResult> {
-    return this.publishOwned(key, token, payload, ttlOrOptions, false);
+    // Without a release there is no waiter mark to report.
+    return this.publishOwned(
+      key,
+      token,
+      payload,
+      ttlOrOptions,
+      false,
+    ) as Promise<AtomicPublicationResult>;
   }
 
   /**
@@ -857,7 +878,7 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     token: string,
     payload: Uint8Array,
     ttlOrOptions: CacheOptions | number = {},
-  ): Promise<AtomicPublicationResult> {
+  ): Promise<LeaseReleaseResult> {
     return this.publishOwned(key, token, payload, ttlOrOptions, true);
   }
 
@@ -867,7 +888,7 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     payload: Uint8Array,
     ttlOrOptions: CacheOptions | number,
     release: boolean,
-  ): Promise<AtomicPublicationResult> {
+  ): Promise<LeaseReleaseResult> {
     this.assertDataKey(key);
     const ttlMs = this.resolveTtl(ttlOrOptions);
     this.resolveMaxEntries(ttlOrOptions);
@@ -884,13 +905,14 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     const result = await this.executeScript(
       release ? PUBLISH_AND_RELEASE_SCRIPT_NAME : PUBLISH_IF_OWNER_SCRIPT_NAME,
       release ? PUBLISH_AND_RELEASE_LUA : PUBLISH_IF_OWNER_LUA,
-      [redisKey, lockKey],
+      release ? [redisKey, lockKey, this.toWaitersKey(key)] : [redisKey, lockKey],
       [token, encoded, ttlMs],
       false,
       release ? this.registeredScripts.publishAndRelease : this.registeredScripts.publishIfOwner,
     );
 
-    if (normalizeIntegerReply(result) !== 1) {
+    const reply = normalizeIntegerReply(result);
+    if (reply !== 1 && reply !== 2) {
       debugLog('redis publication rejected because the lease is not owned', { key });
       return 'not-owner';
     }
@@ -900,7 +922,11 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
      * cannot turn an already committed data write into `not-owner`. */
     await this.recordPublishedIndex(redisKey, ttlOrOptions);
     debugLog('redis publication committed', { key, ttlMs });
-    return 'published';
+    // Readers mark the lease only through getEncodedOrAcquireLock; without
+    // it, nobody waiting cannot be told from nobody marking.
+    return release && reply === 1 && this.readOrAcquireSupported
+      ? 'published-unwaited'
+      : 'published';
   }
 
   /** Compatibility spelling for adapters that call the operation a SET. */
@@ -951,6 +977,18 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     }
 
     return `${this.prefix}__lock:${String(key)}`;
+  }
+
+  /**
+   * Where a reader that found `key`'s lease held leaves its mark: beside the
+   * lease, in the same Cluster slot. Not a data key, so listings skip it.
+   */
+  private toWaitersKey(key: CacheKey): string {
+    const logicalKey = String(key);
+    if (this.useVersionedKeys) {
+      return `${VERSIONED_KEY_PREFIX}{${this.toSlotTag(logicalKey)}}:${this.prefix}__waiters:${logicalKey}`;
+    }
+    return `${this.prefix}__waiters:${logicalKey}`;
   }
 
   private isInternalRedisKey(redisKey: string): boolean {

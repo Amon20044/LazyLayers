@@ -84,7 +84,7 @@ for (const check of evictionPolicyConformance(myPolicy)) test(check.name, check.
 | What a hit returns | a new decoded copy | the same object, every time |
 | Hit cost (1 KiB record) | about 1.1 µs | about 0.1 µs |
 | Callers can affect each other | no | yes, if they modify the value |
-| Byte accounting | exact | a fast estimate of the object's size (`sizeOf: 'encoded'` for the exact encoded size) |
+| Byte accounting | exact | the object's heap size, from a model of V8's layout (`sizeOf: 'encoded'` for the exact encoded size) |
 
 ```js
 const cache = createCache({
@@ -101,7 +101,7 @@ Values that reach L1 from L2 or a peer are decoded once, on the way in, and stor
 Eviction is always on. A write that does not fit evicts the entries the policy values least until it does; you never have to delete entries to make room, and turning settings off cannot stop it. Two limits apply to every write:
 
 - `maxEntries`, a count (1,000 by default).
-- `maxMemory`, the bytes all built-in stores in the process may hold together (20% of effective memory by default; effective memory is the container limit, or host memory). Encoded values are charged their exact size; reference-mode values are charged a size estimate.
+- `maxMemory`, the bytes all built-in stores in the process may hold together (20% of effective memory by default; effective memory is the container limit, or host memory). Encoded values are charged their exact size. Reference-mode values are charged their heap size, computed from V8's object layout (see below).
 
 The budget also watches the process, every 5 seconds by default:
 
@@ -110,7 +110,7 @@ The budget also watches the process, every 5 seconds by default:
 | Free memory, as a share of effective memory | under 15% | under 5% |
 | Linux memory stall (PSI `some avg10`) | 10% or more | 50% or more |
 | V8 heap, as a share of its limit | 85% or more | 95% or more |
-| RSS, as a share of `maxProcessMemory` (when set) | 90% or more | 100% or more |
+| RSS, as a share of `maxProcessMemory` (effective memory by default) | 90% or more | 100% or more |
 
 - **Pressure** that lasts 5 seconds lowers the target to 90% of what the caches hold, once per sample, for as long as it lasts. Writes are still stored, by evicting older entries, so the cache keeps working while it shrinks.
 - **Critical** acts at once: the target drops to 70% of what the caches hold, once per sample, and new L1 writes and promotions are refused until it passes.
@@ -121,10 +121,10 @@ The budget also watches the process, every 5 seconds by default:
 Some mistakes are caught for you:
 
 - A `maxMemory` above 75% of effective memory, such as `'100%'` or a size larger than the container, is lowered to 75%, with a `LAZY_LAYERS_MAX_MEMORY` warning.
-- Writes check the V8 heap every 1,024 reservations or 4 MiB. A burst of writes between samples cannot exhaust the heap, and this works even with `autoEvict: { enabled: false }`, which only stops the periodic sampling.
+- Writes check the V8 heap and RSS every 1,024 reservations or 4 MiB. A burst of writes between samples cannot exhaust the heap or the container, and this works even with `autoEvict: { enabled: false }`, which only stops the periodic sampling. RSS covers what the heap does not, such as Buffers.
 - More than 1,000 caches on one budget produce a `LAZY_LAYERS_MANY_CACHES` warning. That usually means a cache is created per request and never closed.
 
-`maxMemory` bounds what the cache holds, not the process. To keep the whole process under a limit, set `maxProcessMemory`; the cache then shrinks as RSS approaches it, whatever is using the memory.
+Two limits, two jobs. `maxMemory` is what the cache may hold. `maxProcessMemory` is what the whole process should stay under, whatever is using the memory: as RSS nears it, the cache gives memory back. It defaults to effective memory, so a process nearing its container limit always makes the cache shrink, with nothing configured. Set it lower to leave headroom:
 
 ```js
 const cache = createCache({
@@ -132,11 +132,35 @@ const cache = createCache({
     L1: {
       maxEntries: 100_000,
       maxMemory: '512MiB', // what the cache may hold
-      maxProcessMemory: '85%', // shrink the cache as the process nears 85% of the container
+      maxProcessMemory: '85%', // start giving memory back at 85% of the container
     },
   },
 })
 ```
+
+A cache can shrink to nothing, but it cannot free memory the rest of the application holds. When the application itself outgrows the container, the cache is the first thing to make room, not a guarantee against running out.
+
+### How reference-mode values are sized
+
+A reference-mode entry is the object itself, and JavaScript has no call that measures an object. The cache computes its size from V8's object layout, measured on Node:
+
+| Part | Bytes (64-bit) |
+| --- | --- |
+| Object | 24, plus 8 per property; from 128 properties, a hash table of 24 per slot |
+| String | 16, plus 1 per character (2 if any character is outside Latin-1), rounded up to 8 |
+| Number | 0 for integers that fit in 32 bits, which live in their slot; 16 otherwise, except in an array of numbers |
+| Array | 48, plus 8 per element |
+| `Map` / `Set` | a hash table sized to a power of two: 24 / 16 per slot |
+| `Date` | 96 |
+| `Buffer`, typed array | about 192, plus its bytes |
+
+`test/size-estimate.test.js` measures the heap V8 actually uses for common shapes and checks the result against it on every run:
+
+- Within 3% for values that own their contents, such as database rows, long strings, arrays, maps and nested objects. The test allows 10%, for noise in measuring the heap.
+- High, never low, where `JSON.parse` lets values share short strings (10 characters or fewer): up to 2× for an object full of them. The cache then holds fewer entries than it could, never more memory than allowed.
+- An array that grew by `push` keeps spare slots V8 added as it grew, up to half its length, which are not counted. Its contents are.
+
+Set `sizeOf: 'encoded'` to charge the exact encoded size instead, or pass a function.
 
 ## Expiry and fail-safe
 

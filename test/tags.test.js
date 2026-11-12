@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const { HybridCache, serialize, deserialize } = await import('../dist/index.js');
+const { TagTokens } = await import('../dist/cache/tagTokens.js');
 const { BroadcastEventBus } = await import('../dist/coordination/index.js');
 
 const quiet = { enabled: false };
@@ -25,14 +26,21 @@ function sharedTier({ ttlMs = 60_000 } = {}) {
     }
     return entry;
   };
-  return {
+  const tier = {
     entries,
+    /** Set to make every read and write fail, as during an outage. */
+    down: false,
+    /** Reads of tag token records, to see when tokens are read again. */
+    tokenReads: 0,
     encodedFormat: 'lazy-layers-hc1',
     async getEncoded(key) {
+      if (tier.down) throw new Error('L2 down');
+      if (String(key).startsWith('__lazy-layers:tag:')) tier.tokenReads += 1;
       const entry = live(key);
       return entry && { buffer: entry.buffer, ttlRemainingMs: entry.expiresAt - Date.now() };
     },
     async setEncoded(key, buffer, options) {
+      if (tier.down) throw new Error('L2 down');
       entries.set(key, { buffer: Buffer.from(buffer), expiresAt: Date.now() + ttlOf(options) });
     },
     async get(key) {
@@ -63,6 +71,7 @@ function sharedTier({ ttlMs = 60_000 } = {}) {
       return value;
     },
   };
+  return tier;
 }
 
 /** Event buses joined to each other, delivering every publish to the rest. */
@@ -281,4 +290,119 @@ test('tags are checked when configured', () => {
   );
   assert.rejects(() => cache.invalidateTags([42]), /non-empty string/);
   return cache.close();
+});
+
+test('a value stored without tags is loaded again when read for tags', async (t) => {
+  // A release without tags, or a plain write, leaves an untagged record.
+  const l2 = sharedTier();
+  const old = new HybridCache({ logging: quiet, l2 });
+  const cache = new HybridCache({ logging: quiet, l2 });
+  t.after(() => Promise.all([old.close(), cache.close()]));
+  await old.set('k', 'untagged');
+
+  const loader = counting('tagged');
+  assert.equal(await cache.getOrSet('k', loader, { tags: ['t'] }), 'tagged');
+  assert.equal(loader.calls, 1);
+  // Stored with its tag now, so invalidating the tag reaches it.
+  await cache.invalidateTags(['t']);
+  assert.equal(await cache.get('k'), undefined);
+});
+
+test('a value is loaded again when read for a tag it was not stored with', async (t) => {
+  const cache = new HybridCache({ logging: quiet });
+  t.after(() => cache.close());
+  const loader = counting((call) => call);
+  assert.equal(await cache.getOrSet('k', loader, { tags: ['a'] }), 1);
+  assert.equal(await cache.getOrSet('k', loader, { tags: ['a'] }), 1);
+  assert.equal(await cache.getOrSet('k', loader, { tags: ['a', 'b'] }), 2);
+  await cache.invalidateTags(['b']);
+  assert.equal(await cache.getOrSet('k', loader, { tags: ['a', 'b'] }), 3);
+  // Fewer tags than stored is fine: invalidating any of them still reaches it.
+  assert.equal(await cache.getOrSet('k', loader, { tags: ['b'] }), 3);
+  assert.equal(await cache.getOrSet('k', loader), 3);
+});
+
+test('without a bus, other instances see an invalidation within tagCheckMs', async (t) => {
+  const l2 = sharedTier();
+  const a = new HybridCache({ logging: quiet, l2 });
+  const b = new HybridCache({ logging: quiet, l2, tagCheckMs: 50 });
+  t.after(() => Promise.all([a.close(), b.close()]));
+
+  await a.set('k', 'v', { tags: ['t'] });
+  assert.equal(await b.get('k'), 'v');
+  await a.invalidateTags(['t']);
+  // B's L1 entry would live an hour; the token is read again after 50 ms.
+  await sleep(80);
+  assert.equal(await b.get('k'), undefined);
+});
+
+test('tagCheckMs 0 reads the tokens on every read', async (t) => {
+  const l2 = sharedTier();
+  const a = new HybridCache({ logging: quiet, l2 });
+  const b = new HybridCache({ logging: quiet, l2, tagCheckMs: 0 });
+  t.after(() => Promise.all([a.close(), b.close()]));
+
+  await a.set('k', 'v', { tags: ['t'] });
+  assert.equal(await b.get('k'), 'v');
+  assert.equal(await b.get('k'), 'v');
+  await a.invalidateTags(['t']);
+  assert.equal(await b.get('k'), undefined);
+});
+
+test('tags in steady use are read again in the background, so reads never wait', async (t) => {
+  const l2 = sharedTier();
+  const a = new HybridCache({ logging: quiet, l2 });
+  const b = new HybridCache({ logging: quiet, l2, tagCheckMs: 60 });
+  t.after(() => Promise.all([a.close(), b.close()]));
+  await a.set('k', 'v', { tags: ['t'] });
+  assert.equal(await b.get('k'), 'v');
+
+  // peekLocal never waits: it serves only while the token is trusted.
+  const reads = l2.tokenReads;
+  for (let tick = 0; tick < 30; tick += 1) {
+    assert.equal(b.peekLocal('k'), 'v', `tick ${tick}`);
+    await sleep(10);
+  }
+  assert.ok(l2.tokenReads > reads, 'the token was read again');
+
+  await a.invalidateTags(['t']);
+  await sleep(150);
+  assert.equal(b.peekLocal('k'), undefined);
+});
+
+test('while L2 is down, tagged values are served and cached under the last known tokens', async (t) => {
+  const l2 = sharedTier();
+  const cache = new HybridCache({ logging: quiet, l2, tagCheckMs: 20 });
+  t.after(() => cache.close());
+  await cache.set('k', 'v', { tags: ['t'] });
+  await sleep(30);
+
+  l2.down = true;
+  assert.equal(await cache.get('k'), 'v');
+  const loader = counting('loaded');
+  assert.equal(await cache.getOrSet('other', loader, { tags: ['t'] }), 'loaded');
+  assert.equal(await cache.getOrSet('other', loader, { tags: ['t'] }), 'loaded');
+  assert.equal(loader.calls, 1);
+  // An invalidation here still takes effect locally.
+  await cache.invalidateTags(['t']);
+  assert.equal(await cache.get('k'), undefined);
+});
+
+test('the known tokens are bounded, and a forgotten one is read again', async () => {
+  const reads = [];
+  const tokens = new TagTokens({
+    maxEntries: 2,
+    checkMs: () => undefined,
+    read: async (tags) => {
+      reads.push(...tags);
+      return tags.map((tag) => `${tag}-token`);
+    },
+  });
+  tokens.remember('a', '1');
+  tokens.remember('b', '2');
+  tokens.remember('c', '3');
+  assert.equal(tokens.size, 2);
+  assert.equal(tokens.current('a'), undefined);
+  assert.equal(tokens.current('c'), '3');
+  tokens.close();
 });
