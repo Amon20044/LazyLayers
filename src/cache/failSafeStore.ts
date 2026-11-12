@@ -10,11 +10,12 @@ export const DEFAULT_FAIL_SAFE_MAX_ENTRIES = 1_000;
 export const DEFAULT_FAIL_SAFE_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
- * One fail-safe snapshot. `encoded` holds wire bytes; when it is undefined the
- * snapshot is the `value` reference itself (L1 `reference` mode).
+ * One fail-safe snapshot. `encoded` holds the record: its bytes, or a one-byte
+ * string holding them, as the built-in L1 keeps small records. When it is
+ * undefined the snapshot is the `value` reference itself (L1 `reference` mode).
  */
 export interface Snapshot {
-  encoded: Buffer | undefined;
+  encoded: Buffer | string | undefined;
   value: unknown;
   bytes: number;
   /** On the {@link coarseNow} clock. */
@@ -98,13 +99,13 @@ export class FailSafeStore<K> {
    * snapshot is removed even when the new one is refused (by the limits or the
    * memory budget), so an older value is never left in place of a newer one.
    *
-   * @param encoded The value's wire bytes; when undefined, `value` itself is
-   *   kept (L1 `reference` mode).
+   * @param encoded The value's record, as bytes or a one-byte string; when
+   *   undefined, `value` itself is kept (L1 `reference` mode).
    * @returns whether the snapshot was kept.
    */
   store(
     key: K,
-    encoded: Buffer | undefined,
+    encoded: Buffer | string | undefined,
     value: unknown,
     payloadBytes: number,
     expiresAt: number,

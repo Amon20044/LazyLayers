@@ -601,16 +601,21 @@ const TAG_BYTE_JSON = 0x4a; // 'J'
  * Decodes straight from `buffer` without creating a view, so msgpackr can
  * reuse the DataView it caches on the buffer across reads.
  *
+ * `length` decodes only the record's first bytes, so a record can be read from
+ * a larger, reused buffer: binary fields are copied, so nothing returned
+ * refers to that buffer afterwards.
+ *
  * Never use this on bytes from the network, another process or a caller.
  * Returns {@link UNDECODABLE} when the record cannot be decoded.
  */
 export function decodeTrustedRecord(
   buffer: Buffer,
   maxDecodedBytes: number,
+  length: number = buffer.length,
 ): unknown | typeof UNDECODABLE {
   try {
     if (
-      buffer.length < PREFIX_LEN ||
+      length < PREFIX_LEN ||
       buffer[0] !== TAG_BYTE_H ||
       buffer[1] !== TAG_BYTE_C ||
       buffer[2] !== TAG_BYTE_1
@@ -619,16 +624,21 @@ export function decodeTrustedRecord(
     }
     const kind = buffer[3];
     if (kind === TAG_BYTE_MSGPACK) {
-      if (buffer.length === SENTINEL_BUFFER.length && buffer.equals(SENTINEL_BUFFER)) return null;
-      TRUSTED_BODY_RANGE.end = buffer.length;
+      if (
+        length === SENTINEL_BUFFER.length &&
+        buffer.compare(SENTINEL_BUFFER, 0, SENTINEL_BUFFER.length, 0, length) === 0
+      ) {
+        return null;
+      }
+      TRUSTED_BODY_RANGE.end = length;
       return strictUnpackr.unpack(buffer, TRUSTED_BODY_RANGE);
     }
     if (kind === TAG_BYTE_JSON) {
-      return JSON.parse(buffer.toString('utf8', PREFIX_LEN));
+      return JSON.parse(buffer.toString('utf8', PREFIX_LEN, length));
     }
     const codec = codecByTag(buffer.toString('ascii', 0, PREFIX_LEN));
     if (!codec || codec.tag === null) return UNDECODABLE;
-    const expanded = codec.decompress(buffer.subarray(PREFIX_LEN), maxDecodedBytes);
+    const expanded = codec.decompress(buffer.subarray(PREFIX_LEN, length), maxDecodedBytes);
     if (expanded.byteLength > maxDecodedBytes) return UNDECODABLE;
     if (expanded.equals(PACKED_SENTINEL_BUFFER)) return null;
     return strictUnpackr.unpack(expanded);
