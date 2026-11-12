@@ -29,6 +29,8 @@ export type {
   BaseInvalidationEvent,
   AtomicPublicationResult,
   AtomicPublishStore,
+  LeaseReadResult,
+  LeaseReadStore,
   CacheEntry,
   CacheCodecOptions,
   CacheKey,

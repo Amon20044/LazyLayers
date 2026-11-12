@@ -5,6 +5,7 @@ import type { DeleteEvent, SetEvent } from '../types/event.types.js';
 import type {
   AtomicPublishStore,
   AtomicPublicationResult,
+  LeaseReadStore,
   CacheCodecOptions,
   CacheKey,
   CacheLevel,
@@ -165,6 +166,30 @@ type RefreshingOptions = CacheOptions & { [EARLY_REFRESH]?: boolean };
 
 function isEarlyRefresh(options: CacheOptions): boolean {
   return (options as RefreshingOptions)[EARLY_REFRESH] === true;
+}
+
+/**
+ * A lease the read-through took, or found held, with its own L2 read. The
+ * lock loop then skips its first acquisition and its double-check. Whatever
+ * path the read-through takes instead releases a lease it took.
+ */
+interface ReadLease<K extends CacheKey> {
+  readonly token: string;
+  readonly ttlMs: number;
+  /** When the read was sent, so the lease's expiry is not overestimated. */
+  acquiredAt: number;
+  storageKey?: K;
+  /**
+   * `pending` while the read is outstanding. Left so when it failed or timed
+   * out, the outcome is unknown: it may have taken the lease. The lock loop
+   * then fails open, as it does after an acquisition with an unknown outcome.
+   */
+  state?: 'pending' | 'acquired' | 'contended';
+  /** Set once the read-through has moved on; a later reply is released at once. */
+  decided?: boolean;
+  /** Set once the lock loop owns the lease and will release it. */
+  adopted?: boolean;
+  released?: boolean;
 }
 
 /** Options for writing a tag token to L2. */
@@ -741,6 +766,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   async get(key: K): Promise<V | undefined> {
     this.ensureOpen();
+    return this.readKey(key);
+  }
+
+  /** The body of `get`. With `lease`, an L2 miss also takes the key's lease. */
+  private async readKey(key: K, lease?: ReadLease<K>): Promise<V | undefined> {
     if (!this.versionedCacheSafe()) return undefined;
 
     // Fast path: a synchronous L1 hit. Nothing can interleave with a read that
@@ -759,7 +789,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     const guard = this.observeKey(key);
     try {
-      return await this.readValue(key, guard, l1Checked);
+      return await this.readValue(key, guard, l1Checked, lease);
     } finally {
       this.releaseKey(guard);
     }
@@ -826,6 +856,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     key: K,
     guard: MutationGuard<K>,
     l1Checked = false,
+    lease?: ReadLease<K>,
   ): Promise<V | undefined> {
     if (this.invalidationTrusted && this.hasNegative(key)) {
       this.emit({ type: 'miss', key, level: 'negative' });
@@ -876,7 +907,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       storageKey,
       async () => {
         if (this.isEncodedStore(this.l2)) {
-          encodedL2 = await this.l2.getEncoded(storageKey);
+          encodedL2 =
+            lease === undefined
+              ? await this.l2.getEncoded(storageKey)
+              : await this.readOrLease(storageKey, lease);
           if (encodedL2 !== undefined && isTaggedRecord(encodedL2.buffer)) {
             const tagged = unwrapTaggedRecord(encodedL2.buffer);
             if (tagged === undefined) {
@@ -1034,18 +1068,94 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     options: CacheOptions,
     entry: TrackedInflight<K, V> | undefined,
   ): Promise<V | undefined> {
-    const cached = await this.get(key);
-    if (cached !== undefined) return cached;
-    if (this.closed) throw new OriginLoadClosedError();
+    const lease = this.leaseForRead(options);
+    let handedOver = false;
+    try {
+      const cached = await this.readKey(key, lease);
+      if (cached !== undefined) return cached;
+      if (this.closed) throw new OriginLoadClosedError();
 
-    if (this.invalidationTrusted && this.hasNegative(key)) {
+      if (this.invalidationTrusted && this.hasNegative(key)) {
+        return undefined;
+      }
+
+      const stale = this.serveStaleWhileRevalidating(key, loader, options, entry);
+      if (stale !== undefined) return stale;
+
+      handedOver = true;
+      return await this.loadWithDistributedLock(key, loader, options, lease);
+    } finally {
+      if (lease !== undefined) {
+        lease.decided = true;
+        if (!handedOver) this.dropLease(lease);
+      }
+    }
+  }
+
+  /**
+   * A lease request for the read-through's L2 read, when the lock is on and
+   * the store can read and acquire in one operation.
+   */
+  private leaseForRead(options: CacheOptions): ReadLease<K> | undefined {
+    const l2 = this.l2 as (CacheStore<K, V> & Partial<LeaseReadStore<K>>) | undefined;
+    if (
+      l2?.readOrAcquireSupported !== true ||
+      typeof l2.getEncodedOrAcquireLock !== 'function' ||
+      !this.distributedLockEnabled(options) ||
+      !supportsDistributedLock(l2)
+    ) {
       return undefined;
     }
+    const ttlMs = this.lockTtlMs(options);
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return undefined;
+    return { token: createEventId(), ttlMs, acquiredAt: 0 };
+  }
 
-    const stale = this.serveStaleWhileRevalidating(key, loader, options, entry);
-    if (stale !== undefined) return stale;
+  /** Read a key from L2, taking its lease when it holds no value. */
+  private async readOrLease(
+    storageKey: K,
+    lease: ReadLease<K>,
+  ): Promise<{ buffer: Buffer; ttlRemainingMs: number } | undefined> {
+    const l2 = this.l2 as unknown as LeaseReadStore<K>;
+    lease.acquiredAt = Date.now();
+    lease.storageKey = storageKey;
+    lease.state = 'pending';
+    const result = await l2.getEncodedOrAcquireLock(storageKey, lease.token, lease.ttlMs);
+    lease.state = undefined;
+    if (result.kind === 'hit')
+      return { buffer: result.buffer, ttlRemainingMs: result.ttlRemainingMs };
+    if (result.kind === 'acquired' || result.kind === 'contended') {
+      lease.storageKey = storageKey;
+      lease.state = result.kind;
+      // The read-through gave up waiting for this reply: give the lease back.
+      if (lease.decided) this.dropLease(lease);
+    }
+    return undefined;
+  }
 
-    return this.loadWithDistributedLock(key, loader, options);
+  /**
+   * Release a lease the read-through took and the lock loop did not adopt.
+   * One whose read failed may or may not have been taken; the release checks
+   * the token, so sending it is harmless either way.
+   */
+  private dropLease(lease: ReadLease<K> | undefined): void {
+    if (lease === undefined || lease.adopted) return;
+    if (lease.state === 'acquired') {
+      if (lease.released) return;
+      lease.released = true;
+    } else if (lease.state !== 'pending') {
+      return;
+    }
+    const l2 = this.l2;
+    const storageKey = lease.storageKey as K;
+    if (!supportsDistributedLock(l2)) return;
+    void this.runL2('releaseLock', storageKey, () => l2.releaseLock(storageKey, lease.token));
+  }
+
+  private lockTtlMs(options: CacheOptions): number {
+    return (
+      options.distributedLock?.ttlMs ?? this.options.distributedLock?.ttlMs ?? DEFAULT_LOCK_TTL_MS
+    );
   }
 
   /** Warm one key through the full read-through and peer-priming path. */
@@ -1916,28 +2026,44 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return value;
   }
 
+  /**
+   * @param lease A lease the read-through's L2 read took or found held. Used
+   *   when it is for the same storage key and TTL, and released otherwise.
+   */
   private async loadWithDistributedLock(
     key: K,
     loader: CacheLoader<V>,
     options: CacheOptions,
+    lease?: ReadLease<K>,
   ): Promise<V | undefined> {
-    this.ensureOpen();
-    this.originGate.ensureOpen();
-    if (this.activeLeaders.size >= this.maxActiveLeaders) {
-      const stale = this.getStale(key);
-      if (stale !== undefined && this.failSafeEnabled(options)) return stale;
-      throw new OriginLoadOverloadError(key);
-    }
-    options = this.withTtlJitter(options);
-    const controller = new AbortController();
-    const guard = this.observeKey(key);
-    guard.signal = controller.signal;
-    this.activeLeaders.add(controller);
     try {
-      return await this.loadWithDistributedLockInternal(key, loader, options, guard, controller);
+      this.ensureOpen();
+      this.originGate.ensureOpen();
+      if (this.activeLeaders.size >= this.maxActiveLeaders) {
+        const stale = this.getStale(key);
+        if (stale !== undefined && this.failSafeEnabled(options)) return stale;
+        throw new OriginLoadOverloadError(key);
+      }
+      options = this.withTtlJitter(options);
+      const controller = new AbortController();
+      const guard = this.observeKey(key);
+      guard.signal = controller.signal;
+      this.activeLeaders.add(controller);
+      try {
+        return await this.loadWithDistributedLockInternal(
+          key,
+          loader,
+          options,
+          guard,
+          controller,
+          lease,
+        );
+      } finally {
+        this.activeLeaders.delete(controller);
+        this.releaseKey(guard);
+      }
     } finally {
-      this.activeLeaders.delete(controller);
-      this.releaseKey(guard);
+      this.dropLease(lease);
     }
   }
 
@@ -1947,6 +2073,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     options: CacheOptions,
     guard: MutationGuard<K>,
     controller: AbortController,
+    readLease?: ReadLease<K>,
   ): Promise<V | undefined> {
     const l2 = this.l2;
     if (!this.distributedLockEnabled(options) || !supportsDistributedLock(l2)) {
@@ -1958,8 +2085,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
      * authorize publication into v1. */
     const storageKey = guard.storageKey;
 
-    const lockTtlMs =
-      options.distributedLock?.ttlMs ?? this.options.distributedLock?.ttlMs ?? DEFAULT_LOCK_TTL_MS;
+    const lockTtlMs = this.lockTtlMs(options);
     const pollMs =
       options.distributedLock?.pollMs ??
       this.options.distributedLock?.pollMs ??
@@ -1979,22 +2105,39 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         'Distributed lock ttlMs and pollMs must be positive and finite, and waitTimeoutMs must be non-negative and finite',
       );
     }
-    const token = createEventId();
+    // What the read-through's own read found out about the lease, when it
+    // applies to this storage key and TTL: the first round skips acquiring.
+    let known =
+      readLease?.state !== undefined &&
+      readLease.storageKey === storageKey &&
+      readLease.ttlMs === lockTtlMs
+        ? readLease.state
+        : undefined;
+    const token = known === 'acquired' && readLease ? readLease.token : createEventId();
     const waitUntil = performance.now() + waitTimeoutMs;
     let contended = false;
 
     while (true) {
       controller.signal.throwIfAborted();
       this.ensureOpen();
-      const acquiredAt = Date.now();
-      const acquired = await this.runL2<boolean | undefined>(
-        'acquireLock',
-        storageKey,
-        () => l2.acquireLock(storageKey, token, lockTtlMs),
-        undefined,
-      );
+      const fromRead = known === 'acquired';
+      const acquiredAt = fromRead && readLease ? readLease.acquiredAt : Date.now();
+      const acquired =
+        known === 'pending'
+          ? undefined
+          : known !== undefined
+            ? known === 'acquired'
+            : await this.runL2<boolean | undefined>(
+                'acquireLock',
+                storageKey,
+                () => l2.acquireLock(storageKey, token, lockTtlMs),
+                undefined,
+              );
+      known = undefined;
 
       if (acquired) {
+        // From here the lease is released by this loop.
+        if (fromRead && readLease) readLease.adopted = true;
         const lease = maintainLock(
           key,
           lockTtlMs,
@@ -2018,8 +2161,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         guard.signal = lease.controller.signal;
         try {
           // A previous owner may have filled L2 between our miss and acquisition.
-          // An early refresh does not look: the cached entry is the one it replaces.
-          if (!isEarlyRefresh(options)) {
+          // Not when the read itself took the lease, which saw no value in the
+          // same operation, and not for an early refresh: the cached entry is
+          // the one it replaces.
+          if (!fromRead && !isEarlyRefresh(options)) {
             const cached = await this.get(key);
             if (cached !== undefined) return cached;
             if (this.hasNegative(key)) return undefined;

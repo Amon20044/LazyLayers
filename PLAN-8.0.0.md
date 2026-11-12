@@ -69,10 +69,11 @@ from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed o
 ### Remaining
 
 - Finish splitting `src/cache/hybridCache.ts` (§6 Phase 2) and resolve per-call options once (`ResolvedOptions`).
-- Redis round trips (§8.6): read-or-acquire and publish-and-release scripts, notification-based lock
-  waits. Needs the full fault matrix and the mixed-version test.
+- Notification-based lock waits (§8.6). The read-or-acquire and publish-and-release scripts are
+  done: a miss costs 2 Redis round trips instead of 7, verified by the fault matrix and the
+  mixed-version test.
 - Off-loop compression for large values (§8.4). Slab storage for small encoded values (§8.8): encoded mode costs about 350 bytes per entry against about 70 for `lru-cache`.
-- Wave 2 and 3 features (§10): early refresh, tag invalidation, adaptive TTL, L2 read
+- Wave 2 and 3 features (§10): adaptive TTL, L2 read
   auto-batching, OpenTelemetry package, more stores, Redis Cluster certification, sizing advice.
 - Multi-instance benchmark scenarios and the deterministic simulation harness (§13.3).
 - Rebuild the dashboard as a source app (§11.2); today it is improved in place.

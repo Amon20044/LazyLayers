@@ -152,7 +152,7 @@ export const cache = new LazyLayersCache<string, Product>(options)
 <Steps>
 
 <Step title="One server acquires the lock">
-It rechecks the cache after acquiring the lock, then runs the loader only if the value is still missing. Redis renews the lease while the load and cache write are in progress. Renewal stops and the lock is released when the operation finishes.
+With RedisStore's v2 key layout, the read that finds the key empty takes its lease in the same Lua script, so no other server can fill the key in between and nothing needs rechecking. Other stores acquire separately and recheck the cache before loading. Redis renews the lease while the load and cache write are in progress. The value is published and the lease released in one script when the load finishes.
 </Step>
 
 <Step title="The others poll">
@@ -180,8 +180,10 @@ RedisStore renews with a token-checked Lua operation at roughly one third of the
 
 This is cache stampede protection, not an exactly-once execution guarantee. Redis failure before contention is observed still uses the existing fail-open origin path. Redis failover, process pauses and loaders that ignore their abort signal can allow overlapping origin work. Pass the supplied signal to clients that support cancellation. The lease and wait budget do not replace Redis client command timeouts.
 
+A cold load with RedisStore costs two Redis round trips with or without the lock: one to read the key (and take its lease), one to publish the value (and release it). Stores without the combined operations take up to four with the lock.
+
 <Warning>
-  The lock costs a Redis round trip on every cold load, and losers pay `pollMs` of added latency per poll. That is worth it for an expensive loader and wasteful for a cheap one.
+  Losers pay `pollMs` of added latency per poll. That is worth it for an expensive loader and wasteful for a cheap one.
 </Warning>
 
 ## Choosing
