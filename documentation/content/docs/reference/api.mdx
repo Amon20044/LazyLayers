@@ -12,6 +12,9 @@ description: "Managed production setup, every LazyLayersCache method, and the co
 | Create and connect a managed cache | [`setupCache`](#production-setup) |
 | Read through the cache | [`getOrSet`](#getorset) |
 | Warm a key | [`prewarm`](#prewarm) |
+| Read or load many keys | [`getMany`](#getmany-setmany-deletemany), [`getOrSetMany`](#getorsetmany) |
+| Read L1 without awaiting | [`peekLocal`](#peeklocal) |
+| Group keys to clear together | [`namespace`](#namespace) |
 | Invalidate after a write | [`invalidate`](#invalidate) |
 | Invalidate a key family | [`invalidateByPattern`](#invalidatebypattern) |
 | Release resources | [`close`](#lifecycle-methods) |
@@ -311,6 +314,48 @@ Reach for `getOrSet` unless you have a specific reason not to. `get` is for the 
   This is the only page in these docs that uses `get` and `set` in an example. Everywhere else, a read is `getOrSet`, a warm-up is `prewarm`, and an invalidation is `invalidate` or `invalidateByPattern`.
 </Note>
 
+### peekLocal
+
+```ts
+peekLocal(key: K): V | undefined
+```
+
+Reads the built-in L1 synchronously: no promise, no L2, no network. Returns `undefined` on a miss, while invalidation is not trusted, for a remembered miss, and when L1 is a custom store (only the built-in one can be read synchronously). A hit is counted and reported like a `get()` hit.
+
+```js
+const flags = cache.peekLocal('feature-flags') ?? (await cache.getOrSet('feature-flags', loadFlags))
+```
+
+### getMany, setMany, deleteMany
+
+```ts
+getMany(keys: readonly K[]): Promise<(V | undefined)[]>
+setMany(entries: Iterable<readonly [K, V]>, options?: CacheOptions): Promise<void>
+deleteMany(keys: readonly K[]): Promise<void>
+```
+
+Batch versions of `get`, `set` and `delete`, with the same guarantees per key. Results follow the order of `keys`. At most 64 operations run at once, so a large batch cannot flood L2.
+
+### getOrSetMany
+
+```ts
+getOrSetMany(
+  keys: readonly K[],
+  loader: (missing: K[], context: { signal: AbortSignal }) => Promise<Map<K, V | undefined> | (V | undefined)[]>,
+  options?: CacheOptions,
+): Promise<(V | undefined)[]>
+```
+
+Reads every key and loads all misses with one `loader` call. The loader returns a Map, or an array in the order of `missing`. Keys it leaves out are misses and are remembered by the negative cache. Keys already loading in this process are joined; concurrent `getOrSet` calls for keys in the batch join it. A batch never overwrites a write or delete that happened while it loaded. It takes one origin slot and no cross-process lease. See [batches](/docs/guides/batches-and-freshness#batch-reads-and-loads).
+
+### namespace
+
+```ts
+namespace(name: string): CacheNamespace<V>
+```
+
+A view in which every key is prefixed with `name:`, sharing this cache's layers, budget and connections. It has `get`, `peekLocal`, `set`, `getOrSet`, `prewarm`, `has`, `delete`, `invalidate`, the batch methods, `deleteByPattern`, `clear()` (invalidates only this namespace, here and on peers) and `namespace()` for nesting. The name cannot contain `*`.
+
 ### has
 
 ```ts
@@ -568,7 +613,7 @@ Everything below is a runtime export of `lazy-layers-cache`.
 
     Telemetry rides Node's `diagnostics_channel`: `subscribeTelemetry`, `publishTelemetry`, `hasTelemetrySubscribers`, and `TELEMETRY_CHANNEL_NAME`, which is `lazycache:cache:event`.
 
-    Constants: `DEFAULT_OBSERVABILITY_PORT` (`7077`), `DEFAULT_OBSERVABILITY_ROUTE` (`/__lazylayers`), `DEFAULT_OBSERVABILITY_MAX_EVENTS` (`1000`), `DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES` (`262_144`), `DEFAULT_OBSERVABILITY_USERNAME` and `DEFAULT_OBSERVABILITY_PASSWORD` (both `lazydev`).
+    Constants: `DEFAULT_OBSERVABILITY_PORT` (`7077`), `DEFAULT_OBSERVABILITY_ROUTE` (`/__lazylayers`), `DEFAULT_OBSERVABILITY_MAX_EVENTS` (`1000`), `DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES` (`262_144`), `OBSERVABILITY_SESSION_COOKIE` (`lazylayers_obs`, the cookie set after `?token=`). There are no default credentials.
   </Accordion>
 </AccordionGroup>
 

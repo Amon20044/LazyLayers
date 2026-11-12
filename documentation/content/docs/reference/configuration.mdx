@@ -435,7 +435,7 @@ configureCompression([
 </ParamField>
 
 <ParamField path="observability.auth" type="{ username?: string; password?: string; token?: string; disabled?: boolean }">
-  Credentials. `username` and `password` both default to `lazydev`, which is a development default and nothing more. `token` adds `?token=` and bearer support. `disabled: true` removes authentication entirely.
+  Credentials. There are no defaults: with no `username`/`password` pair and no `token`, a random token is generated and printed once at startup. `username` and `password` must be set together. `token` is accepted as `?token=`, as a bearer header, and through the HttpOnly cookie set after a `?token=` visit. `disabled: true` removes authentication entirely.
 
   The environment variable is `LAZY_OBS_USER`, not `LAZY_OBS_USERNAME`.
 </ParamField>
