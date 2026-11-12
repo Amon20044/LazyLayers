@@ -27,7 +27,9 @@ export class LruPolicy implements EvictionPolicy {
   }
 
   onHit(slot: number): void {
-    this.list.moveToHead(slot);
+    const list = this.list;
+    // Hot keys are often already the most recent; skip the relink.
+    if (slot !== list.head) list.moveToHead(slot);
   }
 
   onRemove(slot: number): void {

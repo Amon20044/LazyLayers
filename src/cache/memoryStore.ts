@@ -341,11 +341,17 @@ export class MemoryStore<K extends CacheKey, V>
    * fails validation is removed and reads as a miss.
    */
   getSync(key: K): V | undefined {
-    this.lastReadBuffer = undefined;
     const slot = this.liveSlot(key, true);
-    if (slot === 0) return undefined;
+    if (slot === 0) {
+      this.lastReadBuffer = undefined;
+      return undefined;
+    }
     this.lastReadBytes = this.originalBytes[slot] as number;
-    if (this.valueMode === 'reference') return this.table.values[slot] as V;
+    if (this.valueMode === 'reference') {
+      this.lastReadBuffer = undefined;
+      return this.table.values[slot] as V;
+    }
+    this.lastReadBuffer = undefined;
     const buffer = this.table.values[slot] as Buffer;
 
     if (this.trusted[slot] === 1) {
@@ -689,7 +695,7 @@ export class MemoryStore<K extends CacheKey, V>
    */
   private liveSlot(key: K, countAsHit: boolean): number {
     const table = this.table;
-    const slot = table.slotOf(key);
+    const slot = table.index.get(key) ?? 0;
     if (slot === 0 || (table.expiresAt[slot] as number) <= now()) {
       if (slot !== 0) this.removeSlot(slot, 'expired');
       // A miss still counts toward the key's popularity for admission.
