@@ -151,6 +151,12 @@ results are in `benchmarks/results/8.0.0-dev/`.
   counter in a fixed hashed table instead of a map entry; S3-FIFO's ghost queue and the fail-safe
   store's eviction order are O(1) rings in typed arrays (the fail-safe store had been O(n) per
   eviction); the free-slot list lives in freed slots, and S3-FIFO's queues share their links.
+- Encoded L1 records of up to 2 KiB are kept as one-byte strings instead of one Buffer each, and
+  decoded through a shared scratch buffer: memory per small entry 276 → 76 bytes (LRU) and 298 → 98
+  (S3-FIFO), inserts −37%, reads unchanged within noise. Such entries are charged 96 bytes of
+  overhead instead of 160, so a given `maxMemory` holds more of them.
+- Joining a load in flight costs 107 → 82 ns: its expiry check reads the coarse monotonic clock
+  instead of `Date.now()`, and the admission sketch no longer rehashes a key missed repeatedly.
 - A caller waiting for another instance's load is woken within one bus hop of it finishing,
   instead of at its next 50 ms poll, and each poll it still makes is one Redis round trip instead
   of two.

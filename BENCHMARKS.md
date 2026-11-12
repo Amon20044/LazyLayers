@@ -55,8 +55,8 @@ All measured on an Apple M5 (10 logical CPUs), Node 24.21, macOS (Darwin 27.0), 
   reference mode when callers do not modify values.
 - Memory per entry: 74.5 bytes (LRU) to 96.8 (S3-FIFO) in reference mode, against 57.1 for
   lru-cache, for the expiry time, charged bytes and payload size each entry keeps, and S3-FIFO's
-  queue state. That is less than quick-lru (76.8) and @isaacs/ttlcache (77.1). Encoded mode keeps
-  each value in its own Buffer: 276 to 298 bytes for a small value.
+  queue state. That is less than quick-lru (76.8) and @isaacs/ttlcache (77.1). Encoded mode, the
+  default, now costs the same: 76.1 bytes with LRU, 98.4 with S3-FIFO, down from 276 to 298.
 - A thundering herd on one process: 28.2 ms, against 25.5 ms for async-cache-dedupe in the same
   session.
 - Read-through over skewed traffic: level with async-cache-dedupe (1,063 against 1,068 ns per call
@@ -117,6 +117,12 @@ arguments; what was learned from the faster libraries is in
 | Memory per entry, LRU (100,000 entries) | 104.7 B | 82.7 B | −21% |
 | Memory per entry, S3-FIFO | 118.9 B | 105.0 B | −12% |
 | Reference-mode sizing of a 200-object list | 15.2 µs, 0.25×–3× off | 11.4 µs, within 3% | −25% |
+| Memory per entry, encoded, LRU (100,000 small values) | 276.0 B | 76.1 B | −72% |
+| Memory per entry, encoded, S3-FIFO | 298.3 B | 98.4 B | −67% |
+| In-memory insert, encoded, S3-FIFO (fresh process) | 2,378 ns | 1,489 ns | −37% |
+| In-memory hit, encoded, 100,000 entries (fresh process) | 2,502 ns | 1,858 ns | −26% |
+| A caller joining a load in flight, synchronous part | 107 ns | 82 ns | −23% |
+| In-memory over Zipf traffic, S3-FIFO (fresh process) | 608 ns | 564 ns | −7% |
 
 Against 0.7.0 in the same harness (encoded, its only mode): read-through over Zipf traffic 8,615 →
 2,694 ns per call (−69%), a miss into a full cache 11,897 → 4,913 ns (−59%).
@@ -138,6 +144,18 @@ What changed:
   queues share one pair of link arrays, and the admission index is only kept when admission is on.
 - **`MemoryStore.setSync`**, so the store can be used synchronously, as other in-memory caches are,
   without a promise per write.
+- **Cheaper joins.** A caller joining a load in flight checked its expiry with `Date.now()`, a
+  fifth of its cost; it now reads the coarse monotonic clock. A herd missing one key no longer
+  rehashes it for the admission sketch on every call, and sketch indexes are integer masks. A
+  herd's wall time did not move measurably (28.5 ms): it is the loader and resolving 10,000
+  promises.
+- **Compact encoded records.** A Buffer costs about 200 bytes before its first byte: a view object,
+  an ArrayBuffer object and a separate native allocation. Records of up to 2 KiB are now kept as
+  one-byte strings, one character per byte, which V8 holds inline behind a 16-byte header. A hit
+  writes the string into one shared scratch buffer and decodes from there, without allocating;
+  decoding copies binary fields, so nothing returned refers to that buffer. Strings are immutable,
+  so fail-safe snapshots still share a record instead of copying it. Measured: inserts 37% faster
+  (no unpooled allocation), reads unchanged within noise, memory per entry −67% to −72%.
 
 ## Redis round trips
 
@@ -378,9 +396,12 @@ inflated every library that keeps typed arrays, Lazy Layers most. The harness is
 | **lazy-layers-cache** | 8.0.0 | MemoryStore reference, s3fifo | 96.8 |
 | tiny-lru | 13.1.1 | lru(max) | 127.1 |
 | toad-cache | 3.7.4 | Lru | 143.0 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, lru | 276.0 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, sieve | 277.1 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, s3fifo | 298.3 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, lru | 76.1 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, sieve | 77.2 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, s3fifo | 98.4 |
+
+Encoded entries were 276.0 (LRU), 277.1 (SIEVE) and 298.3 (S3-FIFO) bytes before records of up to
+2 KiB were kept as one-byte strings instead of one Buffer each (see below).
 
 ## Eviction policies
 
