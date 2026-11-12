@@ -155,15 +155,17 @@ export const SYNC_ADAPTERS = {
       return { get: (key) => cache.get(key), set: (key, value) => cache.set(key, value) };
     },
   },
+  'lazy-reference-s3fifo': lazyStore('s3fifo', 'reference'),
   'lazy-reference-lru': lazyStore('lru', 'reference'),
   'lazy-reference-sieve': lazyStore('sieve', 'reference'),
+  'lazy-encoded-s3fifo': lazyStore('s3fifo', 'encoded'),
   'lazy-encoded-lru': lazyStore('lru', 'encoded'),
   'lazy-encoded-sieve': lazyStore('sieve', 'encoded'),
 };
 
 // ── Read-through caches (async, load on miss) ───────────────────────────────
 
-function lazyCache(valueMode, policy = 'lru') {
+function lazyCache(valueMode, policy = 's3fifo') {
   return {
     library: 'lazy-layers-cache',
     version: ownVersion,
@@ -195,6 +197,7 @@ function lazyCache(valueMode, policy = 'lru') {
 
 export const ASYNC_ADAPTERS = {
   'lazy-reference': lazyCache('reference'),
+  'lazy-reference-lru': lazyCache('reference', 'lru'),
   'lazy-reference-sieve': lazyCache('reference', 'sieve'),
   'lazy-encoded': lazyCache('encoded'),
   bentocache: {

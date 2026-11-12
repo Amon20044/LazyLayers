@@ -35,6 +35,7 @@ for (const path of [
   'dist/testing/index.d.ts',
   'dist-cjs/testing/index.js',
   'MIGRATION.md',
+  'BENCHMARKS.md',
   'dist-cjs/package.json',
 ]) {
   assert.ok(packagedPaths.has(path), `published package is missing ${path}`);

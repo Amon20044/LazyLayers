@@ -1,5 +1,20 @@
 # Benchmarks
 
+Every result, the comparison with other caches and the feature table are collected in
+[BENCHMARKS.md](../BENCHMARKS.md). Add new results there; this file describes how to run each
+benchmark.
+
+## Waiting for another server's load
+
+```bash
+npm run build
+node benchmarks/lease-wait.mjs [--rounds=200]
+```
+
+Two caches share an in-memory Redis double. One loads a key; the other waits for it. Reports the
+delay from the load finishing to the waiter having the value, when it polls and when an event bus
+wakes it.
+
 For the cache-system correctness, memory, load and fault audit, use the [audit reproduction guide](../audit/README.md) and [paired results](../audit/10-before-after-comparison.md). It includes regressions and unmeasured limits alongside improvements.
 
 These are the reproducible numbers published on <https://lazy-layers-cache.vercel.app>.
