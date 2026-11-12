@@ -183,6 +183,40 @@ test('writes check the V8 heap between samples, and sampling starts until memory
   }
 });
 
+test('without maxProcessMemory, writes still check RSS against the memory the process can use', () => {
+  // Memory outside the V8 heap, such as Buffers, shows only in RSS.
+  const memory = {
+    heapUsedBytes: 100,
+    heapLimitBytes: 1_000,
+    hostMemoryBytes: 1_000_000_000,
+    availableMemoryBytes: 900_000_000,
+    rssBytes: 100_000_000,
+    psiSomeAvg10: 0,
+    readFile: () => undefined,
+  };
+  const budget = new MemoryBudget({
+    maxMemory: 100_000_000,
+    sampleIntervalMs: 0,
+    memory,
+    setTimer: () => ({}),
+    clearTimer: () => {},
+  });
+  try {
+    assert.equal(budget.maxProcessMemory, 1_000_000_000);
+    budget.register(() => false);
+    memory.rssBytes = 1_000_000_000;
+    let refused = 0;
+    for (let index = 0; index < 1_024; index += 1) {
+      if (!budget.tryReserve(10)) refused += 1;
+    }
+    assert.equal(budget.pressureState, 'critical');
+    assert.deepEqual(budget.snapshot().pressureCauses, ['process']);
+    assert.ok(refused > 0);
+  } finally {
+    budget.close();
+  }
+});
+
 test('under pressure, new writes are stored by evicting older entries; critical memory refuses them', async () => {
   const budget = new MemoryBudget({
     maxMemory: 100_000,

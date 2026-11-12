@@ -19,7 +19,10 @@ export interface MemoryBudgetOptions {
    * Resident memory (RSS) the whole process should stay under. Above 90% of it
    * the budget enters pressure and shrinks; above 100% it is critical. Unlike
    * `maxMemory`, which bounds what the cache stores, this reacts to everything
-   * the process holds. Optional; percentages are of effective memory.
+   * the process holds, including memory outside the V8 heap. Percentages are
+   * of effective memory. Default: effective memory itself (the container
+   * limit, or host memory), so a process nearing it always makes the cache
+   * give memory back.
    */
   maxProcessMemory?: MemoryLimit;
   memory?: MemorySignalReader;
@@ -186,7 +189,10 @@ export class MemoryBudget {
   /** `maxMemory` in bytes as configured, before it was lowered. */
   readonly requestedMaxMemory: number;
   readonly minMemory?: number;
-  /** RSS ceiling for the whole process, when configured. */
+  /**
+   * RSS ceiling for the whole process: `maxProcessMemory`, or effective
+   * memory when that is not set. Undefined only when neither is known.
+   */
   readonly maxProcessMemory?: number;
   private causes: PressureCause[] = [];
   private target: number;
@@ -251,6 +257,8 @@ export class MemoryBudget {
         throw new RangeError('maxProcessMemory must resolve to a positive number of bytes');
       }
       this.maxProcessMemory = limit;
+    } else {
+      this.maxProcessMemory = effective;
     }
     this.target = this.hardCap;
   }
@@ -505,8 +513,7 @@ export class MemoryBudget {
   }
 
   /**
-   * Check the V8 heap, and RSS when `maxProcessMemory` is set, between
-   * samples. Only a check that finds the process closer to a limit than the
+   * Check the V8 heap and RSS between samples. Only a check that finds the process closer to a limit than the
    * current state takes a full sample. Evicting then runs on the next turn of
    * the event loop, never inside the write that made the check.
    */
