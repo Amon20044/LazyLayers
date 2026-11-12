@@ -695,7 +695,10 @@ export class MemoryStore<K extends CacheKey, V>
     const victim = this.policy.selectVictim(this.isExpiredSlot);
     if (victim === 0 || !this.table.isOccupied(victim)) return false;
     // Freeing bytes takes precedence: an entry reclaimed for space is not kept elsewhere.
-    this.removeSlot(victim, reason === 'evicted' && this.isExpiredSlot(victim) ? 'expired' : reason);
+    this.removeSlot(
+      victim,
+      reason === 'evicted' && this.isExpiredSlot(victim) ? 'expired' : reason,
+    );
     return true;
   }
 
