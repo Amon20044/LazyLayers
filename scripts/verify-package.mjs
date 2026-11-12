@@ -31,6 +31,10 @@ for (const path of [
   'dist-cjs/cloudflare-events/index.js',
   'dist-cjs/cloudflare/index.js',
   'dist-cjs/coordination/index.js',
+  'dist/testing/index.js',
+  'dist/testing/index.d.ts',
+  'dist-cjs/testing/index.js',
+  'MIGRATION.md',
   'dist-cjs/package.json',
 ]) {
   assert.ok(packagedPaths.has(path), `published package is missing ${path}`);
@@ -52,6 +56,16 @@ const edgeEsm = await import('lazy-layers-cache/cloudflare');
 const edgeCjs = require('lazy-layers-cache/cloudflare');
 const coordEsm = await import('lazy-layers-cache/coordination');
 const coordCjs = require('lazy-layers-cache/coordination');
+const testingEsm = await import('lazy-layers-cache/testing');
+const testingCjs = require('lazy-layers-cache/testing');
+for (const [format, kit] of [
+  ['ESM', testingEsm],
+  ['CommonJS', testingCjs],
+]) {
+  for (const name of ['storeConformance', 'eventBusConformance', 'evictionPolicyConformance']) {
+    assert.equal(typeof kit[name], 'function', `${format} testing entry is missing ${name}`);
+  }
+}
 
 for (const [format, exported] of [
   ['ESM', esm],
