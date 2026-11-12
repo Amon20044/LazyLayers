@@ -130,15 +130,35 @@ Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/producti
 
 8.0 adds pluggable eviction with SIEVE, a reference value mode, batch loads, namespaces, stale-while-revalidate, TTL jitter, a per-cache logger, and new metrics. The install has one runtime dependency, and the dashboard is secure by default. Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy.
 
-Measured on one machine against 0.7.0 built from its tag:
+Measured on one idle machine against 0.7.0 rebuilt from its tag ([details](benchmarks/results/8.0.0-dev/versus-0.7.0.md)):
 
 | | 0.7.0 | 8.0.0 |
 | --- | ---: | ---: |
-| Warm L1 read, `get()`, fail-safe on | 4,372 ns | 1,141 ns encoded · 120 ns reference |
-| 10,000 concurrent callers on one cold key (20 ms loader) | 66 ms | 31 ms |
+| Read-through hit (`getOrSet`, 10,000 keys) | 6,490 ns | 1,610 ns encoded · 180 ns reference |
+| 10,000 concurrent callers on one cold key (20 ms loader) | 72.9 ms | 30.8 ms |
+| Read-through over skewed traffic | 9,077 ns | 4,003 ns encoded · 2,011 ns reference + SIEVE |
 | Runtime dependencies | 8 | 1 |
 
 Read the [changelog](CHANGELOG.md) and the [migration guide](MIGRATION.md) before upgrading.
+
+## How it compares
+
+[`benchmarks/competitors/`](benchmarks/competitors) runs nine other caches at pinned versions, each in a fresh process and configured as its documentation shows. On an idle Apple M5 with Node 24.21 ([full tables](benchmarks/results/8.0.0-dev/competitors.md)):
+
+| Read-through cache | Warm hit | 10,000-caller herd | Skewed traffic |
+| --- | ---: | ---: | ---: |
+| **lazy-layers-cache 8.0** (reference, SIEVE) | **180 ns** | 30.2 ms | 2,011 ns · **75.4% hits** |
+| lazy-layers-cache 8.0 (encoded) | 1,504 ns | 31.0 ms | 4,021 ns · 72.9% hits |
+| layered-loader 17.0.0 | 220 ns | 25.6 ms | 435 ns · 72.9% hits |
+| async-cache-dedupe 3.4.0 | 658 ns | **25.1 ms** | 911 ns · 72.9% hits |
+| @epic-web/cachified 5.6.3 | 821 ns | 45.1 ms | 1,150 ns · 72.9% hits |
+| bentocache 1.6.1 (serialize: false) | 1,120 ns | 89.8 ms | 1,936 ns · 72.9% hits |
+| bentocache 1.6.1 (default) | 2,429 ns | 114 ms | 3,640 ns · 72.9% hits |
+| cache-manager 7.2.9 | 9,337 ns | 35.6 ms | 10,635 ns · 72.9% hits |
+| cacheable 2.5.0 | 9,470 ns | 99.9 ms | 11,003 ns · 72.9% hits |
+
+Every library ran the loader once per key in the herd. Lazy Layers is fastest on a warm hit and misses least on skewed traffic; layered-loader and async-cache-dedupe are faster on a miss, where Lazy Layers spends time on its guards (in-flight dedupe across L2, mutation fencing, timeouts, fail-safe snapshots). The comparison covers in-process behaviour only; shared-tier and multi-instance behaviour are not measured there. If a number does not reproduce, open a [benchmark dispute](https://github.com/Amon20044/LazyLayers/issues/new?template=benchmark_dispute.yml).
+
 
 ## Previous release: v0.7.0
 

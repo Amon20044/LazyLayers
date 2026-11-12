@@ -67,14 +67,21 @@ before upgrading.
 
 ### Performance
 
-Measured on an Apple M5, Node 24.21, against 0.7.0 built from its tag on the same machine. Raw
-results are under `benchmarks/results/`.
+Measured on an Apple M5, Node 24.21, against 0.7.0 rebuilt from its tag on the same machine in the
+same session, on an otherwise idle machine. Raw results are in `benchmarks/results/8.0.0-dev/`.
 
-- Warm L1 read through `get()` with fail-safe on: 4,372 ns to 1,141 ns (encoded mode) and 120 ns
-  (reference mode).
-- Paired micro benchmark (`benchmarks/audit.mjs`): warm read −53%, warm read with fail-safe −64%,
-  L2-to-L1 promotion −11%; no scenario flagged as a regression.
-- 10,000 concurrent callers on one cold key: 66 ms to 31 ms (20 ms loader), one loader call.
+- Paired micro benchmark (`benchmarks/audit.mjs`, compared with `scripts/audit-compare.mjs`): warm
+  L1 read −67%, warm read with fail-safe −75%, in-flight registration −15% to −60%, L2-to-L1
+  promotion −14%, same-key herds −15% (10 callers) to −90% (100,000 callers). No scenario regressed.
+  This resolves the warm-read and herd regressions the 0.6.3 audit flagged.
+- Read-through warm hit (`getOrSet`, 10,000 keys): 6,490 ns to 1,610 ns encoded, 180 ns reference.
+- 10,000 concurrent callers on one cold key, 20 ms loader: 72.9 ms to 30.8 ms, one loader call.
+- Read-through over Zipf traffic at 10% capacity: 9,077 ns to 4,003 ns encoded, 2,011 ns
+  reference with SIEVE, which also raises the hit ratio from 72.9% to 75.4%.
+- Against nine other caches (`benchmarks/competitors/`, pinned versions): the fastest read-through
+  hit of any library tested in reference mode, and the highest hit ratio on skewed traffic with
+  SIEVE. Inserts and the read-through miss path remain slower than the leanest libraries; see
+  `benchmarks/results/8.0.0-dev/competitors.md`.
 
 ### Compatibility
 
