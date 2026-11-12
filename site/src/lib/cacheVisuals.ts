@@ -45,7 +45,7 @@ function tech(name: IconName, x: number, y: number, size = 20): string {
 
 function transportKey(): string {
   return `<div class="cv-transports" aria-label="Supported event bus transports">
-    <span>${icon('redis',18)}Redis Pub/Sub</span><span>${icon('rabbit',18)}RabbitMQ</span><span>${icon('nats',18)}NATS / JetStream</span>
+    <span>${icon('redis',18)}Redis Pub/Sub</span><span>${icon('nats',18)}NATS / JetStream</span><span>${icon('rabbit',18)}RabbitMQ</span><span>${icon('do',18)}Durable Objects</span><span>${icon('mongodb',18)}MongoDB</span>
   </div>`;
 }
 
@@ -166,11 +166,11 @@ export function cacheScale(): string {
     <figcaption class="cv-caption" id="cache-scale-caption"><span><i></i> CACHE AT SCALE</span><span class="cv-caption-key"><b></b> WORK SAVED</span></figcaption>
     <div class="cv-map">
       <svg class="cv-connections" viewBox="0 0 1100 760" preserveAspectRatio="none" aria-hidden="true">
-        ${wire('M245 146 367 216 550 321','lime')}
-        ${wire('M855 146 733 216 550 321','lime')}
-        ${wire('M260 380H432','cyan')}${wire('M840 380H668','cyan')}
-        ${wire('M245 621 363 554 550 446','violet')}
-        ${wire('M855 621 737 554 550 446','violet')}
+        ${([
+          ['M245 146 367 216 550 321','lime'], ['M855 146 733 216 550 321','lime'],
+          ['M260 380H432','cyan'], ['M840 380H668','cyan'],
+          ['M245 621 363 554 550 446','violet'], ['M855 621 737 554 550 446','violet'],
+        ] as const).map(([d, tone], i) => `<g class="cv-conn cv-conn-${i}">${wire(d, tone)}</g>`).join('')}
       </svg>
       <div class="cv-hub">${hub()}</div>
       ${stories.map((s,i) => `<div class="cv-story cv-story--${i}">
@@ -195,7 +195,7 @@ export function cacheHero(): string {
     ${block(250,395,116,94,9,'muted')}
     ${database(250,383,'violet',true)}
     ${peers}
-    ${check(138,74)}${check(278,74)}${check(418,74)}
+    <g style="--d:0s">${check(138,74)}</g><g style="--d:1.2s">${check(278,74)}</g><g style="--d:2.4s">${check(418,74)}</g>
     ${label(184,190,'L1 HITS','cv-good cv-small')}
     ${label(405,266,'EVENT BUS','cv-small')}
     ${tech('redis',369,281,18)}${tech('rabbit',396,281,18)}${tech('nats',423,281,18)}
@@ -283,4 +283,40 @@ export function cacheResilience(): string {
       <div class="cv-result"><span aria-hidden="true">↳</span>${s.result}</div>
     </div>`).join('')}</div>
   </figure>`;
+}
+
+/** Small isometric headers for the compatibility groups. */
+export function compatGlyph(kind: 'run' | 'store' | 'sync' | 'observe'): string {
+  const art: Record<typeof kind, string> = {
+    run: block(80,104,150,104,4) + `<g transform="translate(60 92) scale(.86)">${server(0,0,'lime')}</g>` +
+      block(126,90,40,34,12,'muted') + tech('cloudflare',115,64,22),
+    store: block(80,104,150,104,4) + database(56,104,'violet',true) + database(108,88,'lime') + check(132,34),
+    sync: block(80,108,150,104,4) + conduit([[32,80],[32,92],[80,118],[128,92],[128,80]],'cyan',7) +
+      `<g transform="translate(32 74) scale(.7)">${server(0,0,'cyan')}</g><g transform="translate(128 74) scale(.7)">${server(0,0,'cyan')}</g>` +
+      block(80,110,14,14,5,'lime'),
+    observe: block(80,108,150,104,4) +
+      `<g transform="translate(40 20) skewY(30)">
+        <rect width="80" height="64" rx="4" class="cv-screen"/>
+        <path d="M9 50h62M9 12h22" class="cv-chart-grid"/>
+        <path d="m10 43 11-6 10 3 12-22 11 8 15-13" class="cv-chart"/>
+        <circle cx="69" cy="13" r="3" class="cv-chart-dot"/>
+      </g>`,
+  };
+  return `<svg class="compat__glyph" viewBox="-30 0 220 160" aria-hidden="true">${art[kind]}</svg>`;
+}
+
+/** Without a bus and with one, in the same frame; a two-state switch picks which shows. */
+export function cacheSync(): string {
+  return `<div class="sync">
+    <div class="sync__switch" role="radiogroup" aria-label="Show the cluster">
+      <input type="radio" name="sync-mode" id="sync-off" value="off">
+      <label for="sync-off"><i aria-hidden="true"></i>Without a bus</label>
+      <input type="radio" name="sync-mode" id="sync-on" value="on" checked>
+      <label for="sync-on"><i aria-hidden="true"></i>With Lazy Layers</label>
+    </div>
+    <div class="sync__stage">
+      <div class="sync__scene sync__scene--off">${cacheDrift()}</div>
+      <div class="sync__scene sync__scene--on">${cacheFanout()}</div>
+    </div>
+  </div>`;
 }

@@ -21,8 +21,9 @@ async function packageVersion(): Promise<string> {
 
 /**
  * Injects generated markup into index.html at build time (and in dev), so the
- * shipped document is fully static. Benchmarks, FAQ and JSON-LD all come from
- * one source of truth in src/lib/data.ts.
+ * shipped document is fully static. Benchmark numbers come from
+ * src/lib/benchData.ts (copied from BENCHMARKS.md); the FAQ and its JSON-LD
+ * from src/lib/data.ts.
  */
 function staticContent(): Plugin {
   return {
@@ -32,28 +33,19 @@ function staticContent(): Plugin {
       const r = await import('./src/lib/render');
       const slots: Record<string, string> = {
         '<!--@stack-->': r.stack(),
-        '<!--@cloudflare-->': r.cloudflareSection(),
-        '<!--@statbar-->': r.statbar(),
-        '<!--@iso-->': r.iso(),
-        '<!--@stale-->': r.stale(),
-        '<!--@fanout-->': r.fanout(),
-        '<!--@bytes-->': r.byteStory(),
-        '<!--@wire-->': r.wireEvents(),
-        '<!--@bento-->': r.bento(),
-        '<!--@progressive-->': r.progressive(),
-        '<!--@pillars-->': r.pillars(),
-        '<!--@cache-scale-->': r.cacheScale(),
         '<!--@cache-hero-->': r.cacheHero(),
+        '<!--@cache-scale-->': r.cacheScale(),
+        '<!--@upgrade-->': r.upgradeStats(),
+        '<!--@bench-charts-->': r.benchCharts(),
+        '<!--@sync-->': r.cacheSync(),
+        '<!--@bus-events-->': r.busEvents(),
         '<!--@cache-resilience-->': r.cacheResilience(),
-        '<!--@comparison-->': r.comparisonTable(),
-        '<!--@limitations-->': r.limitations(),
-        '<!--@transports-->': r.transportMatrix(),
-        '<!--@observability-->': r.observabilityShowcase(),
-        '<!--@bench-->': r.benchTable(),
-        '<!--@tradeoff-->': r.tradeoff(),
+        '<!--@cloudflare-->': r.cloudflareSection(),
+        '<!--@compat-->': r.compatGrid(),
+        '<!--@compare-->': r.compareMatrix(),
+        '<!--@alternatives-->': r.alternatives(),
         '<!--@faq-->': r.faq(),
         '<!--@faq-jsonld-->': r.faqJsonLd(),
-        '<!--@bench-meta-->': r.benchMeta(),
       };
       // Reuse the current header artwork for the footer and the cache hub.
       const brandArt = html.match(/<svg class="brand__mark"[^>]*>([\s\S]*?)<\/svg>/)?.[1] ?? '';

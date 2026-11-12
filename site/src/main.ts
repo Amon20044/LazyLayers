@@ -4,10 +4,9 @@ import './styles/components.css';
 import './styles/sections.css';
 import './styles/cache-visuals.css';
 import './styles/cloudflare.css';
+import './styles/evidence.css';
 import 'locomotive-scroll/locomotive-scroll.css';
 import { inject } from '@vercel/analytics';
-
-import { initCalculator } from './lib/calculator';
 
 // Vercel Web Analytics works with the Vite site through the browser SDK.
 // It injects the tracking script and records page views after deployment.
@@ -284,35 +283,83 @@ function initCursorGlow() {
 /* ── Tabs ────────────────────────────────────────────────────────────── */
 
 function initTabs() {
-  const list = $('[role="tablist"]');
-  if (!list) return;
-  const tabs = $$<HTMLButtonElement>('[role="tab"]', list);
+  $$('[role="tablist"]').forEach((list) => {
+    const tabs = $$<HTMLButtonElement>('[role="tab"]', list);
 
-  const select = (tab: HTMLButtonElement) => {
-    tabs.forEach((t) => {
-      const on = t === tab;
-      t.setAttribute('aria-selected', String(on));
-      t.tabIndex = on ? 0 : -1;
-      const panel = document.getElementById(t.getAttribute('aria-controls')!);
-      if (panel) panel.hidden = !on;
+    const select = (tab: HTMLButtonElement) => {
+      tabs.forEach((t) => {
+        const on = t === tab;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        const panel = document.getElementById(t.getAttribute('aria-controls')!);
+        if (panel) panel.hidden = !on;
+      });
+      list.dispatchEvent(new CustomEvent('tabchange', { bubbles: true }));
+    };
+
+    tabs.forEach((tab) => tab.addEventListener('click', () => select(tab)));
+
+    // Roving arrow-key navigation, per the WAI-ARIA tabs pattern.
+    list.addEventListener('keydown', (e) => {
+      const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
+      if (i < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+      if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+      if (e.key === 'Home') next = 0;
+      if (e.key === 'End') next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      tabs[next].focus();
+      select(tabs[next]);
     });
-  };
+  });
+}
 
-  tabs.forEach((tab) => tab.addEventListener('click', () => select(tab)));
+/* ── Benchmark charts: hover and focus details ───────────────────────── */
 
-  // Roving arrow-key navigation, per the WAI-ARIA tabs pattern.
-  list.addEventListener('keydown', (e) => {
-    const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
-    if (i < 0) return;
-    let next = -1;
-    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
-    if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
-    if (e.key === 'Home') next = 0;
-    if (e.key === 'End') next = tabs.length - 1;
-    if (next < 0) return;
-    e.preventDefault();
-    tabs[next].focus();
-    select(tabs[next]);
+function initCharts() {
+  $$('[data-bench]').forEach((card) => {
+    const tip = $<HTMLElement>('.chart__tip', card);
+    if (!tip) return;
+
+    const show = (row: HTMLElement, x?: number, y?: number) => {
+      const { lib = '', ver = '', val = '', tip: detail = '' } = row.dataset;
+      tip.innerHTML = '';
+      const head = document.createElement('strong');
+      head.textContent = `${lib} ${ver}`;
+      const value = document.createElement('span');
+      value.className = 'chart__tip-val';
+      value.textContent = val;
+      const more = document.createElement('span');
+      more.textContent = detail;
+      tip.append(head, value, more);
+      tip.hidden = false;
+
+      const box = card.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      const left = (x ?? r.left + r.width / 2) - box.left;
+      const top = (y ?? r.top) - box.top;
+      const max = box.width - tip.offsetWidth - 8;
+      tip.style.left = `${Math.max(8, Math.min(max, left + 14))}px`;
+      tip.style.top = `${Math.max(8, top - tip.offsetHeight - 12)}px`;
+      card.classList.add('is-hovering');
+      $$('.chart__row', card).forEach((other) => other.classList.toggle('is-active', other === row));
+    };
+
+    const hide = () => {
+      tip.hidden = true;
+      card.classList.remove('is-hovering');
+      $$('.chart__row.is-active', card).forEach((r) => r.classList.remove('is-active'));
+    };
+
+    $$<HTMLElement>('.chart__row', card).forEach((row) => {
+      row.addEventListener('pointermove', (e) => show(row, e.clientX, e.clientY));
+      row.addEventListener('pointerleave', hide);
+      row.addEventListener('focus', () => show(row));
+      row.addEventListener('blur', hide);
+    });
+    card.addEventListener('tabchange', hide);
   });
 }
 
@@ -502,15 +549,13 @@ function boot() {
   safely('initReveals', initReveals);
   safely('initCounters', initCounters);
   safely('initTabs', initTabs);
+  safely('initCharts', initCharts);
   safely('initFaq', initFaq);
   safely('initCopy', initCopy);
   safely('initMagnetic', initMagnetic);
   safely('initSpotlight', initSpotlight);
   safely('initCursorGlow', initCursorGlow);
   void loadProjectMetrics();
-
-  const calc = document.getElementById('calc');
-  if (calc) initCalculator(calc);
 
   void initScroll().then((instance) => {
     if (import.meta.env.DEV) {

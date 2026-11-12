@@ -48,7 +48,7 @@
 /* .nav__cta also sets margin-left:auto so the right-hand group stays pinned
    even when the links are pulled out of flow at narrow widths. */
 .nav__link {
-  font-size: var(--fs-sm); color: var(--text-muted);
+  font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap;
   padding: 0.4375rem 0.75rem; border-radius: var(--r-sm);
   position: relative;
   transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
@@ -159,94 +159,12 @@
 .btn--ghost { border-color: var(--line-strong); color: var(--text); background: color-mix(in srgb, var(--text) 3%, transparent); }
 .btn--ghost:hover { background: color-mix(in srgb, var(--text) 8%, transparent); border-color: color-mix(in srgb, var(--text) 26%, transparent); }
 
-.btn--accent {
-  color: #fff;
-  background: linear-gradient(180deg, rgba(99,102,241,0.9), rgba(79,70,229,0.95));
-  border-color: rgba(129,140,248,0.5);
-  box-shadow: 0 8px 30px -10px rgba(99,102,241,0.8);
-}
-.btn--accent:hover { box-shadow: 0 12px 40px -10px rgba(99,102,241,1); }
-
 .btn--lg { padding: 0.875rem 1.625rem; font-size: 0.9375rem; }
 .btn--sm { padding: 0.4375rem 0.8125rem; font-size: var(--fs-xs); }
 
 /* Arrow nudges on hover — tiny, but it makes the button feel alive. */
 .btn__arrow { transition: transform 0.3s var(--ease); }
 .btn:hover .btn__arrow { transform: translateX(3px); }
-
-/* ── Badges & pills ───────────────────────────────────────────────────── */
-
-.badge {
-  display: inline-flex; align-items: center; gap: 0.4375rem;
-  font-family: var(--ff-mono); font-size: var(--fs-xs);
-  padding: 0.3125rem 0.75rem;
-  border: 1px solid var(--line-strong); border-radius: 100px;
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-  color: var(--text-muted);
-}
-.badge__dot {
-  width: 5px; height: 5px; border-radius: 50%;
-  background: var(--c-mint);
-  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
-  animation: pulse-dot 2.4s var(--ease-io) infinite;
-}
-@keyframes pulse-dot {
-  0%   { box-shadow: 0 0 0 0 rgba(52,211,153,0.6); }
-  70%  { box-shadow: 0 0 0 7px rgba(52,211,153,0); }
-  100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); }
-}
-
-.tag {
-  display: inline-block;
-  font-family: var(--ff-mono); font-size: 0.6875rem;
-  padding: 0.125rem 0.4375rem; border-radius: 4px;
-  border: 1px solid var(--line); color: var(--text-dim);
-  letter-spacing: 0.04em;
-}
-.tag--mint { color: var(--c-mint); border-color: rgba(52,211,153,0.3); background: rgba(52,211,153,0.07); }
-.tag--amber { color: var(--c-amber); border-color: rgba(251,191,36,0.3); background: rgba(251,191,36,0.07); }
-.tag--indigo { color: #A5B4FC; border-color: rgba(99,102,241,0.35); background: rgba(99,102,241,0.09); }
-
-/* ── Cards ────────────────────────────────────────────────────────────── */
-
-.card {
-  position: relative;
-  background: linear-gradient(180deg, var(--surface) 0%, var(--bg-raised) 100%);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  overflow: hidden;
-}
-
-/* Spotlight that tracks the pointer. --mx/--my are written by JS. */
-.card--spot::before {
-  content: '';
-  position: absolute; inset: 0;
-  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgba(255,255,255,0.07), transparent 62%);
-  opacity: 0; transition: opacity 0.45s var(--ease);
-  pointer-events: none;
-}
-.card--spot:hover::before { opacity: 1; }
-
-/* Gradient hairline that lights up on hover */
-.card--lift {
-  transition: transform 0.45s var(--ease), border-color 0.45s var(--ease);
-}
-.card--lift:hover { transform: translateY(-3px); border-color: var(--line-strong); }
-
-.card__body { padding: clamp(1.25rem, 2.4vw, 1.75rem); }
-.card__title { font-size: 1rem; font-weight: 600; letter-spacing: -0.015em; margin-bottom: 0.5rem; font-family: var(--ff-body); }
-.card__text { font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.6; }
-
-.card__icon {
-  width: 34px; height: 34px; border-radius: 9px;
-  display: grid; place-items: center;
-  border: 1px solid var(--line-strong);
-  background: rgba(255,255,255,0.035);
-  margin-bottom: 1rem;
-  color: var(--text-muted);
-  transition: color 0.35s var(--ease), border-color 0.35s var(--ease), background 0.35s var(--ease);
-}
-.card--lift:hover .card__icon { color: #A5B4FC; border-color: rgba(99,102,241,0.4); background: rgba(99,102,241,0.1); }
 
 /* ── Tabs ─────────────────────────────────────────────────────────────── */
 
@@ -285,15 +203,6 @@
 .code__dots { display: flex; gap: 5px; }
 .code__dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.12); display: block; }
 .code__name { font-family: var(--ff-mono); font-size: var(--fs-xs); color: var(--ink-dim); }
-.code__copy {
-  margin-left: auto; background: none; border: 1px solid var(--line);
-  border-radius: 6px; padding: 0.1875rem 0.5rem;
-  font-family: var(--ff-mono); font-size: 0.6875rem; color: var(--ink-dim);
-  cursor: pointer; transition: all 0.2s var(--ease);
-}
-.code__copy { border-color: var(--ink-line); }
-.code__copy:hover { color: var(--ink-text); border-color: rgba(255,255,255,0.24); background: rgba(255,255,255,0.06); }
-.code__copy.is-done { color: var(--c-mint); border-color: rgba(52,211,153,0.4); }
 
 .code pre {
   margin: 0; padding: 1.125rem 1.25rem;
@@ -311,18 +220,6 @@
 .t-fn  { color: #7DD3FC; }
 .t-op  { color: #94A3B8; }
 .t-var { color: #E2E8F0; }
-
-/* ── Marquee ──────────────────────────────────────────────────────────── */
-
-.marquee {
-  position: relative; overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
-}
-.marquee__track { display: flex; width: max-content; animation: marquee 38s linear infinite; }
-.marquee:hover .marquee__track { animation-play-state: paused; }
-.marquee__group { display: flex; align-items: center; gap: clamp(2rem, 5vw, 4rem); padding-right: clamp(2rem, 5vw, 4rem); }
-@keyframes marquee { to { transform: translateX(-50%); } }
 
 /* ── Theme toggle ────────────────────────────────────────────────────── */
 
