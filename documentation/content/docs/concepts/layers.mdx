@@ -23,7 +23,7 @@ It is created for you when you do not pass `l1`.
 | Dial | Default | What it controls |
 | --- | --- | --- |
 | `levels.L1.maxEntries` | `1_000` | How many keys L1 holds before its eviction policy removes one |
-| `levels.L1.policy` | `'lru'` | Which key leaves: `lru`, `sieve`, `fifo`, or your own |
+| `levels.L1.policy` | `'s3fifo'` | Which key leaves: `s3fifo`, `lru`, `sieve`, `fifo`, or your own |
 | `levels.L1.valueMode` | `'encoded'` | Private copies (`encoded`) or shared objects (`reference`) |
 | `levels.L1.ttlMs` | falls back to `ttlMs`, then one hour | How long an entry lives regardless of use |
 | `levels.L1.maxMemory` | `20%` | Shared process-local ceiling for encoded payloads and bounded metadata |

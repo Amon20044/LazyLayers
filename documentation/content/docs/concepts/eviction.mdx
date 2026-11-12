@@ -10,28 +10,39 @@ The built-in L1 has two independent choices: which entry leaves when it needs ro
 
 ```js
 const cache = createCache({
-  levels: { L1: { maxEntries: 50_000, policy: 'sieve' } },
+  levels: { L1: { maxEntries: 50_000 } }, // S3-FIFO by default
 })
+
+const lruCache = createCache({ levels: { L1: { policy: 'lru' } } })
 ```
 
 | Policy | On a hit | Evicts | Best for |
 | --- | --- | --- | --- |
-| `lru` (default) | moves the key to the front | the least recently used key | traffic where the popular set changes abruptly |
-| `sieve` | sets one bit; nothing moves | the oldest key not hit since the hand last passed | skewed traffic (most web and API reads) |
+| `s3fifo` (default) | adds one to a 2-bit counter; nothing moves | new keys not reused while on probation, then main-queue keys whose counter ran out | almost every workload |
+| `lru` | moves the key to the front | the least recently used key | a popular set replaced wholesale that fits in the cache |
+| `sieve` | sets one bit; nothing moves | the oldest key not hit since the hand last passed | skewed traffic, with the cheapest bookkeeping |
 | `sievePolicy({ maxVisits: 3 })` | adds one visit, up to 3 | the oldest key whose visits ran out | skewed traffic mixed with long scans |
 | `fifo` | nothing | the oldest key | a baseline for comparison |
 
-SIEVE ([Zhang et al., NSDI 2024](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo)) keeps keys in insertion order. A hand walks from the oldest key toward the newest, clearing visited bits, and evicts the first key it finds unvisited. New keys that are never read again leave quickly, and popular keys stay without being moved.
+S3-FIFO ([Yang et al., SOSP 2023](https://dl.acm.org/doi/10.1145/3600006.3613147)) uses three queues. Every new key starts in a small probation queue (10% of entries). A key read while on probation moves to the main queue; any other key is evicted and its hash remembered in a ghost queue. A key that returns while remembered goes straight to the main queue. The main queue reinserts keys whose counter is above zero, lowering it by one, and evicts the rest. One-time keys therefore leave quickly without displacing the working set, and a new popular set is adopted within a round.
+
+SIEVE ([Zhang et al., NSDI 2024](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo)) keeps keys in insertion order. A hand walks from the oldest key toward the newest, clearing visited bits, and evicts the first key it finds unvisited.
 
 ### Which to choose
 
 Measured with `benchmarks/policies.mjs` on synthetic traces; the full table, with the offline optimum for each case, is in the repository at `benchmarks/results/8.0.0-dev/policies.md`.
 
-- On Zipf-distributed traffic (α 0.6 to 1.2), with or without one-time keys and scans, SIEVE missed as often as LRU or less in every case, by up to 13.6 percentage points.
-- When the popular set was replaced abruptly every 10% of the trace, SIEVE missed up to 9.9 points more than LRU.
-- SIEVE's bookkeeping is 10–20% cheaper than LRU's. In encoded mode that is small next to decoding; in reference mode it is a visible share of a hit.
+| Policy | Mean miss ratio | Worst against LRU | Best against LRU |
+| --- | ---: | ---: | ---: |
+| `s3fifo` | 56.4% | +4.5 points | −14.2 points |
+| `sieve` | 57.0% | +9.9 points | −13.6 points |
+| `lru` | 61.3% | — | — |
 
-LRU stays the default because of the abrupt-shift case. If your traffic is skewed and its popular keys change gradually, choose `sieve`.
+- S3-FIFO had the lowest average miss ratio, and was within half a point of the best policy on average.
+- Its worst case, and SIEVE's, is a popular set replaced wholesale while the cache can hold it; LRU wins there.
+- S3-FIFO spends about 90 ns more than LRU per miss on bookkeeping (hashing the key, the ghost queue). A hit costs the same as SIEVE's. Every miss it avoids saves an origin load, which costs far more.
+
+Keep the default unless your popular keys are replaced all at once, in which case choose `lru`.
 
 ### Your own policy
 

@@ -80,10 +80,12 @@ the 0.7 behaviour.
 ## 5. L1 engine
 
 `lru-cache` is no longer used. The built-in L1 is a typed-array slot table with a pluggable eviction
-policy. LRU is still the default, so eviction order is unchanged unless you choose another policy.
+policy. **The default policy is now S3-FIFO instead of LRU**, so which entries are evicted changes:
+on the policy matrix it missed less than LRU on every skewed workload, by up to 14.2 points, and
+never more than 4.5 points more. Set `levels: { L1: { policy: 'lru' } }` to keep 0.7's order.
 
-- `levels.L1.policy`: `'lru'` (default), `'sieve'`, `'fifo'`, a name from `registerEvictionPolicy`,
-  or a factory such as `sievePolicy({ maxVisits: 3 })`. See
+- `levels.L1.policy`: `'s3fifo'` (default), `'lru'`, `'sieve'`, `'fifo'`, a name from
+  `registerEvictionPolicy`, or a factory such as `sievePolicy({ maxVisits: 3 })`. See
   `benchmarks/results/8.0.0-dev/policies.md` for which to choose.
 - Overwriting a key counts as a use of it, as in 0.7.
 - Expired entries now release their bytes during later writes (a bounded sweep of 16 slots), not
@@ -114,7 +116,7 @@ None of these change behaviour until you use them.
 
 | Feature | How |
 | --- | --- |
-| SIEVE and other eviction policies | `levels: { L1: { policy: 'sieve' } }` |
+| LRU, SIEVE or your own eviction policy | `levels: { L1: { policy: 'lru' } }` |
 | Reference value mode (no decode on L1 hits) | `levels: { L1: { valueMode: 'reference' } }`; values are charged by a fast size estimate, or `sizeOf: 'encoded'` for the exact encoded size |
 | Synchronous local read | `cache.peekLocal(key)` |
 | Batch operations | `getMany`, `setMany`, `deleteMany`, `getOrSetMany(keys, loadMissing)` |

@@ -344,7 +344,7 @@ export function evictionPolicyConformance(
     const policy = factory(capacity + 1);
     const live = new Set<number>();
     for (let slot = 1; slot <= count; slot++) {
-      policy.onInsert(slot);
+      policy.onInsert(slot, slot);
       live.add(slot);
     }
     for (let slot = 1; slot <= count; slot += 3) policy.onHit(slot);
@@ -389,7 +389,7 @@ export function evictionPolicyConformance(
           policy.onRemove(slot);
           live.delete(slot);
         }
-        policy.onInsert(7);
+        policy.onInsert(7, 7);
         live.add(7);
         for (let i = 0; i < 16; i++) {
           const victim = policy.selectVictim(() => false);
@@ -425,9 +425,9 @@ export function evictionPolicyConformance(
       name: `${label}: resize keeps existing state`,
       run: async () => {
         const policy = factory(4);
-        for (let slot = 1; slot <= 3; slot++) policy.onInsert(slot);
+        for (let slot = 1; slot <= 3; slot++) policy.onInsert(slot, slot);
         policy.resize(capacity + 1);
-        for (let slot = 4; slot <= capacity; slot++) policy.onInsert(slot);
+        for (let slot = 4; slot <= capacity; slot++) policy.onInsert(slot, slot);
         const victims = new Set<number>();
         for (let i = 0; i < capacity; i++) {
           const victim = policy.selectVictim(() => false);
@@ -447,7 +447,7 @@ export function evictionPolicyConformance(
           policy.selectVictim(() => false),
           0,
         );
-        policy.onInsert(5);
+        policy.onInsert(5, 5);
         assert.equal(
           policy.selectVictim(() => false),
           5,

@@ -171,7 +171,7 @@ export const cache = await setupCache<string, User>({
 
 ### Size L1 by memory budget
 
-L1 retains values bounded by count and bytes, evicting by its policy (LRU unless you choose `sieve`). Use `maxEntries` to bound cardinality and `maxMemory` to bound the built-in stores together in one process. The shared budget samples available memory and cgroup pressure, then lowers its active target during sustained pressure. It is not a process RSS cap, so leave headroom for the application, Node.js runtime, and bursts. Under Node.js clustering, every worker owns a separate process budget.
+L1 retains values bounded by count and bytes, evicting the least valuable entries by its policy (S3-FIFO by default). Use `maxEntries` to bound cardinality and `maxMemory` to bound the built-in stores together in one process. The shared budget samples available memory and cgroup pressure, then lowers its active target during sustained pressure. It is not a process RSS cap, so leave headroom for the application, Node.js runtime, and bursts. Under Node.js clustering, every worker owns a separate process budget.
 
 ### Set lock timing from loader latency
 

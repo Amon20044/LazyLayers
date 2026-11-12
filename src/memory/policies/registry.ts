@@ -1,14 +1,20 @@
 import { fifoPolicy } from './fifo.js';
 import { lruPolicy } from './lru.js';
+import { s3fifoPolicy } from './s3fifo.js';
 import { sievePolicy } from './sieve.js';
 import type { EvictionPolicyFactory, EvictionPolicyOption } from './types.js';
 
-/** The policy a store uses when none is configured. */
-export const DEFAULT_EVICTION_POLICY = 'lru';
+/**
+ * The policy a store uses when none is configured: S3-FIFO, which had the lowest
+ * average miss ratio and the smallest worst case against LRU on the policy
+ * matrix (benchmarks/results/8.0.0-dev/policies.md).
+ */
+export const DEFAULT_EVICTION_POLICY = 's3fifo';
 
 const BUILT_IN_POLICIES: ReadonlyMap<string, EvictionPolicyFactory> = new Map([
   ['lru', lruPolicy()],
   ['sieve', sievePolicy()],
+  ['s3fifo', s3fifoPolicy()],
   ['fifo', fifoPolicy()],
 ]);
 

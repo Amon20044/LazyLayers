@@ -201,13 +201,13 @@ export const ADOPTION_STAGES: AdoptionStage[] = [
     stage: '01',
     scope: '1 Process',
     title: 'Zero Infrastructure',
-    detail: 'In-memory L1 with getOrSet() lazy loading, pluggable eviction (LRU or SIEVE), entry and byte limits, and inflight herd deduplication.',
+    detail: 'In-memory L1 with getOrSet() lazy loading, automatic eviction of the least valuable entries (S3-FIFO by default, or LRU, SIEVE, FIFO or your own), entry and byte limits, and inflight herd deduplication.',
     code: `const cache = new LazyLayersCache({
   ttlMs: 60_000,
   levels: {
     L1: {
       maxEntries: 10_000, // Maximum in-memory capacity
-      policy: 'sieve', // or 'lru' (default) or 'fifo'
+      policy: 's3fifo', // the default; or 'lru', 'sieve', 'fifo'
       ttlMs: 60_000,
     },
   },
@@ -251,7 +251,7 @@ export interface ComparisonRow {
 
 export const COMPARISON_ROWS: ComparisonRow[] = [
   {
-    feature: 'In-memory L1 (LRU or SIEVE)',
+    feature: 'In-memory L1 (S3-FIFO, LRU, SIEVE)',
     ll: '✓ Built-in',
     llStatus: 'check',
     bento: '✓ Built-in',
@@ -360,7 +360,7 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
   },
   {
     feature: 'Eviction policy',
-    ll: '✓ LRU, SIEVE, FIFO or your own',
+    ll: '✓ S3-FIFO (default), LRU, SIEVE, FIFO or your own',
     llStatus: 'win',
     bento: 'LRU (lru-cache)',
     bentoStatus: 'neutral',

@@ -39,6 +39,8 @@ const POLICIES = [
   { label: 'lru', factory: lib.lruPolicy() },
   { label: 'sieve', factory: lib.sievePolicy() },
   { label: 'sieve-k3', factory: lib.sievePolicy({ maxVisits: 3 }) },
+  { label: 's3fifo', factory: lib.s3fifoPolicy() },
+  { label: 's3fifo-p2', factory: lib.s3fifoPolicy({ promoteAfterHits: 2 }) },
   { label: 'fifo', factory: lib.fifoPolicy() },
 ];
 
@@ -159,7 +161,7 @@ function policyMissRatio(factory, trace, capacity) {
     const target = free.pop();
     keyBySlot[target] = key;
     slotByKey.set(key, target);
-    policy.onInsert(target);
+    policy.onInsert(target, key);
   }
   return misses / trace.length;
 }

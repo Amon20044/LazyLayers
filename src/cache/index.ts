@@ -63,6 +63,8 @@ export {
   MAX_SIEVE_VISITS,
   SievePolicy,
   sievePolicy,
+  S3FifoPolicy,
+  s3fifoPolicy,
   evictionPolicyNames,
   registerEvictionPolicy,
   resolveEvictionPolicy,
@@ -73,6 +75,7 @@ export type {
   EvictionPolicyFactory,
   EvictionPolicyOption,
   SievePolicyOptions,
+  S3FifoPolicyOptions,
 } from '../memory/policies/index.js';
 export { CloudflareKVStore } from './cloudflareKvStore.js';
 export type { CloudflareKVNamespace, CloudflareKVStoreOptions } from './cloudflareKvStore.js';

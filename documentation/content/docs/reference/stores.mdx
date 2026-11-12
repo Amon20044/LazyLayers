@@ -85,7 +85,7 @@ You rarely construct one yourself. The cache builds it for you from the options 
 
 That is the whole surface.
 
-- **The replacement policy is configurable.** `levels.L1.policy` selects `lru` (default), `sieve`, `fifo`, or your own; see [eviction and value modes](/docs/concepts/eviction). Bounded frequency history affects admission, not victim ordering.
+- **The replacement policy is configurable.** `levels.L1.policy` selects `s3fifo` (default), `lru`, `sieve`, `fifo`, or your own; see [eviction and value modes](/docs/concepts/eviction). Bounded frequency history affects admission, not victim ordering.
 - **Byte accounting is explicit.** Encoded payloads, key and metadata estimates, and fail-safe snapshots share the configured budget. It is not an RSS guarantee.
 
 Keep `maxEntries` as a count defense for tiny keys and use `maxMemory` for cache-owned retained bytes. Under Node clustering every worker has an independent process-local budget unless the deployment divides a host allowance explicitly.

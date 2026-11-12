@@ -24,10 +24,12 @@ before upgrading.
 
 ### Added
 
-- **Eviction policies.** `levels.L1.policy` selects `'lru'` (default), `'sieve'` (Zhang et al.,
-  NSDI 2024), `'fifo'`, a factory such as `sievePolicy({ maxVisits: 3 })`, or a name added with
-  `registerEvictionPolicy`. Each built-in policy is tested against a reference model; SIEVE matches
-  the published pseudocode eviction for eviction.
+- **Eviction policies.** `levels.L1.policy` selects `'s3fifo'` (default; Yang et al., SOSP 2023),
+  `'lru'`, `'sieve'` (Zhang et al., NSDI 2024), `'fifo'`, a factory such as
+  `s3fifoPolicy({ promoteAfterHits: 2 })` or `sievePolicy({ maxVisits: 3 })`, or a name added with
+  `registerEvictionPolicy`. Each built-in policy is tested against a reference model eviction for
+  eviction. S3-FIFO is the default because it had the lowest average miss ratio on the policy matrix
+  and stayed within 4.5 points of LRU in its worst case.
 - **Reference value mode.** `levels.L1.valueMode: 'reference'` keeps the stored object and returns
   it without decoding. Values are charged by a fast size estimate (or their exact encoded size with
   `levels.L1.sizeOf: 'encoded'`, or a function) and deep-frozen outside production

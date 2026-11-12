@@ -35,7 +35,8 @@ function memoryStore(levels) {
 // ── Stores ──────────────────────────────────────────────────────────────────
 
 for (const [label, levels] of [
-  ['MemoryStore (encoded, lru)', {}],
+  ['MemoryStore (encoded, s3fifo default)', {}],
+  ['MemoryStore (encoded, lru)', { policy: 'lru' }],
   ['MemoryStore (encoded, sieve)', { policy: 'sieve' }],
   ['MemoryStore (reference, fifo)', { valueMode: 'reference', policy: 'fifo' }],
 ]) {
@@ -128,6 +129,7 @@ for (const [label, factory] of [
   ['sieve', lib.sievePolicy()],
   ['sieve-k3', lib.sievePolicy({ maxVisits: 3 })],
   ['fifo', lib.fifoPolicy()],
+  ['s3fifo', lib.s3fifoPolicy()],
 ]) {
   register(evictionPolicyConformance(factory, { label: `policy ${label}` }));
 }
