@@ -2,7 +2,19 @@
 title: "Eviction and value modes"
 description: "How L1 decides what to evict (S3-FIFO by default, or LRU, SIEVE, FIFO or your own policy), how it stays within memory limits, and whether it stores copies or objects."
 icon: "sliders"
+seoTitle: "S3-FIFO, SIEVE and LRU eviction in a Node.js cache"
+faq:
+  - q: "Why is S3-FIFO the default instead of LRU?"
+    a: "On the policy matrix in BENCHMARKS.md it had the lowest mean miss ratio of the built-in policies, missed up to 14.18 points less than LRU, and was never more than 4.45 points behind it. Choose `lru` when the whole popular set is replaced at once and fits in the cache."
+  - q: "What hit ratio does it reach on skewed traffic?"
+    a: "On Zipf α = 1.0 traffic over 100,000 keys with room for 10% of them, the in-memory store hit 78.23% with S3-FIFO, against 76.64% for quick-lru, which holds up to twice its configured size, and 73.59% for lru-cache."
+  - q: "Should I use encoded or reference mode?"
+    a: "Encoded, the default, stores bytes and decodes a private copy on every hit, so callers cannot change each other's values: a warm L1 `get()` measured 1,141 ns. Reference mode stores the object and returns it, 120 ns in the same benchmark; use it when callers treat values as read-only."
+  - q: "How much memory does each entry use?"
+    a: "In BENCHMARKS.md, 100,000 small entries retained 76.1 bytes each in encoded mode with LRU and 98.4 with S3-FIFO; reference mode retained 74.5 and 96.8. lru-cache retained 57.1; the difference is the expiry time, charged bytes and payload size each Lazy Layers entry keeps, and S3-FIFO's queue state."
 ---
+
+lazy-layers-cache evicts L1 entries with S3-FIFO by default, and offers LRU, SIEVE, FIFO or a policy you register. On the synthetic traces in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#eviction-policies), S3-FIFO had the lowest mean miss ratio of the built-in policies, 56.39% against 61.31% for LRU. L1 is bounded by bytes as well as entries, and shrinks when the process nears its memory limits.
 
 The built-in L1 has two independent choices: which entry leaves when it needs room (the **eviction policy**), and whether it keeps values as encoded bytes or as the objects themselves (the **value mode**).
 

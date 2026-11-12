@@ -1,6 +1,7 @@
 ---
 title: "Production setup"
 description: "How setupCache resolves infrastructure, overload protection, health, tuning, and shutdown."
+seoTitle: "Production setup for a Redis-backed Node.js cache"
 ---
 
 The production setup is the same small API as the quickstart. Production declares Redis required, uses a stable namespace, and tunes numbers from observed traffic.
@@ -26,13 +27,13 @@ Scope ACL key patterns to the actual key layout. With namespace `billing-api`, v
 
 Managed ioredis clients use readiness checks, finite command timeouts and retries, auto-pipelining, no offline command queue, and no automatic replay of unfulfilled commands. These settings bound application-side work but do not cancel a command that Redis may already have applied. An injected client keeps its own settings and ownership.
 
-Lazy Layers owns its local invalidation trust lifecycle, so v0.5.3 does not enable Redis `CLIENT TRACKING`. Redis memory limits and eviction remain deployment settings; L1 pressure never rewrites Redis server policy.
+Lazy Layers owns its local invalidation trust lifecycle, so it does not enable Redis `CLIENT TRACKING`. Redis memory limits and eviction remain deployment settings; L1 pressure never rewrites Redis server policy.
 
-Redis Search, vector indexes, embeddings, semantic caching, and AI features are not probed or initialized by the v0.5.3 cache core.
+Redis Search, vector indexes, embeddings, semantic caching, and AI features are not probed or initialized by the cache core.
 
 ## Upgrade an existing Redis namespace
 
-0.5.3 uses the v2 key layout for normal ioredis clients. During a mixed-version rollout, configure upgraded writers with `redis.store.keyLayout: 'legacy'` while older writers remain. Drain or explicitly backfill the namespace, then move all writers to `v2`. The layouts are not dual-read.
+8.0.0 uses the v2 key layout for normal ioredis clients, as every release since 0.5.3 has. 0.7 and 8.0 share that layout, so upgrading from 0.7 needs no key migration. When upgrading from a release before 0.5.3, configure upgraded writers with `redis.store.keyLayout: 'legacy'` while older writers remain during the rollout. Drain or explicitly backfill the namespace, then move all writers to `v2`. The layouts are not dual-read.
 
 If the deployment relies on the namespace catalogue, retain `redis.store.useIndex: true` during migration. New deployments use Redis-native TTL and operator-managed eviction by default. Read the [store reference](/docs/reference/stores#the-key-layout) for key shapes and compatibility limits.
 

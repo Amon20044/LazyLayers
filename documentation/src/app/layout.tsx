@@ -3,18 +3,21 @@ import './global.css';
 import { Inter } from 'next/font/google';
 import type { Metadata } from 'next';
 import { Analytics } from '@vercel/analytics/next';
+import { packageName, packageVersion, siteUrl } from '@/lib/seo';
 
-const siteUrl = 'https://lazy-layers-cache.vercel.app';
+const defaultTitle = 'lazy-layers-cache docs: L1/L2 cache for Node.js and Cloudflare Workers';
+const defaultDescription = `Docs for lazy-layers-cache ${packageVersion}, an L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 over Redis or Cloudflare KV, getOrSet, stampede protection, invalidation.`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: 'LazyLayers Docs — Node.js L1/L2 cache',
-    template: '%s | LazyLayers Docs',
+    default: defaultTitle,
+    template: '%s | lazy-layers-cache docs',
   },
-  description:
-    'Install and configure LazyLayers, a lightweight TypeScript hybrid L1/L2 cache for Node.js with Redis, invalidation, stampede protection, resilience, and observability.',
-  applicationName: 'LazyLayers',
+  description: defaultDescription,
+  applicationName: packageName,
+  authors: [{ name: 'Amon20044', url: 'https://github.com/Amon20044' }],
+  creator: 'Amon20044',
   generator: 'Next.js',
   referrer: 'strict-origin-when-cross-origin',
   alternates: {
@@ -28,20 +31,22 @@ export const metadata: Metadata = {
     follow: true,
     'max-image-preview': 'large',
     'max-snippet': -1,
+    'max-video-preview': -1,
   },
   openGraph: {
     type: 'website',
-    siteName: 'LazyLayers',
-    title: 'LazyLayers Docs — Node.js L1/L2 cache',
-    description:
-      'Production-minded documentation for a lightweight TypeScript hybrid L1/L2 cache for Node.js.',
+    siteName: packageName,
+    title: defaultTitle,
+    description: defaultDescription,
     url: `${siteUrl}/docs`,
     locale: 'en_US',
+    images: [{ url: `${siteUrl}/og.png`, width: 1200, height: 630, alt: 'lazy-layers-cache' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'LazyLayers Docs — Node.js L1/L2 cache',
-    description: 'Install and configure LazyLayers for fast, resilient Node.js caching.',
+    title: defaultTitle,
+    description: defaultDescription,
+    images: [`${siteUrl}/og.png`],
   },
 };
 

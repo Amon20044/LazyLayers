@@ -1,9 +1,10 @@
 ---
 title: "Serverless"
 description: "L2 caching in short-lived Node.js processes and functions."
+seoTitle: "Caching in serverless Node.js functions"
 ---
 
-Serverless platforms give you a fresh process for every request or a short-lived container that disappears after handling a batch. L1, the in-process LRU, lives and dies with that process. By the time the next request arrives, the cache is gone.
+Serverless platforms give you a fresh process for every request or a short-lived container that disappears after handling a batch. L1, the in-process cache, lives and dies with that process. By the time the next request arrives, the cache is gone.
 
 That does not make LazyLayers useless. It makes it a different shape. You keep L2, you keep in-flight dedupe, and you keep the event bus. You skip L1, or you treat it as a single-request optimisation rather than a persistent layer.
 
@@ -11,7 +12,7 @@ That does not make LazyLayers useless. It makes it a different shape. You keep L
 
 <CardGroup cols={2}>
   <Card title="L1 is gone or ephemeral" icon="bolt">
-    No process survives long enough for an LRU to warm across requests. Each cold start is truly cold for L1.
+    No process survives long enough for L1 to warm across requests. Each cold start is truly cold for L1.
   </Card>
   <Card title="L2 is your real cache" icon="database">
     Redis or Cloudflare KV outlives each invocation. A miss checks L2, then your origin. See the [Cloudflare KV setup](/docs/setups/cloudflare-kv) for Workers and Node.js.

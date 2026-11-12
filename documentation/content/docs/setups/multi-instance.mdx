@@ -1,7 +1,10 @@
 ---
 title: "Multiple instances"
 description: "Add a shared L2 and an event bus, give every server an identity, and bound the staleness window."
+seoTitle: "Share a cache across Node.js instances with Redis"
 ---
+
+To share a cache across several Node.js instances, give them the same namespace, a shared L2 and an event bus: `setupCache({ namespace, redis: { required: true } })` sets up Redis L2 and Redis Pub/Sub in one call. Each instance keeps its own L1; the bus tells every peer about deletes, and a freshly loaded value can warm their L1 without another database query.
 
 You have more than one server and they must agree on what is cached. That takes two things a single process does not need. A shared L2 so a miss does not always reach your origin, and an event bus so a delete on one server reaches the rest.
 

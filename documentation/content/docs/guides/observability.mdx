@@ -1,7 +1,15 @@
 ---
 title: "Observe the cache"
 description: "Stream cache events, run the dashboard, and expose Prometheus metrics without blowing up your cardinality."
+seoTitle: "Node.js cache metrics: Prometheus, events and a live dashboard"
+faq:
+  - q: "How do I expose Prometheus metrics?"
+    a: "Turn on `prometheus` in the `observability` options. Metrics are served at `{route}/metrics`, which is `/__lazylayers/metrics` with the default route, under the `lazycache` prefix."
+  - q: "Is the dashboard protected?"
+    a: "Yes. It has no built-in credentials: with none configured it generates a random token and prints the URL once at startup. Set `auth.token`, or `auth.username` and `auth.password` together. The standalone server binds to `127.0.0.1` by default."
 ---
+
+lazy-layers-cache shows what the cache is doing in three ways: an event stream from `cache.on()`, Prometheus metrics, and a built-in live dashboard protected by a generated token. The event stream costs nothing until something subscribes; the metrics and the dashboard are turned on with the `observability` option.
 
 A cache you cannot measure is a cache you cannot tune. Worse, it is a cache you cannot debug, because every symptom looks the same from outside: the response was slow, or the response was wrong, and nothing in your application code says which layer decided that.
 

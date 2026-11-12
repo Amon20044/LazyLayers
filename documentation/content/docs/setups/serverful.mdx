@@ -1,9 +1,10 @@
 ---
 title: "Serverful"
 description: "Traditional servers, Docker, and Kubernetes where the process persists long enough for L1 to warm across requests."
+seoTitle: "Caching on long-running Node.js servers and Kubernetes"
 ---
 
-A serverful platform gives you a long-running process. It handles many requests, its heap survives between them, and an LRU cache inside it warms as traffic arrives. This is where both L1 and L2 earn their keep.
+A serverful platform gives you a long-running process. It handles many requests, its heap survives between them, and an in-process cache inside it warms as traffic arrives. This is where both L1 and L2 earn their keep.
 
 L1 answers "how fast is a repeat read on this server". L2 answers "what does the fleet agree on, and what survives a deploy". Neither answer degrades the other.
 
@@ -35,7 +36,7 @@ Serverful setups come in two shapes, and the right one depends on how many proce
 <Steps>
 
 <Step title="Start with single process">
-One file, one cache, L1 only. You get in-flight dedupe, a warm LRU, and fail-open behaviour for free. Nothing to operate.
+One file, one cache, L1 only. You get in-flight dedupe, a warm L1, and fail-open behaviour for free. Nothing to operate.
 
 If your traffic is served by one process and a cold start is acceptable, this is enough.
 </Step>

@@ -1,16 +1,17 @@
 ---
 title: "Introduction"
 sidebarTitle: "Introduction"
-description: "Add read-through caching to Node.js or Cloudflare Workers, with Redis or Cloudflare KV as L2."
 icon: "layer-group"
+seoTitle: "lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers"
+description: "An L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 in front of Redis, Cloudflare KV, Durable Objects or MongoDB, with getOrSet and invalidation."
 ---
 
-LazyLayers is a cache for Node.js services and Cloudflare Workers. Your application reads with `getOrSet`, supplies a loader for misses, and invalidates cached values after database writes.
+**lazy-layers-cache** (LazyLayers) is an open-source cache for Node.js services and Cloudflare Workers that keeps an in-process L1 in front of a shared L2: Redis, Cloudflare KV, Durable Objects or MongoDB. Your application reads with `getOrSet`, supplies a loader for misses, and invalidates cached values after database writes. Concurrent callers for one key share one load, in a process and across processes, and an event bus tells other instances about invalidations.
 
 Start with L1 in one process. Add Redis or Cloudflare KV as shared L2. Node.js can use an event bus to fan out invalidations. Cloudflare Workers can publish application invalidations to a Queue for retryable KV deletion. `setupCache` configures the Node.js layers, waits for readiness, and provides managed cleanup.
 
 <Note>
-  These docs describe the **0.7.0 release**. It adds [coordination without Redis](/docs/setups/coordination) (Cloudflare Durable Objects or MongoDB) and changes nothing that existed in 0.6.3. Review the [Redis store reference](/docs/reference/stores#the-key-layout) when upgrading an existing Redis namespace.
+  These docs describe **lazy-layers-cache 8.0.0**. It adds S3-FIFO eviction by default, a reference value mode, batch loads, namespaces, tag invalidation, early refresh and stale-while-revalidate, and installs with one runtime dependency. Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy. Read the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md) and the [migration guide](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md) before upgrading.
 </Note>
 
 ## Start here
@@ -28,7 +29,7 @@ Start with L1 in one process. Add Redis or Cloudflare KV as shared L2. Node.js c
 
 | Part | What it does |
 | --- | --- |
-| L1 | Keeps values in this process, with pluggable eviction (LRU, SIEVE) and memory bounds |
+| L1 | Keeps values in this process, bounded by entries and bytes, with S3-FIFO eviction by default (LRU, SIEVE and FIFO available) |
 | L2 | Shares cached values through Redis or Cloudflare KV |
 | Event bus | On Node.js, sends invalidations and eligible loader results to peer instances |
 | Coordination | Optional: shared keys, locks, counters, rate limits and invalidation without Redis, on Durable Objects or MongoDB |
@@ -48,6 +49,8 @@ The database remains the source of truth. Cache events can be delayed or missed,
 | Handle slow loaders or dependency failures | [Failure handling](/docs/guides/failure-handling) |
 | Inspect entries, events, and metrics | [Observability](/docs/guides/observability) |
 | Coordinate a durable payment or order attempt | [Transaction coordination](/docs/reference/transactions) |
+| Compare it with bentocache, cache-manager, lru-cache and others | [Comparison](/docs/comparison) |
+| Find a short answer | [FAQ](/docs/faq) |
 
 Transaction coordination is an opt-in API under `lazy-layers-cache/transactions`. It uses an authoritative Redis primary and application-owned durable state, separately from L1/L2 caching.
 

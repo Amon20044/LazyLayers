@@ -1,76 +1,47 @@
 # lazy-layers-cache
 
-> A TypeScript layered cache for Node.js and Cloudflare Workers, with Redis or Cloudflare KV as L2.
+> lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of a shared L2 (Redis, Cloudflare KV, Durable Objects or MongoDB), read through with `getOrSet`, with stampede protection inside one process and across processes, and invalidation over an event bus.
 
-## What is lazy-layers-cache?
+- Current release: 8.0.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency (`msgpackr`); Redis (`ioredis`), RabbitMQ (`amqplib`), NATS and native codecs are optional peer dependencies.
+- Runs on Node.js 20 or 22+ (22+ for NATS) and on Cloudflare Workers through `lazy-layers-cache/cloudflare`.
+- Install: `npm install lazy-layers-cache`. Read with `getOrSet(key, loader)`; invalidate with `invalidate(key)`, `invalidateByPattern('tenant:42:*')` or `invalidateTags(['store:7'])`.
+- Stampede protection: concurrent callers for one key share one loader call in a process; with Redis L2 a per-key lease makes one instance load while the others wait and are woken over the event bus. A miss costs 2 Redis round trips.
+- Invalidation between instances over Redis Pub/Sub, RabbitMQ, NATS Core, NATS JetStream, Durable Object RPC or MongoDB change streams. A loaded value can be broadcast to warm peers' L1.
+- Fail-safe stale serving, stale-while-revalidate, early refresh, negative caching, circuit breakers and loader timeouts.
+- L1 eviction is S3-FIFO by default (LRU, SIEVE, FIFO available). L1 is limited by entries and by bytes, and gives memory back when the heap or the process nears its limit.
+- Prometheus metrics and a live dashboard protected by a generated token.
+- Benchmarks, measured on an Apple M5 with Node 24.21 on 2026-11-12 (all in BENCHMARKS.md): a warm read-through hit costs 180 ns in reference mode and 1,610 ns in encoded mode, the default, against 6,490 ns in 0.7.0; 10,000 concurrent callers on one cold key with a 20 ms loader ran it once and were all served in 30.8 ms; on Zipf traffic the in-memory store hit 78.23% with S3-FIFO, against 76.64% for quick-lru and 73.59% for lru-cache.
 
-lazy-layers-cache is a Promise-based caching library with in-memory L1 and an optional Redis or Cloudflare KV L2. Node.js uses the main entrypoint. Cloudflare Workers use the small `lazy-layers-cache/cloudflare` entrypoint.
+## Docs
 
-For Cloudflare KV, `getOrSet` loads on a miss, with in-flight deduplication inside one Worker cache or Node.js process. KV has no cross-instance loader lease. A dedicated application Queue retries KV deletions after `invalidate` or `invalidateByPattern`; it does not fan out to every Worker's L1. Cloudflare Event Subscriptions cover platform lifecycle events, not cache keys. See https://lazy-layers-cache.vercel.app/docs/setups/cloudflare-kv.
+- [Introduction](https://lazy-layers-cache.vercel.app/docs): what the cache is and which page answers which task
+- [Quickstart](https://lazy-layers-cache.vercel.app/docs/quickstart): an in-memory cache, then Redis L2, `getOrSet` and invalidation
+- [Installation](https://lazy-layers-cache.vercel.app/docs/installation): Node.js versions, ESM, CommonJS, TypeScript and optional peer dependencies
+- [Prevent cache stampedes](https://lazy-layers-cache.vercel.app/docs/guides/stampede-protection): in-flight deduplication and the Redis lease
+- [L1/L2 cache design](https://lazy-layers-cache.vercel.app/docs/concepts/layers): an in-memory L1 with Redis L2, sizing and TTLs
+- [Invalidation](https://lazy-layers-cache.vercel.app/docs/concepts/invalidation): by key, pattern or tag, across instances
+- [Eviction and value modes](https://lazy-layers-cache.vercel.app/docs/concepts/eviction): S3-FIFO, LRU, SIEVE, memory limits and pressure
+- [Batches, namespaces and freshness](https://lazy-layers-cache.vercel.app/docs/guides/batches-and-freshness): `getOrSetMany`, `namespace`, `earlyRefresh`, `staleWhileRevalidate`, `ttlJitter`
+- [Failure handling](https://lazy-layers-cache.vercel.app/docs/guides/failure-handling): fail-open, circuit breakers, stale fallback, timeouts
+- [Event buses](https://lazy-layers-cache.vercel.app/docs/guides/event-buses): Redis Pub/Sub, RabbitMQ, NATS Core and JetStream, and their delivery guarantees
+- [Observability](https://lazy-layers-cache.vercel.app/docs/guides/observability): events, Prometheus metrics and the dashboard
+- [Cloudflare KV](https://lazy-layers-cache.vercel.app/docs/setups/cloudflare-kv): Workers and Node.js with Hono, Queue invalidation
+- [Without Redis](https://lazy-layers-cache.vercel.app/docs/setups/coordination): locks, counters, rate limits and invalidation on Durable Objects or MongoDB
+- [Production setup](https://lazy-layers-cache.vercel.app/docs/setups/production): `setupCache`, Redis ACLs, resolution rules and shutdown
+- [API reference](https://lazy-layers-cache.vercel.app/docs/reference/api): every method and export
+- [Configuration reference](https://lazy-layers-cache.vercel.app/docs/reference/configuration): every option and its default
+- [FAQ](https://lazy-layers-cache.vercel.app/docs/faq): short answers to common questions
 
-Two methods do almost all the work:
-- `getOrSet(key, loader)` — read through the layers and call the loader on a miss. Node.js Redis buses can prime peers; Cloudflare KV does not.
-- `delete(key)` / `invalidate(key)` — delete the key. Peer L1 behavior depends on the configured bus and runtime.
+## Comparisons
 
-## Key Features
+- [Compared with other caches](https://lazy-layers-cache.vercel.app/docs/comparison): bentocache, cache-manager, cacheable, cachified, async-cache-dedupe, layered-loader and lru-cache, with features read from each README
+- [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md): every number, how it was measured, and where another library is the better choice
 
-- Lazy loading with getOrSet and local in-flight deduplication
-- Cloudflare KV L2 from Workers bindings or the Node.js REST adapter
-- Scoped `invalidateByPattern` and a dedicated Cloudflare Queue retry consumer
-- In-flight promise deduplication prevents same-process stampede
-- Automatic Redis-backed locking and renewal for cold and expired keys across instances
-- Fail-open resilience: L2 and event-bus failures are logged and swallowed, local L1 continues serving
-- Stale fallback: last-known-good values returned on loader errors or timeouts
-- Negative caching: loader misses briefly cached to avoid hammering databases
-- Circuit breakers for L2 and event-bus publish
-- Soft and hard timeouts
-- Distributed invalidation over Redis Pub/Sub, RabbitMQ, NATS Core, or NATS JetStream
-- Size-tiered compression: none (< 256 B), lz4 (256 B–4 KB), zstd (4 KB+)
-- 20+ typed cache events for metrics, logs, and tracing
-- Live observability dashboard with Prometheus + OpenTelemetry
-- TypeScript native, ESM and CommonJS
+## Optional
 
-## Documentation Structure
-
-- **Get Started**: Installation, Quickstart, Learning path, Walkthrough
-- **Concepts**: Layers, Lazy loading, Invalidation, Serialization, Resilience
-- **Event Buses**: Redis Pub/Sub, RabbitMQ, NATS Core, NATS JetStream
-- **Guides**: Stampede protection, Failure handling, Observability
-- **Architecture**: Execution paths, Event ordering
-- **Reference**: Configuration, API, Stores, Event buses, Cache events, Environment variables
-- **Setups**: Single process, Multi-instance, Production, Cloudflare KV for Workers and Node.js
-
-## Quick Start
-
-```bash
-npm install lazy-layers-cache
-```
-
-```ts
-import { LazyLayersCache } from "lazy-layers-cache";
-
-const cache = new LazyLayersCache<string, User>({
-  ttlMs: 60_000,
-  levels: { L1: { maxEntries: 1_000, ttlMs: 10_000 } },
-  inflight: { enabled: true, ttlMs: 5_000 },
-});
-
-const user = await cache.getOrSet(`user:${id}`, async () => {
-  return db.users.findById(id);
-});
-```
-
-## Serialization Tiers
-
-| Size | Codec | Wire prefix | Why |
-| --- | --- | --- | --- |
-| < 256 B | none | HC1M | Compression makes small payloads bigger |
-| 256 B – 4 KB | lz4 | HC1L | Smaller and ~5x faster than zstd at these sizes |
-| 4 KB+ | zstd | HC1Z | Best ratio at scale; falls back to lz4 on Node 20 |
-
-## Links
-
-- Landing page: https://lazy-layers-cache.vercel.app/
-- GitHub: https://github.com/Amon20044/LazyLayers
-- npm: https://www.npmjs.com/package/lazy-layers-cache
-- Full LLM context: https://lazy-layers-cache.vercel.app/llms-full.txt
+- [Full documentation as one text file](https://lazy-layers-cache.vercel.app/llms-full.txt)
+- [Changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md)
+- [Migration guide from 0.7](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md)
+- [Source code on GitHub](https://github.com/Amon20044/LazyLayers)
+- [npm package](https://www.npmjs.com/package/lazy-layers-cache)
+- [Landing page](https://lazy-layers-cache.vercel.app/)

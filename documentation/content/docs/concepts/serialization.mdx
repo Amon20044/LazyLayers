@@ -2,6 +2,7 @@
 title: "Serialization"
 description: "Understand encoded values, default compression, and independent L1 and L2 write policies."
 icon: "file-zipper"
+seoTitle: "Cache serialization: MessagePack and size-tiered compression"
 ---
 
 Built-in L1 and Redis L2 retain encoded values. This makes payload retention measurable and prevents a later L1 hit from sharing the original mutable object. Encoding and decoding cost CPU, so choose a policy using your payload sizes and latency budget.
@@ -22,7 +23,7 @@ Compression is lossless. Selecting JSON changes value semantics: use JSON-compat
 
 ## Choose codecs per layer
 
-L1 and L2 can use different write policies in 0.5.3. For example, you can avoid compression CPU for L1 writes while retaining the default size tiers for Redis:
+L1 and L2 can use different write policies. For example, you can avoid compression CPU for L1 writes while retaining the default size tiers for Redis:
 
 <CodeGroup>
 ```js title="src/cache/index.js"

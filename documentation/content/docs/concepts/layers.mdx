@@ -2,7 +2,17 @@
 title: "L1/L2 cache system design"
 description: "Design a hybrid Node.js cache with in-memory L1 and Redis L2: trade-offs, sizing, TTLs, and when each layer is the right fit."
 icon: "layer-group"
+seoTitle: "L1/L2 cache in Node.js: in-memory L1 with Redis L2"
+faq:
+  - q: "Why use an in-memory L1 if I already have Redis?"
+    a: "A Redis read costs a network round trip and a decode on every request, and fails when Redis does. An L1 hit stays in the process: in reference mode a warm `getOrSet` hit measured 180 ns in BENCHMARKS.md. L2 is what every instance shares and what survives a deploy."
+  - q: "How long should the L1 and L2 TTLs be?"
+    a: "Keep L1 short and L2 long. `setupCache` sets a 10 second L1 TTL; L2 falls back to the cache-wide `ttlMs`, then one hour. Since 8.0 the TTL the cache resolves is passed to the L2 store with every write."
+  - q: "How large can L1 grow?"
+    a: "L1 is bounded by `maxEntries` (1,000 by default) and by `maxMemory`, a byte budget shared by every built-in store in the process: 20% of effective memory by default, and never more than 75%. It also gives memory back when the heap or the process nears its limit."
 ---
+
+To cache with Redis and an in-memory L1 in Node.js, keep a bounded store inside each process in front of Redis and read through both. lazy-layers-cache's `getOrSet` checks L1, then Redis, then your loader, and writes the result to both; `setupCache({ namespace, redis: { required: true } })` builds that pair together with Redis Pub/Sub, so a delete on one server reaches the others.
 
 A hybrid L1/L2 cache system puts the same value in two places for different reasons: L1 answers fast local reads, while Redis L2 answers shared reads across a fleet. Pick one cache layer and you have picked a failure mode. The two layers exist because "fast" and "shared" are different questions, and answering them with one piece of infrastructure means answering one of them badly.
 

@@ -2,7 +2,17 @@
 title: "Invalidation"
 description: "Why keeping copies honest is hard, invalidating by key, pattern or tag, the three events that travel between servers, and what stops a late event undoing a delete."
 icon: "arrows-rotate"
+seoTitle: "Cache invalidation across Node.js instances"
+faq:
+  - q: "Should I invalidate before or after the database write?"
+    a: "After it commits. Invalidating first lets a concurrent loader read the old row and cache it again. Invalidation is separate from the database transaction, so an application that must retry a failed invalidation needs durable delivery of its own."
+  - q: "What is the difference between pattern and tag invalidation?"
+    a: "A pattern such as `tenant:42:*` matches key names, so it scans L1 and L2 for them. A tag names a group whose keys share no prefix; `invalidateTags` gives the tag a new token instead of scanning, so its cost does not grow with the number of tagged entries."
+  - q: "Can a late event bring back a deleted value?"
+    a: "Not for single keys: `del` and `set` events carry a per-key generation, and a peer drops a `set` older than its last delete. Pattern events carry no generation, so they have no ordering protection."
 ---
+
+To invalidate a cache across several Node.js instances, commit the database write, then call `invalidate(key)`. lazy-layers-cache removes the key from L1, L2 and in-flight state, and publishes a delete on the event bus so every peer drops its own L1 copy. `invalidateByPattern('tenant:42:*')` covers a key family, and `invalidateTags(['store:7'])` a group with no common prefix. TTLs remain the safety net for an event that does not arrive.
 
 A cache is a copy, and a copy has no way of knowing when the original changed. Nobody tells it. Correctness depends entirely on something else remembering to say so, at the right moment, to every server holding a copy, and none of those three is guaranteed by anything in the system.
 

@@ -2,6 +2,7 @@
 title: "Resilience"
 description: "A cache must never be the reason a request fails. What that stance costs, and the five mechanisms that enforce it."
 icon: "shield-check"
+seoTitle: "Cache resilience: why a cache failure must not fail the request"
 ---
 
 A cache is an optimisation. It sits in front of things that are slower than it, and when it is working nobody thinks about it. The dangerous property is the one it acquires the moment you rely on it: everything now goes through it, including the requests it was never meant to be load bearing for.
