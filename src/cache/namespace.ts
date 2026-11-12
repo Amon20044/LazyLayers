@@ -109,6 +109,14 @@ export class CacheNamespace<V = unknown> {
     );
   }
 
+  /**
+   * Invalidate every entry carrying any of `tags`. Tags belong to the whole
+   * cache, not to a namespace, so this reaches tagged entries in every one.
+   */
+  invalidateTags(tags: readonly string[]): Promise<void> {
+    return this.cache.invalidateTags(tags);
+  }
+
   /** Invalidate keys in this namespace matching `pattern` (`*` is the only wildcard). */
   deleteByPattern(pattern: string): Promise<void> {
     return this.cache.deleteByPattern(`${this.prefix}${pattern}`);

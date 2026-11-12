@@ -16,6 +16,7 @@ function emptyCounters(): ObservabilityCounters {
     sets: 0,
     deletes: 0,
     deletePatterns: 0,
+    deleteTags: 0,
     loaderStart: 0,
     loaderSuccess: 0,
     loaderError: 0,
@@ -199,6 +200,9 @@ export class ObservabilityCollector {
         break;
       case 'delete-pattern':
         c.deletePatterns += 1;
+        break;
+      case 'delete-tags':
+        c.deleteTags += 1;
         break;
       case 'loader:start':
         c.loaderStart += 1;

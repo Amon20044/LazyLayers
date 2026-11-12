@@ -57,6 +57,8 @@ Three things are true of every handler:
 | `set` | `key`, `levels` | A value is written locally, including the write that follows a resolved loader. |
 | `delete` | `key` | A key is dropped locally, whether by your `delete` call or by an inbound `del` event from a peer. |
 | `delete-pattern` | `pattern` | A pattern delete runs locally, whether local or inbound. |
+| `delete-tags` | `tags` | `invalidateTags` ran on this cache. Peers count an inbound tag invalidation as `invalidation:received`. |
+| `refresh:early` | `key` | A `getOrSet` hit passed the key's `earlyRefresh` point and started a background reload. |
 
 Three details that change how you count these.
 

@@ -240,6 +240,7 @@ export interface ObservabilityCounters {
   sets: number;
   deletes: number;
   deletePatterns: number;
+  deleteTags: number;
   loaderStart: number;
   loaderSuccess: number;
   loaderError: number;

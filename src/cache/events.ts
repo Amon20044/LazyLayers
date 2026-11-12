@@ -7,6 +7,7 @@ export type CacheEvent =
   | { type: 'set'; key: CacheKey; levels: CacheLevel[] }
   | { type: 'delete'; key: CacheKey }
   | { type: 'delete-pattern'; pattern: string }
+  | { type: 'delete-tags'; tags: string[] }
   | { type: 'loader:start'; key: CacheKey }
   | { type: 'loader:success'; key: CacheKey; durationMs: number }
   | { type: 'loader:error'; key: CacheKey; durationMs: number; error: unknown }

@@ -218,3 +218,30 @@ test('concurrent cold loads across versions run the loader once', {
   assert.equal(loaderCalls, 1, 'the cross-process lease admits one loader');
   for (const result of results) assert.deepEqual(result, { loaded: true });
 });
+
+test('a tagged value written by the new version is a miss for the old one, and its invalidation is harmless there', {
+  skip: skipReason,
+}, async (t) => {
+  const { older, newer } = await startPair(t);
+  const key = 'tagged:product';
+
+  await newer.cache.set(key, { id: 1 }, { tags: ['products'] });
+  assert.deepEqual(await newer.cache.get(key), { id: 1 });
+  // 0.7 cannot check tags, so it must not serve the value.
+  assert.equal(await older.cache.get(key), undefined);
+
+  // The old version's own data survives the tag invalidation it receives.
+  await older.cache.set('untagged:old', { kept: true });
+  await newer.cache.invalidateTags(['products']);
+  await waitFor(
+    'the new version drops the tagged value',
+    async () => (await newer.cache.get(key)) === undefined,
+  );
+  await sleep(50);
+  assert.deepEqual(await older.cache.get('untagged:old'), { kept: true });
+  assert.equal(
+    older.events.some((event) => event.type === 'invalidation:untrusted'),
+    false,
+    'the old version treats the tag invalidation as an ordinary delete, not a gap',
+  );
+});

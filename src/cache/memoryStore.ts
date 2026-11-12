@@ -34,6 +34,7 @@ import {
 } from '../utils/serializer.js';
 import { type ResolvedDecodeLimits, resolveDecodeLimits } from '../utils/serializerPolicy.js';
 import { DEFAULT_CACHE_TTL_MS, DEFAULT_L1_MAX_ENTRIES } from './defaults.js';
+import type { TagStamp } from './tags.js';
 import { getDefaultMemoryBudget, type MemoryBudget } from './memoryBudget.js';
 import { matchesPattern } from './pattern.js';
 
@@ -122,6 +123,12 @@ export const setRefreshIn: unique symbol = Symbol('lazy-layers.setRefreshIn');
 export const deferRefresh: unique symbol = Symbol('lazy-layers.deferRefresh');
 
 /**
+ * Package-internal: attach the tag stamp of the value just written under a
+ * key. Read back through {@link MemoryStore.lastReadTags}. See `tags`.
+ */
+export const setTags: unique symbol = Symbol('lazy-layers.setTags');
+
+/**
  * Why an entry left the store.
  *
  * - `expired`: its TTL passed.
@@ -145,6 +152,8 @@ export type RemovalListener<K> = (
   payloadBytes: number,
   expiresAt: number,
   reason: RemovalReason,
+  /** True when the entry carried tags. */
+  tagged: boolean,
 ) => void;
 
 /** Symbol under which a package-internal {@link RemovalListener} is installed. */
@@ -180,6 +189,8 @@ export class MemoryStore<K extends CacheKey, V>
   private sketchSlots: Uint16Array;
   /** When each slot's entry should be refreshed early, or 0. Allocated on first use. */
   private refreshAt: Float64Array | undefined;
+  /** The tag stamp of each slot's entry, if it has tags. Allocated on first use. */
+  private tagStamps: (TagStamp | undefined)[] | undefined;
   private readonly policy: EvictionPolicy;
   private readonly maxEntries: number;
   private readonly maxEntryBytes: number | undefined;
@@ -255,6 +266,13 @@ export class MemoryStore<K extends CacheKey, V>
    * Package-internal, like {@link lastReadBuffer}.
    */
   lastReadRefreshAt = 0;
+
+  /**
+   * Tag stamp of the entry returned by the last successful {@link getSync},
+   * or undefined when it has no tags. Package-internal, like
+   * {@link lastReadBuffer}.
+   */
+  lastReadTags: TagStamp | undefined;
 
   /** See {@link RemovalListener}. At most one; package-internal. */
   [removalListener]: RemovalListener<K> | undefined;
@@ -352,6 +370,13 @@ export class MemoryStore<K extends CacheKey, V>
     this.refreshAt[slot] = Math.max(1, now() + Math.max(0, delayMs));
   }
 
+  [setTags](key: K, stamp: TagStamp): void {
+    const slot = this.liveSlot(key, false);
+    if (slot === 0) return;
+    this.tagStamps ??= [];
+    this.tagStamps[slot] = stamp;
+  }
+
   [deferRefresh](key: K): void {
     const refreshAt = this.refreshAt;
     if (refreshAt === undefined) return;
@@ -404,6 +429,7 @@ export class MemoryStore<K extends CacheKey, V>
     }
     this.lastReadBytes = this.originalBytes[slot] as number;
     this.lastReadRefreshAt = this.refreshAt === undefined ? 0 : (this.refreshAt[slot] as number);
+    this.lastReadTags = this.tagStamps === undefined ? undefined : this.tagStamps[slot];
     if (this.valueMode === 'reference') {
       this.lastReadBuffer = undefined;
       return this.table.values[slot] as V;
@@ -713,6 +739,7 @@ export class MemoryStore<K extends CacheKey, V>
     this.originalBytes[slot] = originalBytes;
     this.trusted[slot] = trusted ? 1 : 0;
     if (this.refreshAt !== undefined) this.refreshAt[slot] = 0;
+    if (this.tagStamps !== undefined) this.tagStamps[slot] = undefined;
     if (this.sketch) this.sketchSlots[slot] = sketchIndex(key);
     this.policy.onInsert(slot, this.policy.usesKeyHash === true ? keyHash32(key) : 0);
     // An overwrite is a use of the key: it keeps the popularity it had.
@@ -806,6 +833,8 @@ export class MemoryStore<K extends CacheKey, V>
     const stored = listener === undefined ? undefined : table.values[slot];
     const payloadBytes = this.originalBytes[slot] as number;
     const expiresAt = table.expiresAt[slot] as number;
+    const tagged = this.tagStamps !== undefined && this.tagStamps[slot] !== undefined;
+    if (tagged) (this.tagStamps as (TagStamp | undefined)[])[slot] = undefined;
 
     this.policy.onRemove(slot);
     const bytes = table.remove(slot);
@@ -822,6 +851,7 @@ export class MemoryStore<K extends CacheKey, V>
           payloadBytes || (stored as Buffer).byteLength || 0,
           expiresAt,
           reason,
+          tagged,
         );
       } catch {
         // A failing listener must not break the store's own bookkeeping.
