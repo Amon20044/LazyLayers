@@ -735,19 +735,22 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       await this.discardObsoleteL1(storageKey);
       return false;
     }
-    await this.runL2(
-      'set',
-      storageKey,
-      () => {
-        if (!this.isCurrent(guard)) return Promise.resolve();
-        if (encodedL2 && l2EncodedStore) return this.l2.setEncoded(storageKey, encodedL2, options);
-        // A store of decoded values cannot keep tags: remove the old value instead.
-        if (stamp !== undefined) return this.l2?.delete(storageKey) ?? Promise.resolve();
-        return this.l2?.set(storageKey, value, options) ?? Promise.resolve();
-      },
-      undefined,
-      encodedL2?.byteLength ?? 0,
-    );
+    if (this.l2) {
+      await this.runL2(
+        'set',
+        storageKey,
+        () => {
+          if (!this.isCurrent(guard)) return Promise.resolve();
+          if (encodedL2 && l2EncodedStore)
+            return this.l2.setEncoded(storageKey, encodedL2, options);
+          // A store of decoded values cannot keep tags: remove the old value instead.
+          if (stamp !== undefined) return this.l2?.delete(storageKey) ?? Promise.resolve();
+          return this.l2?.set(storageKey, value, options) ?? Promise.resolve();
+        },
+        undefined,
+        encodedL2?.byteLength ?? 0,
+      );
+    }
     if (!this.isCurrent(guard)) {
       await this.discardObsoleteL1(storageKey);
       return false;
@@ -769,15 +772,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return this.readKey(key);
   }
 
-  /** The body of `get`. With `lease`, an L2 miss also takes the key's lease. */
-  private async readKey(key: K, lease?: ReadLease<K>): Promise<V | undefined> {
+  /**
+   * The body of `get`. With `lease`, an L2 miss also takes the key's lease.
+   * `l1Checked`: the caller has just found no usable entry in the built-in L1.
+   */
+  private async readKey(key: K, lease?: ReadLease<K>, l1Checked = false): Promise<V | undefined> {
     if (!this.versionedCacheSafe()) return undefined;
 
     // Fast path: a synchronous L1 hit. Nothing can interleave with a read that
     // never yields, so it needs no mutation guard, no copy and no await.
     const local = this.syncL1;
-    let l1Checked = false;
-    if (local !== undefined && this.invalidationTrusted && !this.hasNegative(key)) {
+    if (!l1Checked && local !== undefined && this.invalidationTrusted && !this.hasNegative(key)) {
       const storageKey = this.toStorageKey(key);
       const value = local.getSync(storageKey);
       if (value !== undefined && this.l1TagsCurrent(local, storageKey)) {
@@ -901,6 +906,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     let encodedL2: { buffer: Buffer; ttlRemainingMs: number } | undefined;
     let stamp: TagStamp | undefined;
+    // Without an L2 there is nothing to read; do not pay for the async call.
+    if (!this.l2) return undefined;
     const l2ReadStarted = performance.now();
     let l2Value = await this.runL2(
       'get',
@@ -983,6 +990,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     // key is being refreshed early: callers keep the current value until the
     // new one lands.
     const local = this.syncL1;
+    let l1Checked = false;
     if (
       local !== undefined &&
       this.invalidationTrusted &&
@@ -999,6 +1007,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         }
         return value;
       }
+      // The read-through does not look again; that would also count the miss twice.
+      l1Checked = true;
     }
 
     // A read or load already in progress for this key: share it.
@@ -1018,7 +1028,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     if (!coalesce) {
       if (this.log.debugEnabled) this.log.debug('cache lazy load', { key, inflight: false });
-      return this.readThenLoad(key, loader, options, undefined);
+      return this.readThenLoad(key, loader, options, undefined, l1Checked);
     }
 
     const bytes = this.reserveInflight(key);
@@ -1027,7 +1037,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       if (this.log.debugEnabled) {
         this.log.debug('cache inflight bypassed', { key, reason: 'maxEntries' });
       }
-      return this.readThenLoad(key, loader, options, undefined);
+      return this.readThenLoad(key, loader, options, undefined, l1Checked);
     }
 
     // Become this key's leader before the first await. Callers arriving from
@@ -1045,7 +1055,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       expiresAt: this.getInflightExpiresAt(options),
     };
     const promise = Promise.resolve()
-      .then(() => this.readThenLoad(key, loader, options, entry))
+      .then(() => this.readThenLoad(key, loader, options, entry, l1Checked))
       .finally(() => {
         // An expired or invalidated entry may have been replaced while we waited.
         if (this.inflight.get(key) === entry) this.removeInflight(key);
@@ -1067,11 +1077,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     loader: CacheLoader<V>,
     options: CacheOptions,
     entry: TrackedInflight<K, V> | undefined,
+    l1Checked = false,
   ): Promise<V | undefined> {
     const lease = this.leaseForRead(options);
     let handedOver = false;
     try {
-      const cached = await this.readKey(key, lease);
+      const cached = await this.readKey(key, lease, l1Checked);
       if (cached !== undefined) return cached;
       if (this.closed) throw new OriginLoadClosedError();
 
@@ -3538,6 +3549,31 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Microtask turns a loader may take to settle before its timeout timer is
+ * armed. An async loader that returns at once settles in about nine, through
+ * the origin gate and abort wrappers around it.
+ */
+const EARLY_SETTLE_TURNS = 16;
+
+/** The outcome of `promise` if it settles within `turns` microtasks, else undefined. */
+async function settledWithin<V>(
+  promise: Promise<V>,
+  turns: number,
+): Promise<{ ok: true; value: V } | { ok: false; error: unknown } | undefined> {
+  let outcome: { ok: true; value: V } | { ok: false; error: unknown } | undefined;
+  promise.then(
+    (value) => {
+      outcome = { ok: true, value };
+    },
+    (error: unknown) => {
+      outcome = { ok: false, error };
+    },
+  );
+  for (let turn = 0; turn < turns && outcome === undefined; turn++) await undefined;
+  return outcome;
+}
+
 async function raceWithTimeout<V>(
   promise: Promise<V | undefined>,
   timeoutMs: number,
@@ -3546,6 +3582,15 @@ async function raceWithTimeout<V>(
 ): Promise<
   { timedOut: false; value: V | undefined } | { timedOut: true; reason: LoaderTimeoutReason }
 > {
+  // A loader that reads memory or another cache settles within a few
+  // microtasks. Wait those out before arming a timer and an abort listener,
+  // which cost more than such a load.
+  const early = await settledWithin(promise, EARLY_SETTLE_TURNS);
+  if (early !== undefined) {
+    if (early.ok) return { timedOut: false, value: early.value };
+    throw early.error;
+  }
+
   let timeout: NodeJS.Timeout | undefined;
   let abort: (() => void) | undefined;
 

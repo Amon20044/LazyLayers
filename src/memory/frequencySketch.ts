@@ -1,3 +1,4 @@
+import { keyHash32 } from './keyHash.js';
 /** Counters in the sketch. One byte each. */
 export const FREQUENCY_SKETCH_BYTES = 4096;
 
@@ -6,11 +7,6 @@ const DECAY_BATCH = 8;
 
 /** Accesses between decay steps. */
 const DECAY_INTERVAL = 8;
-
-/** FNV-1a offset bases. Numbers and strings use different ones so `1` and `'1'` differ. */
-const FNV_OFFSET_STRING = 2166136261;
-const FNV_OFFSET_NUMBER = 2166136260;
-const FNV_PRIME = 16777619;
 
 /**
  * Approximate recent access counts for admission control.
@@ -65,8 +61,10 @@ export class FrequencySketch {
 
 /** The counter a key maps to. Stable for a key; fits in 16 bits. */
 export function sketchIndex(key: string | number): number {
-  const text = String(key);
-  let hash = typeof key === 'number' ? FNV_OFFSET_NUMBER : FNV_OFFSET_STRING;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), FNV_PRIME);
-  return (hash >>> 0) % FREQUENCY_SKETCH_BYTES;
+  return sketchIndexOfHash(keyHash32(key));
+}
+
+/** The counter for a key whose {@link keyHash32} is `hash`, so a key hashed once serves both. */
+export function sketchIndexOfHash(hash: number): number {
+  return hash % FREQUENCY_SKETCH_BYTES;
 }

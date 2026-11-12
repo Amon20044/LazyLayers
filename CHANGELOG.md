@@ -106,6 +106,10 @@ same session, on an otherwise idle machine. Raw results are in `benchmarks/resul
   This resolves the warm-read and herd regressions the 0.6.3 audit flagged.
 - Read-through warm hit (`getOrSet`, 10,000 keys): 6,490 ns to 1,610 ns encoded, 180 ns reference.
 - 10,000 concurrent callers on one cold key, 20 ms loader: 72.9 ms to 30.8 ms, one loader call.
+- In-memory `getOrSet` miss: about 10.0 µs in 0.7.0 to 5.0 µs encoded and 4.1 µs reference
+  (sequential misses on distinct keys, same machine and session). A miss looks up L1 once, hashes
+  its key once, skips L2 calls when there is no L2, and arms no timeout timer for a loader that
+  settles within a few microtasks.
 - Redis round trips per `getOrSet` miss: 7 to 2 with the distributed lock, 4 to 2 without it.
   The read takes the key's lease in the same script when the key is empty
   (`getEncodedOrAcquireLock`, v2 key layout), a load no longer rereads a key it has just read, and
