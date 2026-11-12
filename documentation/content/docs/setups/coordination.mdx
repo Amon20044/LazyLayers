@@ -1,9 +1,17 @@
 ---
 title: "Without Redis"
 description: "Run several instances without Redis: locks, counters, rate limits, a shared L2 and cache invalidation on Cloudflare Durable Objects or MongoDB."
+seoTitle: "Run several instances without Redis: Durable Objects or MongoDB"
+faq:
+  - q: "Is there a shared L2 cache with MongoDB?"
+    a: "No. With MongoDB each instance keeps its own L1, and change streams carry invalidations between them. The Durable Object backend does provide a shared cache tier."
+  - q: "Does the coordination entry point work in Cloudflare Workers?"
+    a: "Yes. It loads no Redis, NATS, RabbitMQ or native compression code, so it bundles for Workers as it is, and every operation is atomic."
 ---
 
-Several instances of an app need shared state the cache alone does not give: a lock so only one instance runs a job, a revocation list for logged-out tokens, login rate limits, and a way to tell the other instances' L1 caches about a delete. Redis is the usual answer. The `lazy-layers-cache/coordination` entry point (new in 0.7) gives the same building blocks on what you may already run:
+To run several instances without Redis, use `lazy-layers-cache/coordination`. On Cloudflare Workers it keeps locks, counters, rate limits and a shared L2 cache tier in Durable Objects, and invalidates peers over Durable Object RPC. On Node.js it keeps the same state in a MongoDB collection and invalidates peers over change streams.
+
+Several instances of an app need shared state the cache alone does not give: a lock so only one instance runs a job, a revocation list for logged-out tokens, login rate limits, and a way to tell the other instances' L1 caches about a delete. Redis is the usual answer. The `lazy-layers-cache/coordination` entry point (added in 0.7, unchanged in 8.0) gives the same building blocks on what you may already run:
 
 | You run on | Shared keys, locks, counters, rate limits | Shared L2 | Cache invalidation between instances |
 | --- | --- | --- | --- |

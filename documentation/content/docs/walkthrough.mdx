@@ -25,9 +25,9 @@ const user = await cache.getOrSet('user:42', async ({ signal } = {}) => {
 })
 ```
 
-L1 and L2 both miss. A tracks the in-flight load and acquires the per-key Redis lease. It rechecks the cache before running the loader, so another instance's completed fill can avoid a second database query.
+L1 misses. A registers the in-flight load for the key, then reads Redis. The script that finds `user:42` empty also takes its per-key lease, so no other instance can fill the key in between and A runs the loader without reading again.
 
-When the loader succeeds, Redis publication checks the lease token and writes the encoded value and TTL atomically. A lost lease cannot publish that result as a successful fill. L1 admission then retains the value when its memory budget allows it.
+When the loader succeeds, one more script checks the lease token, writes the encoded value and TTL, and releases the lease. The whole miss is two Redis round trips. A lost lease cannot publish that result as a successful fill. L1 admission then retains the value when its memory budget allows it.
 
 The [execution paths](/docs/architecture/execution-paths) explain the checks and failure branches in detail.
 
@@ -35,7 +35,7 @@ The [execution paths](/docs/architecture/execution-paths) explain the checks and
 
 More requests for `user:42` arrive at A while its load is in flight. They join the same promise instead of starting another loader.
 
-If B also misses, its Redis lease attempt contends with A. B waits for the shared value or retries when the lease becomes available. This wait is bounded. At the contention deadline, eligible stale data is returned or a `DistributedLockTimeoutError` reaches the caller.
+If B also misses, its Redis read finds A's lease held and B waits. A's `set` broadcast wakes B as soon as the value is stored, and B reads it from Redis instead of querying the database. In the benchmark in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#waiting-for-another-servers-load), run against an in-memory Redis double, the waiting server had the value a median 0.81 ms after the other's load returned, against 36.11 ms when polling every 50 ms without a bus. This wait is bounded. At the contention deadline, eligible stale data is returned or a `DistributedLockTimeoutError` reaches the caller.
 
 Different keys use different leases. A bounded origin gate also limits concurrent loader work within each cache instance. See [stampede protection](/docs/guides/stampede-protection) for limits and timing.
 
@@ -49,7 +49,7 @@ Peer priming is conditional:
 - `setupCache` sets a 32 KiB broadcast ceiling. Oversized events are skipped, and peers can read L2 when needed. The low-level constructor has no ceiling unless you set one.
 - Delivery must succeed, and each peer's memory budget must admit the value.
 
-L1 retains encoded bytes. A later L1 hit decodes a value rather than returning a permanently shared object reference.
+By default L1 retains encoded bytes, and a later L1 hit decodes a private copy rather than returning a shared object reference. With `valueMode: 'reference'`, L1 keeps the object itself and a hit skips the decode; see [value modes](/docs/concepts/eviction#value-modes).
 
 ## 4. A database write invalidates the key
 

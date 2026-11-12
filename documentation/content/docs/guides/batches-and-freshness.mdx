@@ -2,7 +2,17 @@
 title: "Batches, namespaces and freshness"
 description: "Load many keys with one call, group keys you can clear together, refresh values before they expire, serve stale values while refreshing, and spread expiry."
 icon: "boxes"
+seoTitle: "Stale-while-revalidate and early refresh in a Node.js cache"
+faq:
+  - q: "What is the difference between earlyRefresh and staleWhileRevalidate?"
+    a: "`earlyRefresh` acts before expiry: the first hit after the given share of the lifetime returns the cached value and starts one background reload. `staleWhileRevalidate` acts after expiry: within `failSafe.staleTtlMs`, an expired value is returned at once while one refresh runs."
+  - q: "How do I stop many keys from expiring at the same moment?"
+    a: "Set `ttlJitter`, for example `0.1`, which scales each write's TTL by a random factor between 0.9 and 1.1, the same factor for L1 and L2."
+  - q: "Does getOrSetMany coordinate loads across instances?"
+    a: "No. A batch takes one origin slot and no cross-process lease, so two instances can load the same missing key at the same moment. Within one process, keys already in flight are joined."
 ---
+
+In lazy-layers-cache, `staleWhileRevalidate: true` makes `getOrSet` return a recently expired value at once and reload the key once in the background, and `earlyRefresh: 0.8` reloads a popular key before it expires, so readers do not wait on the origin. `getOrSetMany` loads every miss in a batch with one loader call, and `namespace()` groups keys you can clear together.
 
 ## Batch reads and loads
 

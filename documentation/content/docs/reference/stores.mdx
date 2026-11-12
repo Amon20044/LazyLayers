@@ -1,6 +1,7 @@
 ---
 title: "Stores"
 description: "The CacheStore interface, MemoryStore, RedisStore, and what it takes to write your own."
+seoTitle: "Stores: MemoryStore, RedisStore, Cloudflare KV and custom stores"
 ---
 
 A store is anything that implements `CacheStore`. Both layers take one: `l1` defaults to a `MemoryStore` built from your options, and `l2` has no default at all.
@@ -90,7 +91,7 @@ You rarely construct one yourself. The cache builds it for you from the options 
 That is the whole surface.
 
 - **The replacement policy is configurable.** `levels.L1.policy` selects `s3fifo` (default), `lru`, `sieve`, `fifo`, or your own; see [eviction and value modes](/docs/concepts/eviction). Bounded frequency history affects admission, not victim ordering.
-- **Byte accounting is explicit.** Encoded payloads, key and metadata overhead, and fail-safe snapshots share the configured budget. RSS is watched separately, through `maxProcessMemory`.
+- **Byte accounting is explicit.** Encoded payloads, key and metadata overhead, and fail-safe snapshots share the configured budget. An encoded entry is charged its payload, its key at two bytes per character, and 96 bytes of overhead for records up to 2 KiB, which are kept as compact one-byte strings, or 160 bytes for larger records kept as a Buffer. Fail-safe snapshots of a compact record share it rather than copying it. RSS is watched separately, through `maxProcessMemory`, which defaults to effective memory (the container limit, or host memory).
 
 Keep `maxEntries` as a count defense for tiny keys and use `maxMemory` for cache-owned retained bytes. Under Node clustering every worker has an independent process-local budget unless the deployment divides a host allowance explicitly.
 

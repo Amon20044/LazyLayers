@@ -2,6 +2,7 @@
 title: "Lazy loading"
 description: "Load late, load once, load small, and let one server's work warm the whole fleet."
 icon: "bolt"
+seoTitle: "Lazy loading and read-through caching with getOrSet"
 ---
 
 Every cache has to decide when a value gets produced. LazyLayers answers as late as it can, exactly once, in as few bytes as it can, and then gives the result away to every other server. That is where the name comes from.
@@ -16,7 +17,7 @@ Three rules, and one consequence that falls out of them.
     Concurrent callers for one cold key share a single loader call.
   </Card>
   <Card title="Load small" icon="file-zipper">
-    Values cross the wire as MessagePack, gzipped only when that pays.
+    Values cross the wire as MessagePack, compressed only when that pays.
   </Card>
 </CardGroup>
 
@@ -106,9 +107,9 @@ Both runs assert that every caller received the correct value, so the collapse c
 
 Sharing a promise forever would be its own failure mode, so it is bounded in two directions.
 
-An in-flight entry expires after `inflight.ttlMs`, which defaults to 5,000 ms. Past that, the next caller starts a fresh load rather than joining a promise that may never settle. One wedged loader cannot pin every future caller behind it.
+An in-flight entry expires after `inflight.ttlMs`. Unless you set it, that covers the loader hard timeout, the distributed wait budget when locking is active, and a 50 ms margin, with a 5,000 ms minimum: 10,050 ms without locking and 20,100 ms with Redis locking by default. Past that, the next caller starts a fresh load rather than joining a promise that may never settle. One wedged loader cannot pin every future caller behind it.
 
-`inflight.maxEntries` bounds how many keys can be tracked at once. When the map is full, a new key skips the join and loads directly, emitting `inflight:bypass` with `reason: 'maxEntries'`. Leave it unset for an unbounded map, or set it when you have a key space wide enough that tracking every concurrent load is itself the memory problem.
+`inflight.maxEntries` bounds how many keys can be tracked at once: 1,024 by default with the constructor, 10,000 with `setupCache`. When the map is full, a new key skips the join and loads directly, emitting `inflight:bypass` with `reason: 'maxEntries'`. Size it to the number of keys that can be cold at the same moment, not to your whole key space.
 
 Every join emits `inflight:reuse`, so the collapse ratio is something you can graph rather than assume.
 
@@ -120,7 +121,7 @@ Every join emits `inflight:reuse`, so the collapse ratio is something you can gr
 
 The built-in L1 and Redis L2 hold tagged serializer buffers. Matching-format writes reuse the encoded value, while reads decode a fresh value for the caller. Invalidation events are packed separately because they include event metadata.
 
-The wire format is MessagePack, and gzip is applied on top only when the payload is at least 64 KB and compression saves at least 15%. A session record that costs 212 bytes as JSON is 123 bytes packed. A 400 record catalogue that costs 125,568 bytes as JSON is 9,903 bytes packed and gzipped.
+The wire format is MessagePack. On Node.js, compression is chosen by packed size: none below 256 bytes, LZ4 up to 4 KiB, and Zstandard above that (LZ4 where Zstandard is unavailable). A compressed payload is kept only when it saves at least 15%. Cloudflare KV writes use the portable policy instead: gzip from 1 KiB, under the same 15% rule. A session record that costs 212 bytes as JSON is 123 bytes packed.
 
 Smaller payloads matter more here than in a normal cache, because of what happens next. [Serialization](/docs/concepts/serialization) has the decision table and the CPU cost.
 
@@ -154,7 +155,7 @@ Each peer runs `applyRemoteSet`, which writes the value into its own L1, clears 
 One server pays for the query. The whole fleet gets warm. The first request for that key on server C is already a memory hit.
 
 <Note>
-  This is on whenever an event bus is configured. `broadcastSet` is gated on the option not being `false`, so there is nothing to switch on.
+  This is on whenever an event bus is configured. `broadcastSet` is gated on the option not being `false`, so there is nothing to switch on. Values stored with `tags` are the exception: they are not broadcast, and peers read them from L2.
 </Note>
 
 ### Two things you have to know about it
@@ -214,7 +215,7 @@ A `set` event carries a per-key generation, so a peer that has already deleted t
 
 The first reader of every key waits for the origin. That is the deal, and it is visible in your p99 rather than hidden in your startup time.
 
-When one specific key genuinely cannot afford a cold first request, ask for it yourself at boot. Calling `getOrSet` for that key during startup is still the lazy path, with a synthetic first caller standing in for a real one, and it stays honest about the difference between one key you decided to pre-load and a catalogue you guessed at.
+When one specific key genuinely cannot afford a cold first request, ask for it yourself at boot with [`prewarm`](/docs/reference/api#prewarm). That is still the lazy path, with a synthetic first caller standing in for a real one, and it stays honest about the difference between one key you decided to pre-load and a catalogue you guessed at. For keys that are already hot, [`earlyRefresh`](/docs/guides/batches-and-freshness#early-refresh) reloads them in the background before they expire, so readers never wait on the origin for them.
 
 Misses are lazy too. A loader that returns `undefined` records a negative entry, so a key that does not exist stops costing a query on every request. Negative caching is already enabled with a 10 second TTL and a 10,000-entry limit. Tune these in the [configuration reference](/docs/reference/configuration#resilience).
 

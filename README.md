@@ -1,13 +1,24 @@
 # lazy-layers-cache
 
-L1/L2 caching for Node.js services and Cloudflare Workers. Use Redis or Cloudflare KV as shared L2, with `getOrSet` and pattern invalidation in Hono or other frameworks. Or run several instances without Redis: locks, counters, rate limits and invalidation on Cloudflare Durable Objects or MongoDB.
+**lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of a shared L2 (Redis, Cloudflare KV, Durable Objects or MongoDB), read through with `getOrSet`, with stampede protection inside one process and across processes, and invalidation over an event bus.**
 
 [![npm version](https://img.shields.io/npm/v/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 [![CI](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml/badge.svg)](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/lazy-layers-cache.svg)](LICENSE)
 [![types](https://img.shields.io/npm/types/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 
-**[Docs](https://lazy-layers-cache.vercel.app/docs)** · **[Memory and cost calculator](https://lazy-layers-cache.vercel.app/#calculator)** · **[LLM index](https://lazy-layers-cache.vercel.app/llms.txt)** · **[Full LLM context](https://lazy-layers-cache.vercel.app/llms-full.txt)**
+**[Docs](https://lazy-layers-cache.vercel.app/docs)** · **[Comparison](https://lazy-layers-cache.vercel.app/docs/comparison)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](https://lazy-layers-cache.vercel.app/docs/faq)** · **[Memory and cost calculator](https://lazy-layers-cache.vercel.app/#calculator)** · **[LLM index](https://lazy-layers-cache.vercel.app/llms.txt)** · **[Full LLM context](https://lazy-layers-cache.vercel.app/llms-full.txt)**
+
+Use it to:
+
+- put an in-memory L1 in front of Redis or Cloudflare KV, and read through both with one `getOrSet` call, in Hono or any other framework;
+- stop cache stampedes: concurrent callers for one key share one load in a process, and a Redis lease makes one instance load it for the whole fleet;
+- keep every instance's L1 correct after a write, invalidating by key, pattern or tag over Redis Pub/Sub, RabbitMQ, NATS, Durable Objects or MongoDB;
+- keep serving when Redis, the bus or the database fails, with fail-safe stale values, stale-while-revalidate, early refresh and circuit breakers;
+- bound L1 by bytes as well as entries, with S3-FIFO eviction, and give memory back when the heap or the process nears its limit;
+- run several instances without Redis: locks, counters, rate limits and invalidation on Cloudflare Durable Objects or MongoDB.
+
+Version 8.0.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md) and on the [comparison page](https://lazy-layers-cache.vercel.app/docs/comparison).
 
 ## Get started
 
@@ -71,7 +82,7 @@ Cloudflare [Event Subscriptions](examples/cloudflare-event-subscriptions) report
 
 ## Without Redis
 
-`lazy-layers-cache/coordination` (new in 0.7) gives several instances the shared state Redis usually provides, on what you may already run:
+`lazy-layers-cache/coordination` (added in 0.7) gives several instances the shared state Redis usually provides, on what you may already run:
 
 | You run on | Locks, counters, rate limits, shared keys | Shared L2 | Invalidation between instances |
 | --- | --- | --- | --- |
@@ -127,9 +138,9 @@ S3-FIFO is the default because it was the best all-round policy on the [policy m
 
 Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/production) for deployment decisions and [configuration](https://lazy-layers-cache.vercel.app/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://lazy-layers-cache.vercel.app/docs/guides/event-buses).
 
-## Latest release: v8.0.0 (unreleased)
+## What's new in 8.0.0
 
-8.0 adds pluggable eviction with SIEVE, a reference value mode, batch loads, namespaces, stale-while-revalidate, TTL jitter, a per-cache logger, and new metrics. The install has one runtime dependency, and the dashboard is secure by default. Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy.
+8.0 adds pluggable eviction with S3-FIFO as the default (LRU, SIEVE and FIFO available), a reference value mode, batch loads, namespaces, tag invalidation, early refresh, stale-while-revalidate, TTL jitter, event-driven lock waits, a per-cache logger, and new metrics. The install has one runtime dependency, and the dashboard is secure by default. Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy.
 
 Measured on one machine against 0.7.0 rebuilt from its tag. Every number, how it was measured, and the full comparison with other caches are in [BENCHMARKS.md](BENCHMARKS.md):
 
@@ -177,6 +188,8 @@ Every library ran the loader once per key in the herd. Lazy Layers is fastest on
 | Handle timeouts and outages | [Failure handling](https://lazy-layers-cache.vercel.app/docs/guides/failure-handling) |
 | Inspect cache behavior | [Observability](https://lazy-layers-cache.vercel.app/docs/guides/observability) |
 | Look up a method or option | [API](https://lazy-layers-cache.vercel.app/docs/reference/api) · [Configuration](https://lazy-layers-cache.vercel.app/docs/reference/configuration) |
+| Compare it with other caches | [Comparison](https://lazy-layers-cache.vercel.app/docs/comparison) · [BENCHMARKS.md](BENCHMARKS.md) |
+| Find a short answer | [FAQ](https://lazy-layers-cache.vercel.app/docs/faq) |
 
 ## Development
 

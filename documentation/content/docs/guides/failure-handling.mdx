@@ -1,7 +1,15 @@
 ---
 title: "Handle failure"
 description: "Fail open, trip breakers, serve stale, cache known misses, and bound how long a loader may run."
+seoTitle: "Cache failure handling in Node.js: fail-open and stale values"
+faq:
+  - q: "What happens when Redis is down?"
+    a: "Reads skip L2 and reach your loader, and the L2 circuit breaker stops calling Redis until its cooldown passes. A request can still fail when the loader fails with no eligible stale value, the origin gate is full, or a lock deadline passes."
+  - q: "How long is a stale value served after the loader fails?"
+    a: "For `failSafe.staleTtlMs` past the value's expiry: 30 seconds by default. A deleted or invalidated key is never served this way."
 ---
+
+When Redis or the event bus fails, lazy-layers-cache fails open: an L2 error becomes a miss and the loader runs, circuit breakers stop repeated calls to a failing dependency, and fail-safe serves a recent value when the loader itself fails or times out. Fail-safe is on by default with a 30 second window.
 
 A cache sits between your users and everything slow. That position is also what makes it dangerous: a cache that throws when its store is sick has turned an optimisation into an outage. This page is about what your users see when something underneath stops answering.
 
@@ -124,7 +132,7 @@ export const cache = new LazyLayersCache<string, User>(options)
 ```
 </CodeGroup>
 
-Values are remembered as stale when they are written, and kept for `staleTtlMs` beyond their normal lifetime. If the loader then throws, the stale value is returned and `stale:hit` is emitted with a reason of `loader-error`, `soft-timeout`, or `hard-timeout`.
+With the built-in L1, a value becomes a fail-safe snapshot when it expires from L1 or is evicted by the entry limit, and stays servable for `staleTtlMs` past its expiry. Values removed to free memory are not kept, because keeping them would free nothing. With another L1 store, values are remembered when they are written. If the loader then throws, the stale value is returned and `stale:hit` is emitted with a reason of `loader-error`, `soft-timeout`, or `hard-timeout`.
 
 <CodeGroup>
 ```js title="src/cache/metrics.js"
@@ -153,7 +161,7 @@ cache.on((event: CacheEvent) => {
   Stale data is still stale. This is the right trade for a product page and the wrong trade for a permission check, payment state, or order transition. Scope it per call rather than globally when only some reads can tolerate an old answer.
 </Warning>
 
-Stale fallback is also what makes a soft timeout meaningful, which is the next section.
+Stale fallback is also what makes a soft timeout meaningful, which is the next section. To serve a snapshot at once and refresh in the background even when the loader is healthy, turn on [`staleWhileRevalidate`](/docs/guides/batches-and-freshness#stale-while-revalidate).
 
 ## L1 pressure does not turn an L2 hit into a miss
 

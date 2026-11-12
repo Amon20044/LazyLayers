@@ -1,6 +1,7 @@
 ---
 title: "Configuration"
 description: "Every option, its exact type, its real default, and what it costs you when it is wrong."
+seoTitle: "Configuration reference: every option and its default"
 ---
 
 `setupCache` is the production entry point for Node.js. It accepts the full `LazyLayersCache` option surface, resolves L1, a configured Redis or Cloudflare KV L2, and an optional event bus, then applies the bounded setup defaults called out below. The subset that also exists on `CacheOptions` can be overridden per call on `getOrSet` or `prewarm`.

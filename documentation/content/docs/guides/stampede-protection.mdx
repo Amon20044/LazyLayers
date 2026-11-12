@@ -1,7 +1,19 @@
 ---
 title: "Prevent stampedes"
-description: "Collapse concurrent callers to one loader call inside a process, and to one across the cluster."
+seoTitle: "Prevent cache stampedes in Node.js (thundering herd protection)"
+description: "Collapse concurrent callers to one loader call inside a process, and to one across the cluster with a Redis lease."
+faq:
+  - q: "What is a cache stampede?"
+    a: "A cache stampede, or thundering herd, is many concurrent requests missing the same key at once, for example when a popular key expires or after a deploy, and all sending the same query to the database. The extra load slows the origin, which widens the window and lets more callers in."
+  - q: "Does in-flight deduplication work across several servers?"
+    a: "No, it is per process: four servers each make one loader call. With Redis L2, `getOrSet` also takes a per-key lease, so one instance loads the key and the others wait. With an event bus they are woken when the load finishes; without one they poll every `pollMs`."
+  - q: "How many Redis round trips does a cache miss cost?"
+    a: "Two with RedisStore's v2 key layout, with or without the lock: one script reads the key and takes its lease when it is empty, and one publishes the value and releases the lease. 0.7.0 took seven with the lock."
+  - q: "Is the distributed lease an exactly-once guarantee?"
+    a: "No. It is stampede protection. Redis failover, process pauses and loaders that ignore their abort signal can still allow overlapping origin work, so keep loaders read-only and pass the supplied `AbortSignal` to your database client."
 ---
+
+To prevent a cache stampede in Node.js, read through `getOrSet(key, loader)`. Concurrent callers for the same missing key share one loader call in the process, and with Redis L2 a per-key lease lets one instance load the key while the others wait to be woken. Both are on by default. In the herd benchmark in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#800-against-070), 10,000 concurrent callers on one cold key with a 20 ms loader ran it once, and all had the value within 30.8 ms.
 
 A cache is a load absorber, and a stampede is the moment it stops absorbing. This page covers the concept, the mechanism that already handles it, and the automatic Redis coordination that applies when one process is not the whole picture.
 
