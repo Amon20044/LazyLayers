@@ -265,7 +265,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.negative = new NegativeCache<K>(this.memoryBudget, MAX_AUXILIARY_MAP_BYTES);
     this.unregisterStaleBudget =
       this.memoryBudget && options.failSafe?.enabled !== false
-        ? this.memoryBudget.register(() => this.stale.evictOldest())
+        ? this.memoryBudget.register({ evictOne: () => this.stale.evictOldest(), tier: 0 })
         : undefined;
     this.l2 = options.l2 === false ? undefined : options.l2;
     this.source = options.source ?? createSourceId();

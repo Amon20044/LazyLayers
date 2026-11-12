@@ -27,7 +27,8 @@ It is created for you when you do not pass `l1`.
 | `levels.L1.valueMode` | `'encoded'` | Private copies (`encoded`) or shared objects (`reference`) |
 | `levels.L1.ttlMs` | falls back to `ttlMs`, then one hour | How long an entry lives regardless of use |
 | `levels.L1.maxMemory` | `20%` | Shared process-local ceiling for encoded payloads and bounded metadata |
-| `levels.L1.autoEvict.enabled` | `true` | Whether machine pressure can lower the active byte target |
+| `levels.L1.maxProcessMemory` | none | RSS the whole process should stay under; the cache shrinks as it nears it |
+| `levels.L1.autoEvict.enabled` | `true` | Whether memory is sampled every 5 s; writes always evict to fit, and always check the heap |
 | `levels.L1.admission.enabled` | `true` | Whether a new candidate competes with the entries it would displace when space is tight |
 
 Eviction order comes from the policy. Admission is separate: a bounded access history decides whether a new key is worth more per byte than what it would push out. See [eviction and value modes](/docs/concepts/eviction).

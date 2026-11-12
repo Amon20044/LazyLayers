@@ -622,7 +622,9 @@ export class MemoryStore<K extends CacheKey, V>
     const table = this.table;
     const target = budget.targetBytes;
 
-    if (bytes > this.entryByteLimit() || bytes > target || budget.pressureState !== 'normal') {
+    // Under pressure a write is still stored, by evicting less valuable entries
+    // to stay within the lowered target. Only critical memory refuses writes.
+    if (bytes > this.entryByteLimit() || bytes > target || budget.pressureState === 'critical') {
       this.removeKey(key);
       this.rejected += 1;
       return REJECTED;

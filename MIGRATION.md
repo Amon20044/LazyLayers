@@ -109,6 +109,12 @@ never more than 4.5 points more. Set `levels: { L1: { policy: 'lru' } }` to keep
   `levels.L1.codec.format` / `levels.L2.codec.format`.
 - **`serializeWithStats` and `serialize`** return the same bytes as before, with one fewer internal
   copy.
+- **Memory pressure.** The target now drops to 90% (pressure) or 70% (critical) of what the caches
+  hold, not of `maxMemory`, and eviction continues until it is met. Under pressure, writes are
+  stored by evicting older entries; 0.7 refused them. Critical memory still refuses them.
+  `MemoryBudgetSnapshot.target` values therefore differ from 0.7's.
+- **`maxMemory` above 75% of effective memory** is lowered to 75%, with a warning. 0.7 accepted up
+  to 100%. `MemoryBudget.requestedMaxMemory` keeps the configured value.
 
 ## 7. New, opt-in
 

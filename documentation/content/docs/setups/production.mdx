@@ -171,7 +171,7 @@ export const cache = await setupCache<string, User>({
 
 ### Size L1 by memory budget
 
-L1 retains values bounded by count and bytes, evicting the least valuable entries by its policy (S3-FIFO by default). Use `maxEntries` to bound cardinality and `maxMemory` to bound the built-in stores together in one process. The shared budget samples available memory and cgroup pressure, then lowers its active target during sustained pressure. It is not a process RSS cap, so leave headroom for the application, Node.js runtime, and bursts. Under Node.js clustering, every worker owns a separate process budget.
+L1 retains values bounded by count and bytes, evicting the least valuable entries by its policy (S3-FIFO by default). Use `maxEntries` to bound cardinality and `maxMemory` to bound the built-in stores together in one process. The shared budget samples free memory, cgroup pressure, the V8 heap and RSS, and shrinks the cache while pressure lasts; writes also check the heap, so a burst cannot outrun the sampler. A `maxMemory` above 75% of effective memory is lowered to 75%. `maxMemory` is not a process RSS cap: set `maxProcessMemory` to keep the whole process under a limit, and leave headroom for the application, Node.js runtime, and bursts. See [memory limits and pressure](/docs/concepts/eviction#memory-limits-and-pressure). Under Node.js clustering, every worker owns a separate process budget.
 
 ### Set lock timing from loader latency
 
@@ -197,7 +197,7 @@ Set `startup.requireHealthy: false` only when accepting traffic with degraded sh
 
 ## Operate pressure and contention
 
-When the shared L1 memory budget enters pressure, the cache evicts entries by its policy and can bypass new L1 promotions. An L2 hit still returns to the caller, but it may not become a local hit. Watch `promotion:bypassed` with its `pressure` or `budget` reason before raising `maxMemory`. Raising the number without leaving heap headroom only moves the incident to Node.js.
+When the shared L1 memory budget enters pressure, the cache evicts fail-safe snapshots first, then entries by its policy, and bypasses new L1 promotions; writes are still stored by evicting older entries. When it is critical, new L1 writes are refused until it passes. An L2 hit still returns to the caller, but it may not become a local hit. Watch `promotion:bypassed` with its `pressure` or `budget` reason before raising `maxMemory`. Raising the number without leaving heap headroom only moves the incident to Node.js.
 
 For a Redis lock timeout, do not treat the error as permission to repeat the business operation. It means the cache did not observe the winner's value within `waitTimeoutMs`. Keep loaders read-only and idempotent, pass their abort signal to I/O, and investigate `lock:timeout` alongside origin latency and Redis health. The lock coordinates cache fills, not side effects or a global origin overload.
 

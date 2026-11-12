@@ -40,7 +40,7 @@ export const cache = await setupCache<string, User>(options)
   Fallback lifetime for every entry, in milliseconds. One hour. Set too high, you serve stale data between invalidations. Set too low, your hit rate collapses and the origin absorbs the difference.
 </ParamField>
 
-<ParamField path="levels.L1" type="{ maxEntries?: number; ttlMs?: number; maxMemory?: MemoryLimit; minMemory?: MemoryLimit; autoEvict?: { enabled?: boolean }; admission?: { enabled?: boolean; maxEntryBytes?: number }; policy?: EvictionPolicyOption; valueMode?: 'encoded' | 'reference'; sizeOf?: (value) => number; freezeValues?: boolean }">
+<ParamField path="levels.L1" type="{ maxEntries?: number; ttlMs?: number; maxMemory?: MemoryLimit; minMemory?: MemoryLimit; maxProcessMemory?: MemoryLimit; autoEvict?: { enabled?: boolean }; admission?: { enabled?: boolean; maxEntryBytes?: number }; policy?: EvictionPolicyOption; valueMode?: 'encoded' | 'reference'; sizeOf?: (value) => number; freezeValues?: boolean }">
   The in-process layer. `maxEntries` defaults to `1000`. `setupCache` sets `ttlMs` to 10 seconds. The low-level constructor falls back to the cache-wide `ttlMs`, then to one hour.
 
   The L1 enforces a shared byte budget as well as an entry count.
@@ -98,7 +98,7 @@ TTL resolution runs most specific to least: per-call level, per-call `ttlMs`, co
 
 `maxEntries` is still a count. `maxMemory` is the shared process-local byte ceiling for built-in L1 stores, expressed as bytes or a percentage of the effective host or cgroup memory. It defaults to `20%`. `minMemory` sets the lower floor used during pressure recovery. `admission.maxEntryBytes` rejects one oversized value before it evicts a useful working set.
 
-`autoEvict` samples available memory and cgroup pressure to lower the active target during sustained pressure. It does not make L1 a process RSS limit. Keep `maxMemory` below the memory available to your application, other libraries, and the Node.js runtime.
+`autoEvict` samples free memory, cgroup pressure, the V8 heap and RSS every 5 seconds, and lowers the target to a share of what the cache holds while pressure lasts. Writes evict to fit whether or not it is enabled, and check the V8 heap every 1,024 reservations. A `maxMemory` above 75% of effective memory is lowered to 75%. `maxMemory` is not a process RSS limit; set `maxProcessMemory` for that. See [memory limits and pressure](/docs/concepts/eviction#memory-limits-and-pressure).
 
 | Typical value | Rough size | 10,000 entries | Reasonable ceiling |
 |---|---|---|---|

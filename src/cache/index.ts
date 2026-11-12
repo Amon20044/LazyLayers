@@ -81,8 +81,14 @@ export { CloudflareKVStore } from './cloudflareKvStore.js';
 export type { CloudflareKVNamespace, CloudflareKVStoreOptions } from './cloudflareKvStore.js';
 export { CloudflareKVRestNamespace } from './cloudflareKvRest.js';
 export type { CloudflareKVRestOptions } from './cloudflareKvRest.js';
-export { MemoryBudget, getDefaultMemoryBudget, resetDefaultMemoryBudget } from './memoryBudget.js';
+export {
+  MAX_MEMORY_SHARE,
+  MemoryBudget,
+  getDefaultMemoryBudget,
+  resetDefaultMemoryBudget,
+} from './memoryBudget.js';
 export type {
+  MemoryBudgetClient,
   MemoryBudgetOptions,
   MemoryBudgetSnapshot,
   MemoryCategory,

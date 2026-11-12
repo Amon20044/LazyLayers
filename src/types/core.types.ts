@@ -26,6 +26,12 @@ export interface CacheLevelOptions {
     | number
     | `${number}%`
     | `${number}${'B' | 'KB' | 'MB' | 'GB' | 'KiB' | 'MiB' | 'GiB'}`;
+  /**
+   * L1 only. Whether the shared budget samples memory every 5 seconds and
+   * shrinks the cache under pressure. Default true. Disabling it stops only the
+   * periodic sampling: writes still evict to fit `maxEntries` and `maxMemory`,
+   * and still check the V8 heap, which starts sampling again near its limit.
+   */
   autoEvict?: { enabled?: boolean };
   /**
    * L1 only. Resident memory the whole process should stay under; the shared
