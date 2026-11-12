@@ -28,7 +28,7 @@ Start with L1 in one process. Add Redis or Cloudflare KV as shared L2. Node.js c
 
 | Part | What it does |
 | --- | --- |
-| L1 | Keeps encoded values in this process, with LRU eviction and memory bounds |
+| L1 | Keeps values in this process, with pluggable eviction (LRU, SIEVE) and memory bounds |
 | L2 | Shares cached values through Redis or Cloudflare KV |
 | Event bus | On Node.js, sends invalidations and eligible loader results to peer instances |
 | Coordination | Optional: shared keys, locks, counters, rate limits and invalidation without Redis, on Durable Objects or MongoDB |

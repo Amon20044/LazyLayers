@@ -40,10 +40,26 @@ export const cache = await setupCache<string, User>(options)
   Fallback lifetime for every entry, in milliseconds. One hour. Set too high, you serve stale data between invalidations. Set too low, your hit rate collapses and the origin absorbs the difference.
 </ParamField>
 
-<ParamField path="levels.L1" type="{ maxEntries?: number; ttlMs?: number; maxMemory?: MemoryLimit; minMemory?: MemoryLimit; autoEvict?: { enabled?: boolean }; admission?: { enabled?: boolean; maxEntryBytes?: number } }">
+<ParamField path="levels.L1" type="{ maxEntries?: number; ttlMs?: number; maxMemory?: MemoryLimit; minMemory?: MemoryLimit; autoEvict?: { enabled?: boolean }; admission?: { enabled?: boolean; maxEntryBytes?: number }; policy?: EvictionPolicyOption; valueMode?: 'encoded' | 'reference'; sizeOf?: (value) => number; freezeValues?: boolean }">
   The in-process layer. `maxEntries` defaults to `1000`. `setupCache` sets `ttlMs` to 10 seconds. The low-level constructor falls back to the cache-wide `ttlMs`, then to one hour.
 
-  Eviction order is LRU and is not configurable. Values are retained in the serializer wire format, so L1 can enforce a shared byte budget as well as an entry count.
+  The L1 enforces a shared byte budget as well as an entry count.
+</ParamField>
+
+<ParamField path="levels.L1.policy" type="'lru' | 'sieve' | 'fifo' | string | EvictionPolicyFactory" default="'lru'">
+  Which resident entry leaves when L1 needs room. `sieve` misses less than LRU on skewed traffic and more when the popular set is replaced abruptly. Pass `sievePolicy({ maxVisits: 3 })` for a SIEVE that tolerates scans better, or a name added with `registerEvictionPolicy`. See [eviction and value modes](/docs/concepts/eviction).
+</ParamField>
+
+<ParamField path="levels.L1.valueMode" type="'encoded' | 'reference'" default="'encoded'">
+  `encoded` keeps values in wire form: every read is a private copy and bytes are counted exactly. `reference` keeps the object itself and returns it without decoding, roughly ten times faster on a hit; callers must not modify returned values.
+</ParamField>
+
+<ParamField path="levels.L1.sizeOf" type="(value: unknown) => number">
+  `reference` mode only. Bytes to charge for a value. Defaults to its encoded size, measured once when stored.
+</ParamField>
+
+<ParamField path="levels.L1.freezeValues" type="boolean" default="true outside production">
+  `reference` mode only. Deep-freeze stored values so an accidental mutation fails instead of changing what other callers read.
 </ParamField>
 
 <ParamField path="levels.L2" type="{ maxEntries?: number; ttlMs?: number; codec?: CacheCodecOptions }">

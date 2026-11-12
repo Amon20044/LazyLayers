@@ -16,19 +16,21 @@ Two layers is not a compromise between those. L1 answers "how fast is a repeat r
 
 ## L1, the copy in this process
 
-L1 is an LRU inside your process heap, holding Lazy Layers serializer buffers. A hit costs a map lookup plus a decode, but nothing crosses a socket. Encoding makes retained payload bytes measurable and prevents caller mutation from changing cached state.
+L1 is a bounded store inside your process heap. By default it holds Lazy Layers serializer buffers: a hit costs a map lookup plus a decode, but nothing crosses a socket, and encoding makes retained bytes measurable and prevents caller mutation from changing cached state. With `valueMode: 'reference'` it holds the objects themselves and a hit skips the decode.
 
 It is created for you when you do not pass `l1`.
 
 | Dial | Default | What it controls |
 | --- | --- | --- |
-| `levels.L1.maxEntries` | `1_000` | How many keys the LRU holds before it evicts the least recently used one |
+| `levels.L1.maxEntries` | `1_000` | How many keys L1 holds before its eviction policy removes one |
+| `levels.L1.policy` | `'lru'` | Which key leaves: `lru`, `sieve`, `fifo`, or your own |
+| `levels.L1.valueMode` | `'encoded'` | Private copies (`encoded`) or shared objects (`reference`) |
 | `levels.L1.ttlMs` | falls back to `ttlMs`, then one hour | How long an entry lives regardless of use |
 | `levels.L1.maxMemory` | `20%` | Shared process-local ceiling for encoded payloads and bounded metadata |
 | `levels.L1.autoEvict.enabled` | `true` | Whether machine pressure can lower the active byte target |
-| `levels.L1.admission.enabled` | `true` | Whether a new candidate competes with sampled LRU-tail entries when space is tight |
+| `levels.L1.admission.enabled` | `true` | Whether a new candidate competes with the entries it would displace when space is tight |
 
-Eviction order remains LRU. The bounded history influences admission only; it does not turn the cache into LFU or add a configurable replacement policy.
+Eviction order comes from the policy. Admission is separate: a bounded access history decides whether a new key is worth more per byte than what it would push out. See [eviction and value modes](/docs/concepts/eviction).
 
 L1 lives in the process, so it is per server. Three servers means three L1 caches that know nothing about each other. Closing that gap is the job of the event bus, through the [lazy fan-out](/docs/concepts/lazy-loading#the-lazy-fan-out) and [invalidation](/docs/concepts/invalidation), not of L1 itself.
 
