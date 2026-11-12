@@ -32,6 +32,9 @@ from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed o
 | §11 observability | Loader latency histogram, stale-by-reason, L1 / budget / in-flight gauges, `l1_info`, `/api/gauges`, Engine panel, layer labels from `describe()`, no default credentials, alias route removed. |
 | §13 benchmarks | `benchmarks/policies.mjs`, `benchmarks/competitors/` (pinned versions, fresh process per run, interleaved rounds, load average recorded). |
 | Release docs | `CHANGELOG.md` (8.0.0 unreleased), `MIGRATION.md`, README, docs site pages for eviction and batching, corrected docs. |
+| §8.4 write path | One-copy encode (msgpackr `RESERVE_START_SPACE`, internal `encodeWithStats`), read-once `CACHE_FORMAT`, bounded size estimate for reference mode (`sizeOf: 'estimate' \| 'encoded' \| fn`), sweep skipped until the earliest possible expiry. |
+| §6 Phase 2 (partial) | `FailSafeStore`, `NegativeCache` and L1 inspection extracted into their own modules. |
+| §9.5 conformance | `lazy-layers-cache/testing`: store, event bus and policy kits; every built-in adapter passes them. |
 
 ### Measured (Apple M5, Node 24.21, same machine as the 0.7.0 baseline)
 
@@ -54,16 +57,21 @@ from the plan below. Everything is on the `to-8.0.0` branch; nothing is pushed o
 - **Metric prefix:** kept `lazycache` to avoid breaking existing dashboards.
 - **Tests:** stay JavaScript against `dist/`; services are already optional (tests skip with a
   reason), so a contributor needs only Node.
-- **hybridCache.ts split (Phase 2):** not done. The file grew to ~2,900 lines. Splitting it into
-  read path, load path, writes, fail-safe and invalidation modules remains the most valuable
-  refactor.
+- **hybridCache.ts split (Phase 2):** partial. Fail-safe and negative-cache storage are extracted;
+  the read path, load path, writes and invalidation still share one ~2,900-line class. Splitting
+  them remains the most valuable refactor.
+- **Fail-safe and byte pressure:** evictions made to free bytes report `reclaimed` and keep no
+  snapshot. Without this, a full byte budget turned each eviction into a snapshot of almost the
+  same size and writes were rejected (found by review, now covered by a test).
+- **Reference-mode sizing:** defaults to a bounded structural estimate rather than the encoded size;
+  encoding a value to measure it cost more than the rest of a write.
 
 ### Remaining
 
-- Split `src/cache/hybridCache.ts` (§6 Phase 2) and resolve per-call options once (`ResolvedOptions`).
+- Finish splitting `src/cache/hybridCache.ts` (§6 Phase 2) and resolve per-call options once (`ResolvedOptions`).
 - Redis round trips (§8.6): read-or-acquire and publish-and-release scripts, notification-based lock
   waits. Needs the full fault matrix and the mixed-version test.
-- Off-loop compression for large values and one-copy encode (§8.4).
+- Off-loop compression for large values (§8.4). Slab storage for small encoded values (§8.8): encoded mode costs about 350 bytes per entry against about 70 for `lru-cache`.
 - Wave 2 and 3 features (§10): early refresh, tag invalidation, adaptive TTL, L2 read
   auto-batching, OpenTelemetry package, more stores, Redis Cluster certification, sizing advice.
 - Multi-instance benchmark scenarios and the deterministic simulation harness (§13.3).
