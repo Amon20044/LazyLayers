@@ -22,11 +22,15 @@ export class SlotTable<K, V> {
   readonly values: (V | undefined)[] = [undefined];
   /** Monotonic expiry time in ms (`performance.now()` scale), or Infinity. */
   expiresAt: Float64Array;
-  /** Bytes charged to the memory budget for this entry (at most 4 GiB). */
+  /**
+   * Bytes charged to the memory budget for this entry (at most 4 GiB). A free
+   * slot has no charge, so its field links to the next free slot instead: the
+   * free list costs no array of its own.
+   */
   bytes: Uint32Array;
 
-  private free: Uint32Array;
-  private freeCount = 0;
+  /** The first free slot, or 0. */
+  private freeHead = 0;
   /** The next slot number that has never been used. */
   private nextUnused = 1;
   private slotCapacity: number;
@@ -44,7 +48,6 @@ export class SlotTable<K, V> {
     this.slotCapacity = Math.min(INITIAL_SLOT_CAPACITY, this.maxSlots);
     this.expiresAt = new Float64Array(this.slotCapacity);
     this.bytes = new Uint32Array(this.slotCapacity);
-    this.free = new Uint32Array(this.slotCapacity);
   }
 
   get size(): number {
@@ -81,9 +84,8 @@ export class SlotTable<K, V> {
     this.index.delete(key);
     this.keys[slot] = undefined;
     this.values[slot] = undefined;
-    this.bytes[slot] = 0;
-    this.free[this.freeCount] = slot;
-    this.freeCount += 1;
+    this.bytes[slot] = this.freeHead;
+    this.freeHead = slot;
     return bytes;
   }
 
@@ -104,14 +106,15 @@ export class SlotTable<K, V> {
     this.values.length = 1;
     this.expiresAt.fill(0);
     this.bytes.fill(0);
-    this.freeCount = 0;
+    this.freeHead = 0;
     this.nextUnused = 1;
   }
 
   private takeSlot(): number {
-    if (this.freeCount > 0) {
-      this.freeCount -= 1;
-      return this.free[this.freeCount] as number;
+    const free = this.freeHead;
+    if (free !== 0) {
+      this.freeHead = this.bytes[free] as number;
+      return free;
     }
     if (this.nextUnused >= this.slotCapacity) this.grow();
     const slot = this.nextUnused;
@@ -127,7 +130,6 @@ export class SlotTable<K, V> {
     this.onGrow(capacity);
     this.expiresAt = growFloat64(this.expiresAt, capacity);
     this.bytes = growUint32(this.bytes, capacity);
-    this.free = growUint32(this.free, capacity);
     this.slotCapacity = capacity;
   }
 }

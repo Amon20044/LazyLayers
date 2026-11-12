@@ -88,13 +88,20 @@ function valueBytes(value: unknown, depth: number): number {
 }
 
 function objectBytes(value: object, depth: number): number {
+  if (depth >= MAX_DEPTH) return OBJECT_HEADER;
+  // Plain objects and arrays are nearly every value: test for them first,
+  // before the prototype checks the rarer kinds need.
+  if ((value as { constructor?: unknown }).constructor === Object) {
+    return plainObjectBytes(value as Record<string, unknown>, depth + 1, true);
+  }
+  if (Array.isArray(value)) return arrayBytes(value, depth + 1);
+  return otherObjectBytes(value, depth + 1);
+}
+
+function otherObjectBytes(value: object, next: number): number {
   if (ArrayBuffer.isView(value)) return VIEW_HEADER + value.byteLength;
   if (value instanceof ArrayBuffer) return ARRAY_BUFFER_HEADER + value.byteLength;
   if (value instanceof Date) return DATE_BYTES;
-  if (depth >= MAX_DEPTH) return OBJECT_HEADER;
-
-  const next = depth + 1;
-  if (Array.isArray(value)) return arrayBytes(value, next);
   if (value instanceof Map) {
     let bytes = hashTableBytes(value.size, 3);
     for (const [key, entry] of value) {
@@ -111,20 +118,30 @@ function objectBytes(value: object, depth: number): number {
     }
     return bytes;
   }
+  // A class instance: its own fields, like a plain object.
+  return plainObjectBytes(value as Record<string, unknown>, next, false);
+}
 
+/**
+ * @param plain True for an object whose prototype is Object.prototype. Its
+ *   prototype has no enumerable properties unless someone added one, and then
+ *   counting it only overestimates, so `for...in` needs no own-property check.
+ */
+function plainObjectBytes(value: Record<string, unknown>, next: number, plain: boolean): number {
   let properties = 0;
   let contents = 0;
-  let nameCharacters = 0;
   for (const key in value) {
-    if (!Object.hasOwn(value, key)) continue;
+    if (!plain && !Object.hasOwn(value, key)) continue;
     properties += 1;
-    nameCharacters += key.length;
-    contents += valueBytes((value as Record<string, unknown>)[key], next);
+    contents += valueBytes(value[key], next);
     if (visits > MAX_VISITS) break;
   }
   if (properties < DICTIONARY_PROPERTIES) return OBJECT_HEADER + WORD * properties + contents;
   // A hash table: key, value and details per slot, at most two thirds full,
-  // and its names, each a string padded to 8 bytes (4 on average).
+  // and its names, each a string padded to 8 bytes (4 on average). Rare
+  // enough that the names are counted in a second pass, only here.
+  let nameCharacters = 0;
+  for (const key in value) if (Object.hasOwn(value, key)) nameCharacters += key.length;
   return (
     OBJECT_HEADER +
     DICTIONARY_HEADER +
@@ -165,19 +182,28 @@ function hashTableBytes(size: number, words: number): number {
   return ARRAY_HEADER + 3 * WORD + (capacity / 2) * WORD + capacity * words * WORD;
 }
 
+/**
+ * Up to this length a string takes the same padded size whether V8 stores it
+ * with one byte per character or two, so it needs no check.
+ */
+const SHORT_STRING = 4;
+
 function stringBytes(value: string): number {
+  const length = value.length;
   // Single characters come from a table V8 shares.
-  if (value.length <= 1) return 0;
-  return align(STRING_HEADER + (isTwoByte(value) ? 2 * value.length : value.length));
+  if (length <= 1) return 0;
+  if (length <= SHORT_STRING || isTwoByte(value)) return align(STRING_HEADER + 2 * length);
+  return align(STRING_HEADER + length);
 }
 
+/**
+ * True when V8 stores `value` with two bytes per character. The regular
+ * expression is compiled for each string representation: against a one-byte
+ * string, a class of characters above 0xFF can never match, so it returns
+ * without scanning, whatever the length.
+ */
 function isTwoByte(value: string): boolean {
-  // A loop is cheaper than a regular expression for the short strings most values hold.
-  if (value.length > 32) return TWO_BYTE.test(value);
-  for (let index = 0; index < value.length; index++) {
-    if (value.charCodeAt(index) > 0xff) return true;
-  }
-  return false;
+  return TWO_BYTE.test(value);
 }
 
 /** True for integers V8 keeps inside the slot: 31-bit with compressed pointers, 32-bit otherwise. */
@@ -202,7 +228,7 @@ function powerOfTwoAtLeast(value: number): number {
 }
 
 function align(bytes: number): number {
-  return Math.ceil(bytes / 8) * 8;
+  return (bytes + 7) & ~7;
 }
 
 function pointerCompression(): boolean {

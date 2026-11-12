@@ -100,7 +100,7 @@ Keep `maxEntries` as a count defense for tiny keys and use `maxMemory` for cache
 
 ### The rest of the behaviour
 
-`deleteByPattern` walks every key in L1 and glob-matches it, so its cost is the size of L1, not the size of the match. `size()` and `stats()` first remove expired entries, then report the live count; `stats()` also reports the policy and its counters. `getSync(key)` and `hasSync(key)` are synchronous versions of `get` and `has`.
+`deleteByPattern` walks every key in L1 and glob-matches it, so its cost is the size of L1, not the size of the match. `size()` and `stats()` first remove expired entries, then report the live count; `stats()` also reports the policy and its counters. `getSync(key)`, `setSync(key, value, options?)` and `hasSync(key)` are synchronous versions of `get`, `set` and `has`, for using the store directly as an in-process cache with no promise per call.
 
 `MemoryStore` implements `InspectableStore`. Its `inspect` reads values with `peek()`, so opening the dashboard never changes recency or brings forward an eviction.
 
