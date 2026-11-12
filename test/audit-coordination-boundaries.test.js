@@ -78,8 +78,13 @@ test(
     const events = bus();
     const started = deferred();
     const finish = deferred();
+    // Both ways of taking a lease fail: on its own, and with the read.
     const acquire = store.acquireLock.bind(store);
+    const readOrAcquire = store.getEncodedOrAcquireLock.bind(store);
     store.acquireLock = async () => {
+      throw new Error('isolated acquisition outage');
+    };
+    store.getEncodedOrAcquireLock = async () => {
       throw new Error('isolated acquisition outage');
     };
     const a = new HybridCache({
@@ -104,6 +109,7 @@ test(
     });
     await started.promise;
     store.acquireLock = acquire;
+    store.getEncodedOrAcquireLock = readOrAcquire;
     assert.equal(await b.getOrSet('row', async () => 'winner'), 'winner');
     finish.resolve('obsolete');
     assert.equal(await old, 'obsolete', 'Fail-open keeps the caller response contract');

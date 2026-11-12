@@ -255,6 +255,27 @@ export interface AtomicPublishStore<K extends CacheKey = CacheKey> {
   ): Promise<AtomicPublicationResult>;
 }
 
+/**
+ * Outcome of reading a key and, when it holds no value, taking its lease in
+ * the same store operation. See `LeaseReadStore`.
+ */
+export type LeaseReadResult =
+  | { kind: 'hit'; buffer: Buffer; ttlRemainingMs: number }
+  | { kind: 'acquired' }
+  | { kind: 'contended' }
+  | { kind: 'miss' };
+
+/**
+ * Optional capability: read a key, or take its distributed lease when it
+ * holds no value, in one operation. A read-through miss then costs one round
+ * trip before the loader runs instead of three.
+ */
+export interface LeaseReadStore<K extends CacheKey = CacheKey> {
+  /** Must be true for the cache to use `getEncodedOrAcquireLock`. */
+  readonly readOrAcquireSupported?: boolean;
+  getEncodedOrAcquireLock(key: K, token: string, lockTtlMs: number): Promise<LeaseReadResult>;
+}
+
 /** Options for a single page of read-only store introspection (observability). */
 export interface StoreInspectOptions {
   /** Opaque cursor returned by a previous page (`'0'`/undefined = start). */

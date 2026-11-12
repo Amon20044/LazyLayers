@@ -491,6 +491,7 @@ add(
     const client = await ctx.redis();
     const store = ctx.store(client);
     const nativeAcquire = store.acquireLock.bind(store);
+    const nativeReadOrAcquire = store.getEncodedOrAcquireLock.bind(store);
     const started = ctx.deferred();
     const finish = ctx.deferred();
     const events = localBus();
@@ -501,9 +502,20 @@ add(
     });
     await oldCache.ready();
     ctx.measure.configuredL2BreakerCooldownMs = 100;
-    store.acquireLock = async (...args) => {
+    // The lease is taken by the read when the store can, and on its own otherwise.
+    let stopped = false;
+    const stopOnce = async () => {
+      if (stopped) return;
+      stopped = true;
       await mutate('stop');
+    };
+    store.acquireLock = async (...args) => {
+      await stopOnce();
       return nativeAcquire(...args);
+    };
+    store.getEncodedOrAcquireLock = async (...args) => {
+      await stopOnce();
+      return nativeReadOrAcquire(...args);
     };
     const old = oldCache
       .getOrSet('row', async () => {
@@ -558,17 +570,20 @@ add(
   async (ctx) => {
     const store = ctx.store(await ctx.redis());
     const events = localBus();
-    const nativePublish = store.publishIfOwner.bind(store);
+    // A load publishes through publishAndRelease when the store has it.
     let publications = 0;
-    store.publishIfOwner = async (...args) => {
-      publications++;
-      await mutate('pause');
-      try {
-        return await nativePublish(...args);
-      } finally {
-        await mutate('unpause');
-      }
-    };
+    for (const method of ['publishIfOwner', 'publishAndRelease']) {
+      const native = store[method].bind(store);
+      store[method] = async (...args) => {
+        publications++;
+        await mutate('pause');
+        try {
+          return await native(...args);
+        } finally {
+          await mutate('unpause');
+        }
+      };
+    }
     const cache = ctx.cache({ l2: store, eventBus: events });
     await cache.ready();
     ctx.measure.callerOutcome = await cache

@@ -3,6 +3,7 @@ import type { Redis as RedisClient } from 'ioredis';
 import type {
   StoreDescription,
   AtomicPublicationResult,
+  LeaseReadResult,
   CacheKey,
   CacheOptions,
   EncodedCacheStore,
@@ -42,6 +43,7 @@ const RELEASE_LOCK_SCRIPT_NAME = 'lazyLayersReleaseLockV1';
 const RENEW_LOCK_SCRIPT_NAME = 'lazyLayersRenewLockV1';
 const PUBLISH_IF_OWNER_SCRIPT_NAME = 'lazyLayersPublishIfOwnerV1';
 const PUBLISH_AND_RELEASE_SCRIPT_NAME = 'lazyLayersPublishAndReleaseV1';
+const READ_OR_ACQUIRE_SCRIPT_NAME = 'lazyLayersReadOrAcquireV1';
 const SNAPSHOT_SCRIPT_NAME = 'lazyLayersGetSnapshotV1';
 const SET_AND_FENCE_SCRIPT_NAME = 'lazyLayersSetAndFenceV1';
 const DELETE_AND_FENCE_SCRIPT_NAME = 'lazyLayersDeleteAndFenceV1';
@@ -73,6 +75,22 @@ if current == false or current ~= ARGV[1] then return 0 end
 redis.call("set", KEYS[1], ARGV[2], "PX", ARGV[3])
 redis.call("del", KEYS[2])
 return 1
+`;
+
+/**
+ * SNAPSHOT_LUA, except that a missing value takes the lease (KEYS[2]) with
+ * SET NX in the same execution: {false, -4} when it was taken, {false, -5}
+ * when another owner holds it. A read-through miss then costs one round trip
+ * instead of a read, an acquisition and a second read.
+ */
+const READ_OR_ACQUIRE_LUA = `
+local size = redis.call("strlen", KEYS[1])
+local limit = tonumber(ARGV[3]) or 26214400
+if size > limit then return {false, -3, size, redis.call("pttl", KEYS[1])} end
+local value = redis.call("get", KEYS[1])
+if value ~= false then return {value, redis.call("pttl", KEYS[1]), size} end
+if redis.call("set", KEYS[2], ARGV[1], "PX", ARGV[2], "NX") then return {false, -4} end
+return {false, -5}
 `;
 
 /** GET and PTTL must come from one Redis execution to avoid pairing generations. */
@@ -200,6 +218,7 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     renewLock: boolean;
     publishIfOwner: boolean;
     publishAndRelease: boolean;
+    readOrAcquire: boolean;
     snapshot: boolean;
     setAndFence: boolean;
     deleteAndFence: boolean;
@@ -252,6 +271,11 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       publishAndRelease: registerRedisScript(redis, {
         name: PUBLISH_AND_RELEASE_SCRIPT_NAME,
         lua: PUBLISH_AND_RELEASE_LUA,
+        numberOfKeys: 2,
+      }),
+      readOrAcquire: registerRedisScript(redis, {
+        name: READ_OR_ACQUIRE_SCRIPT_NAME,
+        lua: READ_OR_ACQUIRE_LUA,
         numberOfKeys: 2,
       }),
       snapshot: registerRedisScript(redis, {
@@ -722,6 +746,55 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       cursor: nextCursor === '0' ? undefined : nextCursor,
       keys,
     };
+  }
+
+  /**
+   * True when {@link getEncodedOrAcquireLock} is available: with the v2 key
+   * layout, where a key and its lease share a Cluster slot, and a client that
+   * runs scripts.
+   */
+  get readOrAcquireSupported(): boolean {
+    return this.useVersionedKeys && this.supportsServerSnapshot();
+  }
+
+  /**
+   * Read `key` like {@link getEncoded}, and when it holds no value take its
+   * lease with `token`, in one Redis operation. `contended` means another
+   * owner holds the lease; `miss` that the lease was not attempted, because
+   * the record was over the read budget or had an invalid TTL.
+   */
+  async getEncodedOrAcquireLock(
+    key: CacheKey,
+    token: string,
+    lockTtlMs: number,
+  ): Promise<LeaseReadResult> {
+    this.assertDataKey(key);
+    this.resolveTtl(lockTtlMs);
+    if (!this.readOrAcquireSupported)
+      throw new Error('RedisStore read-or-acquire needs keyLayout v2');
+    const reply = await this.executeScript(
+      READ_OR_ACQUIRE_SCRIPT_NAME,
+      READ_OR_ACQUIRE_LUA,
+      [this.toRedisKey(key), this.toLockKey(key)],
+      [token, lockTtlMs, this.maxEncodedBytes],
+      true,
+      this.registeredScripts.readOrAcquire,
+    );
+    const tuple = Array.isArray(reply) ? reply : [];
+    const value = tuple[0];
+    const ttlRemainingMs = normalizeIntegerReply(tuple[1]);
+    if (value === false || value === null || value === undefined) {
+      if (ttlRemainingMs === -4) return { kind: 'acquired' };
+      if (ttlRemainingMs === -5) return { kind: 'contended' };
+      if (ttlRemainingMs === -3) debugLog('redis encoded record exceeds its read budget', { key });
+      return { kind: 'miss' };
+    }
+    if (!Number.isSafeInteger(ttlRemainingMs) || ttlRemainingMs < -1) {
+      debugLog('redis record rejected because its TTL is invalid', { key });
+      return { kind: 'miss' };
+    }
+    const buffer = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array | string);
+    return { kind: 'hit', buffer, ttlRemainingMs };
   }
 
   async acquireLock(key: CacheKey, token: string, ttlMs: number): Promise<boolean> {

@@ -106,9 +106,11 @@ same session, on an otherwise idle machine. Raw results are in `benchmarks/resul
   This resolves the warm-read and herd regressions the 0.6.3 audit flagged.
 - Read-through warm hit (`getOrSet`, 10,000 keys): 6,490 ns to 1,610 ns encoded, 180 ns reference.
 - 10,000 concurrent callers on one cold key, 20 ms loader: 72.9 ms to 30.8 ms, one loader call.
-- Redis round trips per `getOrSet` miss: 7 to 4 with the distributed lock, 4 to 2 without it.
-  A load no longer rereads a key it has just read, and publishes and releases its lease in one
-  script (`publishAndRelease`, an optional store capability).
+- Redis round trips per `getOrSet` miss: 7 to 2 with the distributed lock, 4 to 2 without it.
+  The read takes the key's lease in the same script when the key is empty
+  (`getEncodedOrAcquireLock`, v2 key layout), a load no longer rereads a key it has just read, and
+  the value is published and the lease released in one script (`publishAndRelease`). Both are
+  optional store capabilities (`LeaseReadStore`, `AtomicPublishStore`).
 - Read-through over Zipf traffic at 10% capacity: 9,077 ns to 4,003 ns encoded, 2,011 ns
   reference with SIEVE, which also raises the hit ratio from 72.9% to 75.4%.
 - Against nine other caches (`benchmarks/competitors/`, pinned versions): the fastest read-through

@@ -83,6 +83,13 @@ class ScriptRedis {
     if (name === 'lazyLayersGetSnapshotV1') {
       return this.snapshot(keys[0]);
     }
+    if (name === 'lazyLayersReadOrAcquireV1') {
+      const found = this.snapshot(keys[0]);
+      if (found[0] !== false) return found;
+      return (await this.set(keys[1], argv[0], 'PX', argv[1], 'NX')) === 'OK'
+        ? [false, -4]
+        : [false, -5];
+    }
     if (name === 'lazyLayersSetAndFenceV1') {
       return this.setAndFence(keys[0], keys[1], argv[0], argv[1]);
     }
@@ -243,7 +250,7 @@ test('RedisStore registers cached scripts and keeps data/lease keys in one slot'
   const redis = new ScriptRedis();
   const store = new RedisStore(redis, { prefix: 'atomic:' });
 
-  assert.equal(redis.defineCalls.length, 7);
+  assert.equal(redis.defineCalls.length, 8);
   await store.acquireLock('seat:1', 'owner', 1_000);
   const result = await store.publishIfOwner('seat:1', 'owner', serialize({ held: true }), 500);
 

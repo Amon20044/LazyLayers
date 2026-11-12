@@ -12,6 +12,8 @@ export type {
   CacheStore,
   AtomicPublicationResult,
   AtomicPublishStore,
+  LeaseReadResult,
+  LeaseReadStore,
   EncodedCacheStore,
   DistributedLockOptions,
   InflightEntry,

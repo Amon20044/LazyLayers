@@ -120,6 +120,18 @@ export class AuditRedis {
       }
       return [Buffer.from(entry.value), ttl, bytes];
     }
+    if (name === 'lazyLayersReadOrAcquireV1') {
+      const entry = this.live(keys[0]);
+      if (entry) {
+        const ttl = entry.expiresAt === undefined ? -1 : Math.max(0, entry.expiresAt - Date.now());
+        const bytes = Buffer.byteLength(entry.value);
+        if (argv[2] !== undefined && bytes > Number(argv[2])) return [false, -3, bytes, ttl];
+        return [Buffer.from(entry.value), ttl, bytes];
+      }
+      if (this.live(keys[1])) return [false, -5];
+      this.values.set(keys[1], { value: String(argv[0]), expiresAt: Date.now() + Number(argv[1]) });
+      return [false, -4];
+    }
     if (name === 'lazyLayersSetAndFenceV1') {
       this.values.set(keys[0], {
         value: Buffer.from(argv[0]),
