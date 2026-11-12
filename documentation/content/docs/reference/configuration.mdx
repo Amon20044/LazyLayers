@@ -40,6 +40,18 @@ export const cache = await setupCache<string, User>(options)
   Fallback lifetime for every entry, in milliseconds. One hour. Set too high, you serve stale data between invalidations. Set too low, your hit rate collapses and the origin absorbs the difference.
 </ParamField>
 
+<ParamField path="ttlJitter" type="number" default="0">
+  Scales each write's TTL by a random factor in `[1 - ttlJitter, 1 + ttlJitter]`, the same factor for L1 and L2, so keys written together do not expire together. A fraction from 0 up to, but not including, 1; `0.1` is typical.
+</ParamField>
+
+<ParamField path="earlyRefresh" type="number">
+  Reloads a value in the background before it expires. With `0.8`, the first `getOrSet` hit after 80% of the value's lifetime (the L2 TTL when there is an L2, otherwise the L1 TTL) returns the cached value and reloads the key once, through the usual deduplication, origin gate and distributed lock. A reload that fails or finds nothing is retried halfway to expiry. A fraction strictly between 0 and 1. Off by default. See [early refresh](/docs/guides/batches-and-freshness#early-refresh).
+</ParamField>
+
+<ParamField path="staleWhileRevalidate" type="boolean" default="false">
+  When a key has expired but its fail-safe snapshot is still held, `getOrSet` returns the snapshot at once and refreshes the key in the background. Needs fail-safe enabled; the window is `failSafe.staleTtlMs`. See [stale-while-revalidate](/docs/guides/batches-and-freshness#stale-while-revalidate).
+</ParamField>
+
 <ParamField path="levels.L1" type="{ maxEntries?: number; ttlMs?: number; maxMemory?: MemoryLimit; minMemory?: MemoryLimit; maxProcessMemory?: MemoryLimit; autoEvict?: { enabled?: boolean }; admission?: { enabled?: boolean; maxEntryBytes?: number }; policy?: EvictionPolicyOption; valueMode?: 'encoded' | 'reference'; sizeOf?: (value) => number; freezeValues?: boolean }">
   The in-process layer. `maxEntries` defaults to `1000`. `setupCache` sets `ttlMs` to 10 seconds. The low-level constructor falls back to the cache-wide `ttlMs`, then to one hour.
 
@@ -460,12 +472,16 @@ Every option above has an environment variable equivalent. They are listed in th
   No default. A hard override of the environment check. `true` forces debug logging on in production, which will fill your log pipeline at cache throughput. `false` silences it everywhere, including the error lines that tell you L2 is failing open.
 </ParamField>
 
+<ParamField path="logger" type="CacheLogger">
+  A logger for this cache only, such as a pino instance: any object with optional `debug`, `info`, `warn` and `error` methods taking `(fields, message)`. A missing method means that level is not logged. When set, `logging.env` and `logging.enabled` do not apply to this cache.
+</ParamField>
+
 <ParamField path="events" type="CacheEventHandler[]">
   Handlers registered at construction, equivalent to calling `on` for each. Registering them here is what catches events emitted during startup, before you would have had a chance to subscribe.
 </ParamField>
 
 <Note>
-  Logger configuration is process-wide. The last cache you construct wins for every cache in the process.
+  `logging.env` and `logging.enabled` configure the built-in console logger, which is process-wide: the last cache you construct wins for every cache that has no `logger` of its own.
 </Note>
 
 ## Transaction coordination

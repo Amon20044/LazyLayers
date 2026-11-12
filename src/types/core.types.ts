@@ -166,6 +166,16 @@ export interface CacheOptions {
    * are never served this way. Default false.
    */
   staleWhileRevalidate?: boolean;
+  /**
+   * Reload a value in the background before it expires, while callers keep
+   * reading the cached one. A fraction of the value's lifetime, which is the
+   * L2 TTL when there is an L2 and the L1 TTL otherwise: with 0.8, the first
+   * `getOrSet` hit after 80% of the lifetime reloads the key once, through
+   * the usual deduplication, origin gate and distributed lock. A reload that
+   * fails or finds nothing is retried halfway to expiry, not on every hit.
+   * Applies to `getOrSet` with the built-in L1. Default off.
+   */
+  earlyRefresh?: number;
 }
 
 export interface CacheEntry<V> {

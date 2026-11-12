@@ -109,7 +109,18 @@ export const storeTrustedEncoded: unique symbol = Symbol('lazy-layers.storeTrust
  */
 export const storeReference: unique symbol = Symbol('lazy-layers.storeReference');
 
-/** Why an entry left the store. */
+/**
+ * Package-internal: refresh the entry under a key early, `delayMs` from now.
+ * Read back through {@link MemoryStore.lastReadRefreshAt}. See `earlyRefresh`.
+ */
+export const setRefreshIn: unique symbol = Symbol('lazy-layers.setRefreshIn');
+
+/**
+ * Package-internal: move a refresh that is due, because the last one did not
+ * replace the entry, to halfway between now and the entry's expiry.
+ */
+export const deferRefresh: unique symbol = Symbol('lazy-layers.deferRefresh');
+
 /**
  * Why an entry left the store.
  *
@@ -167,6 +178,8 @@ export class MemoryStore<K extends CacheKey, V>
   private trusted: Uint8Array;
   /** The admission sketch counter of each resident key, so hits do not hash the key again. */
   private sketchSlots: Uint16Array;
+  /** When each slot's entry should be refreshed early, or 0. Allocated on first use. */
+  private refreshAt: Float64Array | undefined;
   private readonly policy: EvictionPolicy;
   private readonly maxEntries: number;
   private readonly maxEntryBytes: number | undefined;
@@ -235,6 +248,13 @@ export class MemoryStore<K extends CacheKey, V>
    * {@link getSync}, or 0 when unknown. Package-internal, like {@link lastReadBuffer}.
    */
   lastReadBytes = 0;
+
+  /**
+   * Early-refresh time of the entry returned by the last successful
+   * {@link getSync}, on the `coarseNow()` clock, or 0 when none was set.
+   * Package-internal, like {@link lastReadBuffer}.
+   */
+  lastReadRefreshAt = 0;
 
   /** See {@link RemovalListener}. At most one; package-internal. */
   [removalListener]: RemovalListener<K> | undefined;
@@ -325,6 +345,24 @@ export class MemoryStore<K extends CacheKey, V>
   }
 
   /** See {@link storeReference}. Synchronous: the entry is committed when this returns. */
+  [setRefreshIn](key: K, delayMs: number): void {
+    const slot = this.liveSlot(key, false);
+    if (slot === 0) return;
+    this.refreshAt ??= new Float64Array(this.table.capacity);
+    this.refreshAt[slot] = Math.max(1, now() + Math.max(0, delayMs));
+  }
+
+  [deferRefresh](key: K): void {
+    const refreshAt = this.refreshAt;
+    if (refreshAt === undefined) return;
+    const slot = this.liveSlot(key, false);
+    const due = refreshAt[slot] as number;
+    const clock = now();
+    if (slot === 0 || due === 0 || due > clock) return;
+    const untilExpiry = (this.table.expiresAt[slot] as number) - clock;
+    refreshAt[slot] = clock + Math.max(1, untilExpiry / 2);
+  }
+
   [storeReference](key: K, value: V, options: CacheOptions = {}, payloadBytes?: number): void {
     if (this.closed) return;
     this.ttl(options);
@@ -365,6 +403,7 @@ export class MemoryStore<K extends CacheKey, V>
       return undefined;
     }
     this.lastReadBytes = this.originalBytes[slot] as number;
+    this.lastReadRefreshAt = this.refreshAt === undefined ? 0 : (this.refreshAt[slot] as number);
     if (this.valueMode === 'reference') {
       this.lastReadBuffer = undefined;
       return this.table.values[slot] as V;
@@ -673,6 +712,7 @@ export class MemoryStore<K extends CacheKey, V>
     if (expiresAt < this.passEarliestExpiry) this.passEarliestExpiry = expiresAt;
     this.originalBytes[slot] = originalBytes;
     this.trusted[slot] = trusted ? 1 : 0;
+    if (this.refreshAt !== undefined) this.refreshAt[slot] = 0;
     if (this.sketch) this.sketchSlots[slot] = sketchIndex(key);
     this.policy.onInsert(slot, this.policy.usesKeyHash === true ? keyHash32(key) : 0);
     // An overwrite is a use of the key: it keeps the popularity it had.
@@ -842,6 +882,11 @@ export class MemoryStore<K extends CacheKey, V>
     const sketchSlots = new Uint16Array(capacity);
     sketchSlots.set(this.sketchSlots);
     this.sketchSlots = sketchSlots;
+    if (this.refreshAt !== undefined) {
+      const refreshAt = new Float64Array(capacity);
+      refreshAt.set(this.refreshAt);
+      this.refreshAt = refreshAt;
+    }
   }
 
   // ── Configuration ─────────────────────────────────────────────────────────

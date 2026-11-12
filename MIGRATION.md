@@ -127,6 +127,7 @@ None of these change behaviour until you use them.
 | Synchronous local read | `cache.peekLocal(key)` |
 | Batch operations | `getMany`, `setMany`, `deleteMany`, `getOrSetMany(keys, loadMissing)` |
 | Namespaces | `cache.namespace('tenant:42')` |
+| Early refresh (reload before expiry) | `earlyRefresh: 0.8` |
 | Stale-while-revalidate | `staleWhileRevalidate: true` |
 | TTL jitter | `ttlJitter: 0.1` |
 | Readable durations | `ttlMs: ms('2.5h')` |

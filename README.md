@@ -117,6 +117,7 @@ const cache = await setupCache({
   namespace: 'users-api',
   redis: { required: true },
   levels: { L1: { valueMode: 'reference' } }, // eviction: S3-FIFO by default
+  earlyRefresh: 0.8, // reload popular keys in the background before they expire
   staleWhileRevalidate: true,
   ttlJitter: 0.1,
 })

@@ -1,6 +1,6 @@
 ---
 title: "Batches, namespaces and freshness"
-description: "Load many keys with one call, group keys you can clear together, serve stale values while refreshing, and spread expiry."
+description: "Load many keys with one call, group keys you can clear together, refresh values before they expire, serve stale values while refreshing, and spread expiry."
 icon: "boxes"
 ---
 
@@ -34,6 +34,24 @@ await tenant.clear()                           // invalidates tenant:42:* here a
 ```
 
 A namespace shares its parent's layers, memory budget, connections and event bus. Only key names differ. `clear()` is a pattern invalidation of the namespace's prefix, so it reaches L2 and every peer. A name cannot contain `*`.
+
+## Early refresh
+
+```js
+const cache = createCache({ ttlMs: ms('10m'), earlyRefresh: 0.8 })
+```
+
+A popular key should never expire under load. With `earlyRefresh: 0.8`, the first `getOrSet` hit after 80% of a value's lifetime returns the cached value and reloads the key once in the background. The new value replaces the old one when it lands, so callers never wait on the origin for a key that keeps being read.
+
+- The lifetime is the L2 TTL when there is an L2, and the L1 TTL otherwise. A value read back from L2 keeps its age: one written 9 minutes ago is refreshed on its first hit, not 8 minutes later.
+- The reload is the key's in-flight load. A burst of hits starts one reload, callers that miss L1 meanwhile join it, and it goes through the origin gate and the distributed lock. When another instance holds the lock, this one waits for its result instead of loading the key again.
+- A reload that fails, or finds nothing, keeps the current value and is retried halfway to its expiry, not on every hit.
+- A delete or invalidation during the reload wins: the reloaded value is discarded.
+- It applies to `getOrSet` with the built-in L1. `get` never reloads, because it has no loader.
+
+Reloads started are counted in `lazycache_early_refresh_total` and reported as `refresh:early` events.
+
+Early refresh keeps popular keys from expiring; stale-while-revalidate, below, covers keys that did expire.
 
 ## Stale-while-revalidate
 

@@ -39,6 +39,10 @@ before upgrading.
   with one loader call, joins keys already in flight, and never overwrites a newer write.
 - `cache.namespace(name)`: a prefixed view sharing layers, budget and connections, with its own
   `clear()`. Namespaces nest.
+- `earlyRefresh`: after a share of a value's lifetime (the L2 TTL when there is an L2), the first
+  `getOrSet` hit returns the cached value and reloads the key once in the background, through the
+  usual deduplication, origin gate and lock. A failed reload is retried halfway to expiry. Counted in
+  `early_refresh_total` and reported as `refresh:early`.
 - `staleWhileRevalidate`: serve a fail-safe snapshot at once and refresh in the background.
 - `ttlJitter`: spread expiry so keys written together do not expire together.
 - `logger`: a pino-style logger per cache.
