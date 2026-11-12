@@ -1181,7 +1181,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       bytes,
       followers: 0,
       startedAt,
-      expiresAt: this.getInflightExpiresAt(options, startedAt),
+      expiresAt: this.getInflightExpiresAt(options),
     };
     const promise = this.readThenLoad(key, loader, options, entry, l1Checked, true);
     entry.promise = promise;
@@ -2810,14 +2810,18 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     );
   }
 
-  private getInflightExpiresAt(options: CacheOptions, now = Date.now()): number | undefined {
+  /**
+   * When a load in flight stops being shared, on the coarse monotonic clock:
+   * every caller that joins a load checks it, and reading that clock costs
+   * almost nothing where `Date.now()` costs a system call's worth.
+   */
+  private getInflightExpiresAt(options: CacheOptions): number | undefined {
     const ttlMs = this.getInflightTtlMs(options);
-
-    return ttlMs === undefined ? undefined : now + ttlMs;
+    return ttlMs === undefined ? undefined : coarseNow() + ttlMs;
   }
 
   private isInflightExpired(entry: InflightEntry<K, V>): boolean {
-    return entry.expiresAt !== undefined && entry.expiresAt <= Date.now();
+    return entry.expiresAt !== undefined && entry.expiresAt <= coarseNow();
   }
 
   /**
