@@ -109,6 +109,26 @@ export const storeTrustedEncoded: unique symbol = Symbol('lazy-layers.storeTrust
  */
 export const storeReference: unique symbol = Symbol('lazy-layers.storeReference');
 
+/** Why an entry left the store. */
+export type RemovalReason = 'expired' | 'evicted' | 'deleted' | 'replaced';
+
+/**
+ * Package-internal hook, called after an entry leaves for any reason except
+ * clear() and close(). `stored` is the stored bytes (`encoded` mode) or the
+ * value itself (`reference` mode); it is immutable and may be retained.
+ * `expiresAt` is on the store's monotonic clock ({@link coarseNow}).
+ */
+export type RemovalListener<K> = (
+  key: K,
+  stored: unknown,
+  payloadBytes: number,
+  expiresAt: number,
+  reason: RemovalReason,
+) => void;
+
+/** Symbol under which a package-internal {@link RemovalListener} is installed. */
+export const removalListener: unique symbol = Symbol('lazy-layers.removalListener');
+
 /**
  * The built-in L1: encoded values in process memory, bounded by entry count
  * and by a byte budget shared with every other store in the process.
@@ -197,6 +217,9 @@ export class MemoryStore<K extends CacheKey, V>
    * {@link getSync}, or 0 when unknown. Package-internal, like {@link lastReadBuffer}.
    */
   lastReadBytes = 0;
+
+  /** See {@link RemovalListener}. At most one; package-internal. */
+  [removalListener]: RemovalListener<K> | undefined;
 
   /** Name of the configured eviction policy. */
   get policyName(): string {
@@ -344,7 +367,7 @@ export class MemoryStore<K extends CacheKey, V>
       }
     }
 
-    this.removeSlot(slot);
+    this.removeSlot(slot, 'deleted');
     return undefined;
   }
 
@@ -422,7 +445,7 @@ export class MemoryStore<K extends CacheKey, V>
   async deleteByPattern(pattern: string): Promise<void> {
     const table = this.table;
     for (const [key, slot] of table.index) {
-      if (matchesPattern(String(key), pattern)) this.removeSlot(slot);
+      if (matchesPattern(String(key), pattern)) this.removeSlot(slot, 'deleted');
     }
   }
 
@@ -579,7 +602,7 @@ export class MemoryStore<K extends CacheKey, V>
       return REJECTED;
     }
 
-    if (priorSlot !== 0) this.removeSlot(priorSlot);
+    if (priorSlot !== 0) this.removeSlot(priorSlot, 'replaced');
     this.sweepExpired(EXPIRY_SWEEP_SLOTS_PER_WRITE);
     if (table.size >= this.maxEntries && !this.evictOne()) {
       this.rejected += 1;
@@ -628,7 +651,7 @@ export class MemoryStore<K extends CacheKey, V>
     this.evictionClock = now();
     const victim = this.policy.selectVictim(this.isExpiredSlot);
     if (victim === 0 || !this.table.isOccupied(victim)) return false;
-    this.removeSlot(victim);
+    this.removeSlot(victim, this.isExpiredSlot(victim) ? 'expired' : 'evicted');
     return true;
   }
 
@@ -668,7 +691,7 @@ export class MemoryStore<K extends CacheKey, V>
     const table = this.table;
     const slot = table.slotOf(key);
     if (slot === 0 || (table.expiresAt[slot] as number) <= now()) {
-      if (slot !== 0) this.removeSlot(slot);
+      if (slot !== 0) this.removeSlot(slot, 'expired');
       // A miss still counts toward the key's popularity for admission.
       if (countAsHit) this.sketch?.record(key);
       return 0;
@@ -680,18 +703,40 @@ export class MemoryStore<K extends CacheKey, V>
     return slot;
   }
 
+  /** Remove a key on request (delete, invalidation, or a rejected replacement). */
   private removeKey(key: K): void {
     const slot = this.table.slotOf(key);
-    if (slot !== 0) this.removeSlot(slot);
+    if (slot !== 0) this.removeSlot(slot, 'deleted');
   }
 
-  private removeSlot(slot: number): void {
+  private removeSlot(slot: number, reason: RemovalReason): void {
+    const table = this.table;
+    const listener = this[removalListener];
+    const key = listener === undefined ? undefined : (table.keys[slot] as K);
+    const stored = listener === undefined ? undefined : table.values[slot];
+    const payloadBytes = this.originalBytes[slot] as number;
+    const expiresAt = table.expiresAt[slot] as number;
+
     this.policy.onRemove(slot);
-    const bytes = this.table.remove(slot);
+    const bytes = table.remove(slot);
     this.originalBytes[slot] = 0;
     this.trusted[slot] = 0;
     this.bytes -= bytes;
     this.memoryBudget.release(bytes, 'fresh');
+
+    if (listener !== undefined) {
+      try {
+        listener(
+          key as K,
+          stored,
+          payloadBytes || (stored as Buffer).byteLength || 0,
+          expiresAt,
+          reason,
+        );
+      } catch {
+        // A failing listener must not break the store's own bookkeeping.
+      }
+    }
   }
 
   /** Remove expired entries among the next `slots` slots, continuing where the last sweep stopped. */
@@ -704,7 +749,7 @@ export class MemoryStore<K extends CacheKey, V>
     for (let visited = 0; visited < slots; visited++) {
       if (cursor >= limit) cursor = 1;
       if (table.isOccupied(cursor) && (table.expiresAt[cursor] as number) <= clock) {
-        this.removeSlot(cursor);
+        this.removeSlot(cursor, 'expired');
       }
       cursor += 1;
     }

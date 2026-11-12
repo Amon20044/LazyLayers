@@ -81,11 +81,17 @@ test('synthetic pressure can evict fail-safe snapshots from the shared byte budg
     memoryBudget: budget,
     logging: { enabled: false },
     failSafe: { enabled: true, staleTtlMs: 60_000 },
-    levels: { L1: { admission: { enabled: false } } },
+    levels: { L1: { admission: { enabled: false }, ttlMs: 5 } },
   });
 
-  for (let index = 0; index < 4; index += 1) {
+  // Eight 10 KB values: as snapshots alone they exceed the critical target.
+  for (let index = 0; index < 8; index += 1) {
     await cache.set(`entry:${index}`, randomBytes(10_000));
+  }
+  // Snapshots are taken as entries leave L1, so let them expire and read them.
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  for (let index = 0; index < 8; index += 1) {
+    assert.equal(await cache.get(`entry:${index}`), undefined);
   }
 
   const staleBefore = budget.snapshot().categories.stale;

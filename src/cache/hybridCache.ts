@@ -57,6 +57,8 @@ import { coarseNow } from '../memory/coarseClock.js';
 import {
   MemoryStore,
   type MemoryStoreStats,
+  type RemovalReason,
+  removalListener,
   storeReference,
   storeTrustedEncoded,
 } from './memoryStore.js';
@@ -134,6 +136,18 @@ const MAX_GENERATION_BYTES = 2 * 1024 * 1024;
 const MAX_AUXILIARY_MAP_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MAX_WAITERS = 10_000;
 const FOLLOWER_METADATA_BYTES = 160;
+/**
+ * Followers are charged to the memory budget in blocks, so joining a load is a
+ * counter increment instead of a ledger update per caller. Over-reserves by at
+ * most one block.
+ */
+const FOLLOWER_BLOCK = 32;
+
+/** An in-flight load, with the callers sharing it counted on the entry itself. */
+type TrackedInflight<K extends CacheKey, V> = InflightEntry<K, V> & {
+  bytes: number;
+  followers: number;
+};
 
 export interface HybridCacheResilienceOptions {
   l2CircuitBreaker?: CircuitBreakerOptions;
@@ -183,8 +197,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private readonly syncL1?: MemoryStore<K, V>;
   /** True when `syncL1` keeps object references, so values are never encoded for L1. */
   private readonly referenceL1: boolean;
+  /**
+   * True when fail-safe snapshots come from the built-in L1 as entries expire or
+   * are evicted, instead of being refreshed on every hit. The L1 already holds
+   * the value while it is resident; a snapshot is only needed once it leaves.
+   */
+  private readonly l1RetainsFailSafe: boolean;
   private readonly l2?: CacheStore<K, V>;
-  private readonly inflight = new Map<K, InflightEntry<K, V> & { bytes: number }>();
+  private readonly inflight = new Map<K, TrackedInflight<K, V>>();
   private readonly source: string;
   private readonly l2CircuitBreaker: CircuitBreaker;
   private readonly eventBusCircuitBreaker: CircuitBreaker;
@@ -246,6 +266,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.l1 = options.l1 === false ? undefined : (options.l1 ?? new MemoryStore<K, V>(options));
     this.syncL1 = unmodifiedMemoryStore(this.l1);
     this.referenceL1 = this.syncL1?.valueMode === 'reference';
+    this.l1RetainsFailSafe = this.installL1RemovalListener();
     this.memoryBudget =
       options.memoryBudget ??
       (this.l1 as { memoryBudget?: MemoryBudget } | undefined)?.memoryBudget;
@@ -549,6 +570,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.l2Gate.close();
     this.clearStale();
     this.unregisterStaleBudget?.();
+    if (this.l1RetainsFailSafe && this.syncL1 !== undefined)
+      this.syncL1[removalListener] = undefined;
     if (this.ownsL1 && this.l1 instanceof MemoryStore) this.l1.close();
     const results = await Promise.allSettled([
       this.closeObservability(),
@@ -708,8 +731,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   /** Bookkeeping for an L1 hit: refresh the fail-safe snapshot, then report the hit. */
   private recordL1Hit(key: K, value: V, storedBytes: Buffer | undefined): void {
-    if (this.referenceL1) this.rememberStaleReference(key, value, this.syncL1?.lastReadBytes ?? 0);
-    else this.rememberStale(key, value, this.options, storedBytes, true);
+    if (!this.l1RetainsFailSafe) {
+      if (this.referenceL1)
+        this.rememberStaleReference(key, value, this.syncL1?.lastReadBytes ?? 0);
+      else this.rememberStale(key, value, this.options, storedBytes, true);
+    }
     if (this.hasEventListeners()) this.emit({ type: 'hit', key, level: 'L1' });
     if (this.log.debugEnabled) this.log.debug('cache hit', { key, level: 'L1' });
   }
@@ -818,77 +844,102 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   ): Promise<V | undefined> {
     this.ensureOpen();
     validateCacheBudgets(options);
-    if (!this.inflightDisabled(options)) {
-      if (this.inflight.size !== 0) this.pruneInflightKey(key);
-      const existing = this.inflight.size === 0 ? undefined : this.inflight.get(key);
-      if (existing && !this.isInflightExpired(existing)) {
-        const stale = this.serveStaleWhileRevalidating(key, loader, options);
-        if (stale !== undefined) return stale;
-        this.emit({ type: 'inflight:reuse', key });
-        this.log.debug('cache inflight reuse', { key });
-        return this.joinInflight(key, existing, options);
+    const coalesce = !this.inflightDisabled(options);
+
+    // A read or load already in progress for this key: share it.
+    if (coalesce && this.inflight.size !== 0) {
+      const existing = this.inflight.get(key);
+      if (existing !== undefined) {
+        if (this.isInflightExpired(existing)) {
+          this.removeInflight(key);
+        } else {
+          const stale = this.serveStaleWhileRevalidating(key, loader, options);
+          if (stale !== undefined) return stale;
+          this.reportInflightReuse(key);
+          return this.joinInflight(key, existing, options);
+        }
       }
     }
 
-    const cached = await this.get(key);
-
-    if (cached !== undefined) {
-      return cached;
+    // A synchronous L1 hit needs no coordination.
+    const local = this.syncL1;
+    if (
+      local !== undefined &&
+      this.invalidationTrusted &&
+      this.versionedCacheSafe() &&
+      !this.hasNegative(key)
+    ) {
+      const value = local.getSync(this.toStorageKey(key));
+      if (value !== undefined) {
+        this.recordL1Hit(key, value, local.lastReadBuffer);
+        return value;
+      }
     }
+
+    if (!coalesce) {
+      if (this.log.debugEnabled) this.log.debug('cache lazy load', { key, inflight: false });
+      return this.readThenLoad(key, loader, options, undefined);
+    }
+
+    const bytes = this.reserveInflight(key);
+    if (bytes === undefined) {
+      this.emit({ type: 'inflight:bypass', key, reason: 'maxEntries' });
+      if (this.log.debugEnabled) {
+        this.log.debug('cache inflight bypassed', { key, reason: 'maxEntries' });
+      }
+      return this.readThenLoad(key, loader, options, undefined);
+    }
+
+    // Become this key's leader before the first await. Callers arriving from
+    // now on share the shared-tier read as well as the load, so a stampede
+    // costs one L2 read and one origin call. The entry is registered before any
+    // custom store or loader runs, because those can synchronously re-enter
+    // close() and release every tracked reservation.
+    if (this.log.debugEnabled) this.log.debug('cache inflight start', { key });
+    const entry: TrackedInflight<K, V> = {
+      key,
+      promise: undefined as unknown as Promise<V | undefined>,
+      bytes,
+      followers: 0,
+      startedAt: Date.now(),
+      expiresAt: this.getInflightExpiresAt(options),
+    };
+    const promise = Promise.resolve()
+      .then(() => this.readThenLoad(key, loader, options, entry))
+      .finally(() => {
+        // An expired or invalidated entry may have been replaced while we waited.
+        if (this.inflight.get(key) === entry) this.removeInflight(key);
+        this.releaseFollowers(entry);
+        if (this.log.debugEnabled) this.log.debug('cache inflight complete', { key });
+      });
+    entry.promise = promise;
+    this.inflight.set(key, entry);
+
+    return promise;
+  }
+
+  /**
+   * The body of a read-through: read the cache layers, then load on a miss.
+   * Runs once per key at a time when `entry` is this key's in-flight leader.
+   */
+  private async readThenLoad(
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions,
+    entry: TrackedInflight<K, V> | undefined,
+  ): Promise<V | undefined> {
+    const cached = await this.get(key);
+    if (cached !== undefined) return cached;
     if (this.closed) throw new OriginLoadClosedError();
 
     if (this.invalidationTrusted && this.hasNegative(key)) {
       return undefined;
     }
 
-    const stale = this.serveStaleWhileRevalidating(key, loader, options);
+    const stale = this.serveStaleWhileRevalidating(key, loader, options, entry);
     if (stale !== undefined) return stale;
 
-    if (this.inflightDisabled(options)) {
-      this.log.debug('cache lazy load', { key, inflight: false });
-      return this.loadWithDistributedLock(key, loader, options);
-    }
-
-    this.pruneInflightKey(key);
-
-    const existing = this.inflight.get(key);
-
-    if (existing && !this.isInflightExpired(existing)) {
-      this.emit({ type: 'inflight:reuse', key });
-      this.log.debug('cache inflight reuse', { key });
-      return this.joinInflight(key, existing, options);
-    }
-
-    this.log.debug('cache inflight start', { key });
-
-    const bytes = this.reserveInflight(key);
-    if (bytes === undefined) {
-      this.emit({ type: 'inflight:bypass', key, reason: 'maxEntries' });
-      this.log.debug('cache inflight bypassed', { key, reason: 'maxEntries' });
-      return this.loadWithDistributedLock(key, loader, options);
-    }
-
-    // Register the entry before calling any custom store/loader, which can
-    // synchronously re-enter close() and release all tracked reservations.
-    const promise = Promise.resolve()
-      .then(() => this.loadWithDistributedLock(key, loader, options))
-      .finally(() => {
-        // An expired or invalidated entry may have been replaced while we waited.
-        if (this.inflight.get(key)?.promise === promise) {
-          this.removeInflight(key);
-        }
-        this.log.debug('cache inflight complete', { key });
-      });
-
-    this.inflight.set(key, {
-      key,
-      promise,
-      bytes,
-      startedAt: Date.now(),
-      expiresAt: this.getInflightExpiresAt(options),
-    });
-
-    return promise;
+    return this.loadWithDistributedLock(key, loader, options);
   }
 
   /** Warm one key through the full read-through and peer-priming path. */
@@ -909,12 +960,18 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     key: K,
     loader: CacheLoader<V>,
     options: CacheOptions,
+    ownEntry?: TrackedInflight<K, V>,
   ): V | undefined {
-    if ((options.staleWhileRevalidate ?? this.options.staleWhileRevalidate) !== true)
+    if ((options.staleWhileRevalidate ?? this.options.staleWhileRevalidate) !== true) {
       return undefined;
+    }
     if (!this.failSafeEnabled(options)) return undefined;
     const stale = this.getStale(key);
     if (stale === undefined) return undefined;
+
+    // A leader serving the snapshot hands the key over, so the refresh gets an
+    // in-flight entry of its own instead of joining the one returning stale.
+    if (ownEntry !== undefined && this.inflight.get(key) === ownEntry) this.removeInflight(key);
 
     const refreshing = this.inflight.get(key);
     if (refreshing === undefined || this.isInflightExpired(refreshing)) {
@@ -1043,16 +1100,20 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.inflightDisabled(options)) return promise;
     const bytes = this.reserveInflight(key);
     if (bytes === undefined) return promise;
-    const tracked = promise.finally(() => {
-      if (this.inflight.get(key)?.promise === tracked) this.removeInflight(key);
-    });
-    this.inflight.set(key, {
+    const entry: TrackedInflight<K, V> = {
       key,
-      promise: tracked,
+      promise: undefined as unknown as Promise<V | undefined>,
       bytes,
+      followers: 0,
       startedAt: Date.now(),
       expiresAt: this.getInflightExpiresAt(options),
+    };
+    const tracked = promise.finally(() => {
+      if (this.inflight.get(key) === entry) this.removeInflight(key);
+      this.releaseFollowers(entry);
     });
+    entry.promise = tracked;
+    this.inflight.set(key, entry);
     return tracked;
   }
 
@@ -1812,29 +1873,57 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return bytes;
   }
 
-  private async joinInflight(
+  /**
+   * Join a load already in progress. The follower receives the leader's own
+   * promise and is counted on the entry; the count is released in bulk when the
+   * load settles, so joining allocates nothing.
+   */
+  private joinInflight(
     key: K,
     entry: InflightEntry<K, V>,
     options: CacheOptions,
   ): Promise<V | undefined> {
     const maxWaiters = Math.min(this.maxWaiters, options.inflight?.maxWaiters ?? this.maxWaiters);
-    if (
-      this.activeFollowers >= maxWaiters ||
-      (this.memoryBudget &&
-        !this.memoryBudget.tryReserve(FOLLOWER_METADATA_BYTES, 'coordination-metadata'))
-    ) {
+    if (this.activeFollowers >= maxWaiters || !this.reserveFollowerBlock()) {
       this.rejectedFollowers += 1;
-      throw new InflightOverloadError(key);
+      return Promise.reject(new InflightOverloadError(key));
     }
     this.activeFollowers += 1;
     this.followerBytes += FOLLOWER_METADATA_BYTES;
-    try {
-      return await entry.promise;
-    } finally {
-      this.activeFollowers -= 1;
-      this.followerBytes -= FOLLOWER_METADATA_BYTES;
-      this.memoryBudget?.release(FOLLOWER_METADATA_BYTES, 'coordination-metadata');
+    (entry as TrackedInflight<K, V>).followers += 1;
+    return entry.promise;
+  }
+
+  /** Reserve another block of follower metadata when the current one is full. */
+  private reserveFollowerBlock(): boolean {
+    if (this.activeFollowers % FOLLOWER_BLOCK !== 0 || !this.memoryBudget) return true;
+    return this.memoryBudget.tryReserve(
+      FOLLOWER_BLOCK * FOLLOWER_METADATA_BYTES,
+      'coordination-metadata',
+    );
+  }
+
+  /** Release every follower of a settled load, and the blocks they no longer need. */
+  private releaseFollowers(entry: TrackedInflight<K, V>): void {
+    const count = entry.followers;
+    if (count === 0) return;
+    entry.followers = 0;
+    const blocksBefore = Math.ceil(this.activeFollowers / FOLLOWER_BLOCK);
+    this.activeFollowers -= count;
+    this.followerBytes -= count * FOLLOWER_METADATA_BYTES;
+    const blocksAfter = Math.ceil(this.activeFollowers / FOLLOWER_BLOCK);
+    if (blocksBefore > blocksAfter) {
+      this.memoryBudget?.release(
+        (blocksBefore - blocksAfter) * FOLLOWER_BLOCK * FOLLOWER_METADATA_BYTES,
+        'coordination-metadata',
+      );
     }
+  }
+
+  /** Report a follower joining a load, building the event only when someone listens. */
+  private reportInflightReuse(key: K): void {
+    if (this.hasEventListeners()) this.emit({ type: 'inflight:reuse', key });
+    if (this.log.debugEnabled) this.log.debug('cache inflight reuse', { key });
   }
 
   private removeInflight(key: K): void {
@@ -2020,6 +2109,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     encoded: Uint8Array | undefined,
   ): void {
     const local = this.syncL1;
+    // The L1 holds the value and will hand over a snapshot when it leaves.
+    if (this.l1RetainsFailSafe && local !== undefined && local.hasSync(storageKey)) {
+      this.removeStale(key);
+      return;
+    }
     if (this.referenceL1 && local !== undefined) {
       this.rememberStaleReference(
         key,
@@ -2055,6 +2149,60 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (bytes > maxBytes) return;
     if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'stale')) return;
     const entry = { encoded: undefined, value, bytes, expiresAt: coarseNow() + staleTtlMs };
+    this.insertStale(key, entry, maxEntries, maxBytes);
+  }
+
+  /**
+   * Take over the built-in L1's removal hook, so fail-safe snapshots are made
+   * when values leave L1 instead of on every hit. Not used with versioning
+   * (storage keys then differ from cache keys) or when another cache already
+   * owns the hook on a shared store.
+   */
+  private installL1RemovalListener(): boolean {
+    const local = this.syncL1;
+    if (local === undefined || this.options.versioning?.enabled === true) return false;
+    if (local[removalListener] !== undefined) return false;
+    local[removalListener] = (key, stored, payloadBytes, expiresAt, reason) =>
+      this.retainLeavingL1Value(key, stored, payloadBytes, expiresAt, reason);
+    return true;
+  }
+
+  /**
+   * A value left L1. Keep it as a fail-safe snapshot when it expired or was
+   * evicted, but never after a delete or invalidation, and never while memory
+   * is under pressure (the eviction may be making room).
+   *
+   * An expired value stays usable for `staleTtlMs` past its expiry; an evicted
+   * one for `staleTtlMs` from now. Snapshots share the L1's immutable bytes or
+   * object, so nothing is copied.
+   */
+  private retainLeavingL1Value(
+    key: K,
+    stored: unknown,
+    payloadBytes: number,
+    expiresAt: number,
+    reason: RemovalReason,
+  ): void {
+    if (reason !== 'expired' && reason !== 'evicted') return;
+    const options = this.options;
+    if (this.closed || !this.invalidationTrusted || !this.failSafeEnabled(options)) return;
+    if (this.memoryBudget !== undefined && this.memoryBudget.pressureState !== 'normal') return;
+    const staleTtlMs = options.failSafe?.staleTtlMs ?? DEFAULT_STALE_TTL_MS;
+    if (staleTtlMs <= 0) return;
+    const clock = coarseNow();
+    const staleExpiresAt = Math.min(expiresAt, clock) + staleTtlMs;
+    if (staleExpiresAt <= clock) return;
+
+    const maxEntries = options.failSafe?.maxEntries ?? 1_000;
+    const maxBytes = options.failSafe?.maxBytes ?? 16 * 1024 * 1024;
+    if (maxEntries === 0 || maxBytes === 0) return;
+    const bytes = payloadBytes + Buffer.byteLength(String(key)) * 2 + 80;
+    if (bytes > maxBytes) return;
+    this.removeStale(key);
+    if (this.memoryBudget && !this.memoryBudget.tryReserve(bytes, 'stale')) return;
+    const entry: StaleEntry = this.referenceL1
+      ? { encoded: undefined, value: stored, bytes, expiresAt: staleExpiresAt }
+      : { encoded: stored as Buffer, value: undefined, bytes, expiresAt: staleExpiresAt };
     this.insertStale(key, entry, maxEntries, maxBytes);
   }
 
