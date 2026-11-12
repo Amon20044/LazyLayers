@@ -139,10 +139,10 @@
     <a class="brand__tag" href="https://github.com/Amon20044/LazyLayers" target="_blank" rel="noopener" aria-label="View LazyLayers source">v__LAZY_LAYERS_VERSION__</a>
 
     <nav class="nav__links" id="navlinks" aria-label="Primary">
-      <a class="nav__link" href="#architecture">Architecture</a>
-      <a class="nav__link" href="#cloudflare">Cloudflare KV</a>
-      <a class="nav__link" href="#quickstart">Quickstart</a>
+      <a class="nav__link" href="#architecture">How it works</a>
       <a class="nav__link" href="#benchmarks">Benchmarks</a>
+      <a class="nav__link" href="#comparison">Compare</a>
+      <a class="nav__link" href="#cloudflare">Cloudflare</a>
       <a class="nav__link" href="/docs" target="_blank" rel="noopener">Docs</a>
       <div class="nav__metrics" aria-label="Live project metrics" aria-busy="true">
         <a class="nav-metric" href="https://www.npmjs.com/package/lazy-layers-cache" target="_blank" rel="noopener" aria-label="View LazyLayers lifetime downloads on npm">
@@ -183,10 +183,10 @@
   <div class="wrap hero__inner">
     <div class="hero__grid">
       <div class="hero__content">
-        <a class="hero__release" href="/docs/setups/cloudflare-kv">
+        <a class="hero__release" href="#benchmarks">
           <span class="hero__release-dot" aria-hidden="true"></span>
-          V__LAZY_LAYERS_VERSION__ · CLOUDFLARE KV SUPPORT
-          <span aria-hidden="true">↗</span>
+          V__LAZY_LAYERS_VERSION__ · 4–36× FASTER HITS · 2 REDIS TRIPS PER MISS
+          <span aria-hidden="true">↓</span>
         </a>
 
         <h1 class="hero__title">
@@ -213,7 +213,7 @@
           <code>npm i lazy-layers-cache</code>
           <button class="hero__copy" type="button" data-copy="npm i lazy-layers-cache" aria-label="Copy npm install command"><span data-copy-label>Copy</span></button>
         </div>
-        <p class="hero__reassurance">MIT licensed <span aria-hidden="true">·</span> Start local, add Redis or Cloudflare KV</p>
+        <p class="hero__reassurance">MIT licensed <span aria-hidden="true">·</span> One runtime dependency <span aria-hidden="true">·</span> Start local, add Redis or Cloudflare KV</p>
       </div>
 
       <!--@cache-hero-->
@@ -232,26 +232,32 @@
         <span class="eyebrow">Automatic stampede protection</span>
         <h2 id="cache-protection-title">Cold starts.<br />Expired keys.<br />Same simple call.</h2>
         <code>cache.getOrSet(key, loader)</code>
-        <p>With Redis L2, coordination is built in. No lock configuration required.</p>
+        <p>With Redis L2, one server loads and the rest wait. No lock configuration required.</p>
         <a href="/docs/guides/stampede-protection">How refresh protection works <span aria-hidden="true">→</span></a>
       </div>
       <ol class="cache-protection__steps">
-        <li><span aria-hidden="true">01</span><div><h3>Share the refresh</h3><p>Requests for the same missing or expired key wait for the shared load across instances.</p></div></li>
-        <li><span aria-hidden="true">02</span><div><h3>Keep slow loads protected</h3><p>Redis renews the active lock automatically. Waiters retry released locks if the original loader fails.</p></div></li>
-        <li><span aria-hidden="true">03</span><div><h3>Keep waiting bounded</h3><p>At the wait deadline, use eligible stale data or return a clear error. A slow refresh does not trigger an unlocked load by default.</p></div></li>
+        <li><span aria-hidden="true">01</span><div><h3>Share the refresh</h3><p>Every request for the same missing or expired key, on every server, waits for one load. A miss costs two Redis round trips.</p></div></li>
+        <li><span aria-hidden="true">02</span><div><h3>Wake the waiters</h3><p>With an event bus, waiting servers get the value 0.8 ms after the load finishes, instead of polling for it.</p></div></li>
+        <li><span aria-hidden="true">03</span><div><h3>Keep waiting bounded</h3><p>Redis renews the lock while the load runs. At the deadline, serve eligible stale data or return a clear error, never an unlocked load.</p></div></li>
       </ol>
     </div>
   </div>
 </section>
 
-<!-- ═══ CLOUDFLARE KV ═══ -->
-<section class="section section--cloudflare" id="cloudflare" aria-labelledby="cloudflare-title">
+<!-- ═══ BENCHMARKS ═══ -->
+<section class="section" id="benchmarks" aria-labelledby="benchmarks-title">
   <div class="wrap">
-    <!--@cloudflare-->
+    <div class="sec-head">
+      <span class="eyebrow">Benchmarks · v__LAZY_LAYERS_VERSION__</span>
+      <h2 class="sec-title" id="benchmarks-title">Measured against the read-through caches you would pick instead.</h2>
+      <p class="sec-lead">Six libraries, one harness, a fresh process for every run. We show where we lose, too.</p>
+    </div>
+    <!--@upgrade-->
+    <!--@bench-charts-->
   </div>
 </section>
 
-<!-- ═══ 3. 30-SECOND QUICKSTART ═══ -->
+<!-- ═══ QUICKSTART ═══ -->
 <section class="section section--tight" id="quickstart">
   <div class="wrap">
     <div class="sec-head">
@@ -268,29 +274,29 @@
         <button class="tab" role="tab" aria-selected="false" aria-controls="p-4" id="t-4" tabindex="-1">4. Add types</button>
       </div>
 
-      <div style="margin-top:1rem">
+      <div class="tabpanels">
         <div class="tabpanel" role="tabpanel" id="p-1" aria-labelledby="t-1" hidden>
           <div class="code">
             <div class="code__bar"><div class="code__dots"><i></i><i></i><i></i></div><span class="code__name">cache.ts</span></div>
 <pre><code><span class="t-key">import</span> Redis <span class="t-key">from</span> <span class="t-str">'ioredis'</span>;
 <span class="t-key">import</span> { LazyLayersCache, RedisStore } <span class="t-key">from</span> <span class="t-str">'lazy-layers-cache'</span>;
 
-<span class="t-com">// Multi-tier cache: Sub-0.1ms L1 in-memory LRU + shared Redis L2</span>
+<span class="t-com">// Memory L1 in front of a shared Redis L2</span>
 <span class="t-key">const</span> cache <span class="t-op">=</span> <span class="t-key">new</span> <span class="t-fn">LazyLayersCache</span>({
   ttlMs<span class="t-op">:</span> <span class="t-num">300_000</span>,
   levels<span class="t-op">:</span> {
     L1<span class="t-op">:</span> {
-      maxEntries<span class="t-op">:</span> <span class="t-num">25_000</span>, <span class="t-com">// Maximum in-memory capacity with LRU eviction</span>
-      ttlMs<span class="t-op">:</span> <span class="t-num">60_000</span>,      <span class="t-com">// Hot L1 memory TTL (1 min)</span>
+      maxEntries<span class="t-op">:</span> <span class="t-num">25_000</span>, <span class="t-com">// S3-FIFO eviction by default</span>
+      ttlMs<span class="t-op">:</span> <span class="t-num">60_000</span>,      <span class="t-com">// hot copy for 1 minute</span>
     },
     L2<span class="t-op">:</span> {
-      ttlMs<span class="t-op">:</span> <span class="t-num">300_000</span>,     <span class="t-com">// Redis backing store TTL (5 mins)</span>
+      ttlMs<span class="t-op">:</span> <span class="t-num">300_000</span>,     <span class="t-com">// shared copy for 5 minutes</span>
     },
   },
   l2<span class="t-op">:</span> <span class="t-key">new</span> <span class="t-fn">RedisStore</span>(redis, { prefix<span class="t-op">:</span> <span class="t-str">'app:'</span> }),
 });
 
-<span class="t-com">// Cold or expired key: shared loads and Redis lock renewal are automatic</span>
+<span class="t-com">// Cold or expired key: one load across every server, lock renewed for you</span>
 <span class="t-key">const</span> user <span class="t-op">=</span> <span class="t-key">await</span> cache.<span class="t-fn">getOrSet</span>(<span class="t-str">`user:</span><span class="t-op">${</span>id<span class="t-op">}</span><span class="t-str">`</span>, <span class="t-op">() =&gt;</span>
   db.users.<span class="t-fn">findById</span>(id)
 );</code></pre>
@@ -326,14 +332,15 @@
 <span class="t-key">const</span> cache <span class="t-op">=</span> <span class="t-key">new</span> <span class="t-fn">LazyLayersCache</span>({
   l2<span class="t-op">:</span> <span class="t-key">new</span> <span class="t-fn">RedisStore</span>(redis),
   eventBus<span class="t-op">:</span> bus,
-  source<span class="t-op">:</span> process.env.<span class="t-var">POD_NAME</span>,  <span class="t-com">// prevents loopback self-echo</span>
-  broadcastSet<span class="t-op">:</span> <span class="t-key">true</span>,               <span class="t-com">// primes peers with new values</span>
+  source<span class="t-op">:</span> process.env.<span class="t-var">POD_NAME</span>,  <span class="t-com">// ignore our own events</span>
 });
 
-<span class="t-com">// The first server runs the loader, then broadcasts the value.</span>
-<span class="t-com">// Peer instances warm L1 immediately without calling their loaders.</span>
-<span class="t-key">await</span> cache.<span class="t-fn">getOrSet</span>(<span class="t-str">`user:</span><span class="t-op">${</span>id<span class="t-op">}</span><span class="t-str">`</span>, loadUser);
-<span class="t-key">await</span> cache.<span class="t-fn">deleteByPattern</span>(<span class="t-str">'user:*'</span>);  <span class="t-com">// fans out wildcard deletion</span></code></pre>
+<span class="t-com">// One server runs the loader and sends the value; peers warm L1 without loading.</span>
+<span class="t-key">await</span> cache.<span class="t-fn">getOrSet</span>(<span class="t-str">`user:</span><span class="t-op">${</span>id<span class="t-op">}</span><span class="t-str">`</span>, loadUser, { tags<span class="t-op">:</span> [<span class="t-str">'tenant:42'</span>] });
+
+<span class="t-com">// After a write, drop the stale copies everywhere.</span>
+<span class="t-key">await</span> cache.<span class="t-fn">invalidateTags</span>([<span class="t-str">'tenant:42'</span>]);
+<span class="t-key">await</span> cache.<span class="t-fn">deleteByPattern</span>(<span class="t-str">'user:*'</span>);</code></pre>
           </div>
         </div>
 
@@ -359,197 +366,57 @@
   </div>
 </section>
 
-<!-- ═══ 4. WHY LAZYLAYERS ═══ -->
-<section class="section section--leads" id="why">
+<!-- ═══ SYNC ACROSS SERVERS ═══ -->
+<section class="section" id="sync" aria-labelledby="sync-title">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">Why LazyLayers</span>
-      <h2 class="sec-title">Every server keeps its own memory.<br />Without a bus, caches drift.</h2>
-      <p class="sec-lead">
-        Without invalidation, another instance can continue serving its stale in-process L1 copy until that entry's TTL expires. With a healthy invalidation bus, the stale window collapses from minutes down to network propagation latency.
-      </p>
+      <span class="eyebrow">Many servers</span>
+      <h2 class="sec-title" id="sync-title">Every server keeps its own memory.<br />One bus keeps them in step.</h2>
+      <p class="sec-lead">Without a bus, other servers keep serving their old copy until it expires. With one, they drop it about a millisecond after you write.</p>
     </div>
-    <!--@stale-->
+    <!--@sync-->
+    <!--@bus-events-->
+    <p class="sync__more reveal"><a href="/docs/architecture/event-ordering" target="_blank" rel="noopener">Late and duplicate events are rejected by generation checks. Read the consistency model →</a></p>
   </div>
 </section>
 
-<!-- ═══ 5. VISUAL FAILURE PATHS ═══ -->
-<section class="section" id="resilience" aria-label="LazyLayers failure handling">
+<!-- ═══ FAILURE PATHS ═══ -->
+<section class="section section--flush" id="resilience" aria-label="How LazyLayers handles failures">
   <div class="wrap">
     <!--@cache-resilience-->
   </div>
 </section>
 
-<!-- ═══ 6. COHERENCE ON THE WIRE ═══ -->
-<section class="section section--tight" id="wire">
+<!-- ═══ CLOUDFLARE KV ═══ -->
+<section class="section section--cloudflare" id="cloudflare" aria-labelledby="cloudflare-title">
   <div class="wrap">
-    <div class="sec-head">
-      <span class="eyebrow">Coherence on the wire</span>
-      <h2 class="sec-title">Three events.<br />Only one carries a value.</h2>
-      <p class="sec-lead">
-        <code class="mono">del</code> and <code class="mono">pattern</code> just say what to forget. <code class="mono">set</code> brings the newly loaded value with it, allowing peer instances to warm L1 directly without redundant database trips.
-      </p>
-    </div>
-    <!--@wire-->
-
-    <div style="margin-top:clamp(2rem,4vw,3rem)">
-      <!--@fanout-->
-    </div>
-
-    <p class="mono dim reveal" style="margin-top:2rem;text-align:center;font-size:var(--fs-xs);line-height:1.7">
-      Per-key generations reject older del and set events, reducing stale resurrection under reordering.
-      <a href="/docs/architecture/event-ordering" target="_blank" rel="noopener" style="color:var(--c-cyan);text-decoration:underline;margin-left:0.25rem">
-        Read the consistency model →
-      </a>
-    </p>
+    <!--@cloudflare-->
   </div>
 </section>
 
-<hr class="rule rule--fade" />
-
-<!-- ═══ 7. BENCHMARKS & TRANSPARENT TRADE-OFFS ═══ -->
-<section class="section" id="benchmarks">
+<!-- ═══ WORKS WITH ═══ -->
+<section class="section" id="compat" aria-labelledby="compat-title">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">Benchmarks</span>
-      <h2 class="sec-title">Spend CPU where bytes are expensive.</h2>
-      <p class="sec-lead">
-        Redis payload size using each library's default storage format. BentoCache default measurement includes its CacheEntry metadata envelope ({ value, createdAt, logicalExpiration }) because that is written to Redis; LazyLayers manages metadata separately and stores compact binary values directly.
-      </p>
+      <span class="eyebrow">Works with</span>
+      <h2 class="sec-title" id="compat-title">Plugs into what you already run.</h2>
+      <p class="sec-lead">No new infrastructure to start. Every adapter below ships in the package, behind optional peer dependencies.</p>
     </div>
-
-    <!--@bench-->
-
-    <p class="mono dim reveal" style="margin-top:1rem;font-size:.75rem;line-height:1.7"><!--@bench-meta--></p>
-
-    <div class="sec-head" style="margin-top:clamp(3rem,6vw,4.5rem);margin-bottom:1.5rem">
-      <span class="eyebrow">Wire encoding</span>
-      <h3 class="sec-title" style="font-size:var(--fs-h3)">One record. Every byte accounted for.</h3>
-      <p class="sec-lead">
-        Most of a JSON document is punctuation and repeated key names. Binary MessagePack stores the entire record in fewer bytes than JSON spends on values alone.
-      </p>
-    </div>
-    <!--@bytes-->
+    <!--@compat-->
   </div>
 </section>
 
-<!-- ═══ CALCULATOR ═══ -->
-<section class="section section--tight" id="calculator">
-  <div class="wrap">
-    <div class="sec-head sec-head--center">
-      <span class="eyebrow">Cost model</span>
-      <h2 class="sec-title">What the bytes are costing you</h2>
-      <p class="sec-lead">The ratios are measured. Everything else is yours to set.</p>
-    </div>
-
-    <div class="calc reveal" id="calc">
-      <div class="calc__controls">
-        <div class="field">
-          <label class="field__top" for="c-shape"><span class="field__label">Payload shape</span></label>
-          <select id="c-shape"></select>
-        </div>
-        <div class="field">
-          <div class="field__top">
-            <label class="field__label" for="c-keys">Cached keys</label>
-            <output class="field__val" id="c-keys-v">1,000,000</output>
-          </div>
-          <input type="range" id="c-keys" min="4" max="8" step="0.05" value="6" />
-        </div>
-        <div class="field">
-          <div class="field__top">
-            <label class="field__label" for="c-price">Redis memory / GB / month</label>
-            <output class="field__val" id="c-price-v">$28</output>
-          </div>
-          <input type="range" id="c-price" min="5" max="80" step="1" value="28" />
-        </div>
-        <div class="field">
-          <div class="field__top">
-            <label class="field__label" for="c-replicas">Redis copies / replicas</label>
-            <output class="field__val" id="c-replicas-v">2</output>
-          </div>
-          <input type="range" id="c-replicas" min="1" max="6" step="1" value="2" />
-        </div>
-      </div>
-
-      <div class="calc__out">
-        <div class="mono dim" style="font-size:var(--fs-xs);letter-spacing:.1em;text-transform:uppercase">
-          Estimated annual saving
-        </div>
-        <div class="calc__headline" id="c-headline">$0</div>
-        <p class="calc__sub" id="c-sub">Adjust the inputs to model your workload.</p>
-
-        <div class="calc__rows">
-          <div class="calc__row"><span>BentoCache default payload</span><b id="c-json">—</b></div>
-          <div class="calc__row"><span>LazyLayers payload</span><b id="c-ll">—</b></div>
-          <div class="calc__row"><span>Bytes saved per replica set</span><b id="c-diff">—</b></div>
-          <div class="calc__row"><span>Encoding chosen</span><b id="c-enc">—</b></div>
-        </div>
-
-        <p class="calc__note">
-          Estimate only. Payload bytes exclude Redis key/object overhead, allocator fragmentation, indexes, persistence, and provider-specific pricing.
-        </p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ 8. OBSERVABILITY ═══ -->
-<section class="section" id="observability">
+<!-- ═══ COMPARISON ═══ -->
+<section class="section" id="comparison" aria-labelledby="comparison-title">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">Observability</span>
-      <h2 class="sec-title">Don't guess whether your cache works.</h2>
-      <p class="sec-lead">
-        Inspect L1/L2 entries, TTL countdowns, compression savings, hit ratios, inflight reuse, and real-time invalidation traffic directly from the built-in live dashboard at <code class="mono">/__lazylayers</code>.
-      </p>
+      <span class="eyebrow">Compared</span>
+      <h2 class="sec-title" id="comparison-title">What you get that the others leave to you.</h2>
+      <p class="sec-lead">The same six libraries as the benchmarks, feature by feature.</p>
     </div>
-
-    <!--@observability-->
-  </div>
-</section>
-
-<!-- ═══ 9. TRANSPORTS MATRIX ═══ -->
-<section class="section section--tight" id="transports">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="eyebrow">Transports</span>
-      <h2 class="sec-title">Choose your delivery semantics.</h2>
-      <p class="sec-lead">
-        At-most-once for ultra-low latency fanout, or durable brokers for persistent message delivery on reconnect.
-      </p>
-    </div>
-
-    <!--@transports-->
-  </div>
-</section>
-
-<!-- ═══ 10. WHEN NOT TO USE IT ═══ -->
-<section class="section" id="limitations">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="eyebrow">Engineering honesty</span>
-      <h2 class="sec-title">When you should NOT use LazyLayers.</h2>
-      <p class="sec-lead">
-        No infrastructure library is right for every workload. If your architecture has these requirements, LazyLayers is the wrong choice.
-      </p>
-    </div>
-
-    <!--@limitations-->
-  </div>
-</section>
-
-<!-- ═══ 11. ECOSYSTEM COMPARISON ═══ -->
-<section class="section" id="comparison">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="eyebrow">Ecosystem comparison</span>
-      <h2 class="sec-title">LazyLayers vs BentoCache vs Keyv / Cacheable.</h2>
-      <p class="sec-lead">
-        We let competitors win where they excel. Here is a feature-by-feature comparison across Node.js caching libraries.
-      </p>
-    </div>
-
-    <!--@comparison-->
+    <!--@compare-->
+    <h3 class="alts__title reveal">When to pick something else</h3>
+    <!--@alternatives-->
   </div>
 </section>
 
@@ -562,7 +429,7 @@
       <div class="reveal split__sticky">
         <span class="eyebrow">FAQ</span>
         <h2 class="sec-title">The questions engineers<br />actually ask</h2>
-        <p class="sec-lead">Technical answers about guarantees, trade-offs, and failure boundaries.</p>
+        <p class="sec-lead">Guarantees, trade-offs, and what happens when something fails.</p>
       </div>
       <!--@faq-->
     </div>
@@ -575,7 +442,7 @@
     <div class="cta reveal">
       <h2 class="cta__title grad-text">Start local.<br />Scale distributed.</h2>
       <p class="cta__lead">
-        MIT licensed · TypeScript first · ESM + CommonJS · Node 20+ and Cloudflare Workers. Start in memory, then add Redis or Cloudflare KV when you need a shared L2.
+        MIT licensed · one runtime dependency · ESM and CommonJS · Node.js 20+ and Cloudflare Workers. Start in memory, then add Redis or Cloudflare KV when you need a shared L2.
       </p>
       <div class="cta__actions">
         <a class="btn btn--primary btn--lg" href="https://www.npmjs.com/package/lazy-layers-cache" target="_blank" rel="noopener" data-magnetic>
@@ -609,22 +476,21 @@
         </p>
       </div>
       <div>
-        <div class="footer__h">Architecture</div>
+        <div class="footer__h">How it works</div>
         <ul class="footer__list">
           <li><a href="#architecture">Cache at scale</a></li>
-          <li><a href="#cloudflare">Cloudflare KV</a></li>
+          <li><a href="#sync">Many servers</a></li>
           <li><a href="#resilience">Failure handling</a></li>
-          <li><a href="#wire">Wire protocol</a></li>
-          <li><a href="#transports">Transports</a></li>
+          <li><a href="#cloudflare">Cloudflare KV</a></li>
         </ul>
       </div>
       <div>
         <div class="footer__h">Evidence</div>
         <ul class="footer__list">
           <li><a href="#benchmarks">Benchmarks</a></li>
-          <li><a href="#calculator">Cost model</a></li>
-          <li><a href="#observability">Live dashboard</a></li>
-          <li><a href="#comparison">Ecosystem comparison</a></li>
+          <li><a href="#comparison">Feature comparison</a></li>
+          <li><a href="#compat">Works with</a></li>
+          <li><a href="https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md</a></li>
         </ul>
       </div>
       <div>
@@ -633,14 +499,14 @@
           <li><a href="/docs" target="_blank" rel="noopener">Documentation</a></li>
           <li><a href="https://github.com/Amon20044/LazyLayers" target="_blank" rel="noopener">GitHub Repository</a></li>
           <li><a href="https://www.npmjs.com/package/lazy-layers-cache" target="_blank" rel="noopener">npm Package</a></li>
-          <li><a href="#limitations">When not to use</a></li>
+          <li><a href="/docs/quickstart" target="_blank" rel="noopener">Quickstart</a></li>
         </ul>
       </div>
     </div>
     <div class="footer__bottom">
       <span>
         MIT licensed. Benchmarks reproducible from the fixtures in the repository.<br />
-        Node.js, TypeScript, Redis, RabbitMQ, NATS, and Cloudflare are trademarks of their respective owners. Cloudflare integration does not imply endorsement.
+        Node.js, TypeScript, Redis, RabbitMQ, NATS, MongoDB, Hono, Express, Fastify, Prometheus, OpenTelemetry and Cloudflare are trademarks of their respective owners. Their use here names compatible software and implies no endorsement.
       </span>
       <a class="mono" href="https://github.com/Amon20044/LazyLayers" target="_blank" rel="noopener" aria-label="View lazy-layers-cache v__LAZY_LAYERS_VERSION__ source">v__LAZY_LAYERS_VERSION__ source</a>
     </div>

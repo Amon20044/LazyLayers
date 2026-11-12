@@ -1,122 +1,143 @@
 /**
- * Generates public/og.png (1200x630) from an inline SVG.
+ * Generates public/og.png (1200x630) and public/apple-touch-icon.png.
  * Run: node scripts/make-og.mjs
  *
  * Text is rasterised with system fonts, so it is kept to weights/families that
  * exist on any macOS or Linux CI box rather than the webfonts the site uses.
+ * Numbers on the card come from BENCHMARKS.md, like everything on the site.
  */
 import { Resvg } from '@resvg/resvg-js';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { siCloudflare } from 'simple-icons';
 
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'og.png');
+const here = dirname(fileURLToPath(import.meta.url));
+const publicDir = join(here, '..', 'public');
+const version = JSON.parse(readFileSync(join(here, '..', '..', 'package.json'), 'utf8')).version;
+
+const LIME = '#D3F15D';
+const INK = '#F2F3EC';
 
 const COS30 = Math.cos(Math.PI / 6);
 const proj = (x, y, z) => [(x - y) * COS30, (x + y) * 0.5 - z];
 const pts = (ps) => ps.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ');
 
-function slab({ cx, cy, z, w, d, h }, { top, left, right, stroke }) {
-  const x0 = cx - w / 2, y0 = cy - d / 2, x1 = x0 + w, y1 = y0 + d, zt = z + h;
-  const t = [proj(x0, y0, zt), proj(x1, y0, zt), proj(x1, y1, zt), proj(x0, y1, zt)];
-  const l = [proj(x0, y0, zt), proj(x0, y1, zt), proj(x0, y1, z), proj(x0, y0, z)];
-  const r = [proj(x1, y1, zt), proj(x0, y1, zt), proj(x0, y1, z), proj(x1, y1, z)];
-  const st = stroke ? ` stroke="${stroke}" stroke-width="1.2" stroke-linejoin="round"` : '';
-  return `<polygon points="${pts(r)}" fill="${right}"${st}/>
-          <polygon points="${pts(l)}" fill="${left}"${st}/>
-          <polygon points="${pts(t)}" fill="${top}"${st}/>`;
+/** The site's isometric block: top and the two faces that face the viewer. */
+function block(x, y, w, d, h, tone) {
+  const a = -w / 2, b = w / 2, c = -d / 2, e = d / 2;
+  return `<g transform="translate(${x} ${y})" stroke="${tone.edge}" stroke-width="1" stroke-linejoin="round">
+    <polygon points="${pts([proj(a, e, 0), proj(b, e, 0), proj(b, e, h), proj(a, e, h)])}" fill="${tone.left}"/>
+    <polygon points="${pts([proj(b, c, 0), proj(b, e, 0), proj(b, e, h), proj(b, c, h)])}" fill="${tone.right}"/>
+    <polygon points="${pts([proj(a, c, h), proj(b, c, h), proj(b, e, h), proj(a, e, h)])}" fill="${tone.top}"/>
+  </g>`;
 }
 
-const nodes = [-1, 0, 1].map((i) => ({ cx: i * 74, cy: -i * 74, z: 176, w: 64, d: 64, h: 9 }));
-const chips = nodes.map((n) => ({ cx: n.cx, cy: n.cy, z: n.z + n.h, w: 34, d: 34, h: 13 }));
-const bus = { cx: 0, cy: 0, z: 82, w: 214, d: 214, h: 3 };
-const l2 = { cx: 0, cy: 0, z: 0, w: 148, d: 148, h: 16 };
+const TONE = {
+  lime: { top: '#333e21', left: '#1c2417', right: '#29321d', edge: '#b0cc5899' },
+  violet: { top: '#302c46', left: '#1d1b2d', right: '#272239', edge: '#a28bd799' },
+  cyan: { top: '#253c3b', left: '#142625', right: '#1b302e', edge: '#72c2b899' },
+  muted: { top: '#232b29', left: '#121a18', right: '#1a2220', edge: '#54665a88' },
+};
+
+function server(x, y) {
+  return block(x, y + 7, 64, 56, 5, TONE.muted) +
+    [0, 1, 2].map((i) => block(x, y - i * 12, 49, 43, 9, i === 2 ? TONE.lime : TONE.muted)).join('');
+}
+
+function chip(x, y) {
+  const slots = Array.from({ length: 9 }, (_, i) => {
+    const [sx, sy] = proj(((i % 3) - 1) * 43 / 4, (Math.floor(i / 3) - 1) * 43 / 4, 13);
+    return block(x + sx, y + sy, 6, 6, 2, i === 2 || i === 6 ? TONE.muted : TONE.lime);
+  }).join('');
+  return block(x, y, 43, 43, 12, TONE.lime) + slots;
+}
+
+function database(x, y) {
+  const t = TONE.violet;
+  return `<g transform="translate(${x} ${y})" stroke="${t.edge}" stroke-width="1">
+    <path d="M-34-56v52a34 17 0 0 0 68 0v-52" fill="${t.left}"/>
+    <path d="M-34-38a34 17 0 0 0 68 0M-34-21a34 17 0 0 0 68 0" fill="none"/>
+    <ellipse cy="-56" rx="34" ry="17" fill="${t.top}"/>
+  </g>`;
+}
+
+function pipe(d, width) {
+  return `<path d="${d}" fill="none" stroke="#142625" stroke-width="${width + 3}" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 4)"/>
+    <path d="${d}" fill="none" stroke="#72c2b8aa" stroke-width="${width + 2}" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${d}" fill="none" stroke="#253c3b" stroke-width="${width - 1}" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${d}" fill="none" stroke="#79cfc8" stroke-opacity=".7" stroke-width="1.2" stroke-linecap="round" transform="translate(0 -3)"/>`;
+}
+
+/** The brand mark, the same paths as the site header. */
+const MARK = `
+  <path d="M131 443 L349 559 L568 443 L531 424 L351 520 L170 425 L131 443 Z" fill="${INK}"/>
+  <path d="M570 443 L350 561 L129 444 L128 462 L350 584 L563 472 L570 443 Z" fill="${LIME}"/>
+  <path d="M128 378 L349 496 L570 378 L566 405 L351 518 L128 399 L128 378 Z" fill="${LIME}"/>
+  <path d="M207 139 L230 150 L230 349 L207 338 L207 139 Z" fill="${LIME}"/>
+  <path d="M404 107 L426 118 L427 299 L404 287 L404 107 Z" fill="${LIME}"/>
+  <path d="M326 328 L480 411 L447 416 L326 351 L326 328 Z" fill="${LIME}"/>
+  <path d="M403 107 L326 146 L326 326 L481 413 L373 429 L208 341 L205 139 L129 178 L129 377 L347 493 L569 377 L403 288 L403 107 Z" fill="${INK}"/>`;
+
+const peers = [-150, 0, 150];
+const art = `
+  ${peers.map((dx) => `<path d="M${dx} 30V150L0 225" fill="none" stroke="${LIME}" stroke-opacity=".35" stroke-width="1.4"/>`).join('')}
+  ${pipe('M-150 52v48l150 86 150-86v-48', 12)}
+  ${pipe('M0 52v134', 9)}
+  ${block(0, 262, 170, 136, 10, TONE.muted)}
+  ${database(0, 250)}
+  ${peers.map((dx) => server(dx, 26) + chip(dx, -12)).join('')}
+`;
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#050507"/><stop offset="100%" stop-color="#0A0A12"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.72" cy="0.45" r="0.55">
-      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    <radialGradient id="glow" cx="0.74" cy="0.42" r="0.5">
+      <stop offset="0%" stop-color="${LIME}" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="${LIME}" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="glow2" cx="0.2" cy="0.15" r="0.5">
-      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#22D3EE"/><stop offset="50%" stop-color="#6366F1"/><stop offset="100%" stop-color="#A855F7"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#5EEAD4"/><stop offset="100%" stop-color="#818CF8"/>
-    </linearGradient>
-    <linearGradient id="chipTop" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#5EEAD4"/><stop offset="100%" stop-color="#22D3EE"/>
-    </linearGradient>
-    <linearGradient id="l2Top" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4F46E5"/><stop offset="55%" stop-color="#6D28D9"/><stop offset="100%" stop-color="#9333EA"/>
-    </linearGradient>
   </defs>
 
-  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="#050605"/>
   <rect width="1200" height="630" fill="url(#glow)"/>
-  <rect width="1200" height="630" fill="url(#glow2)"/>
-
-  <g stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1">
+  <g stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1">
     ${Array.from({ length: 19 }, (_, i) => `<line x1="${i * 64}" y1="0" x2="${i * 64}" y2="630"/>`).join('')}
     ${Array.from({ length: 10 }, (_, i) => `<line x1="0" y1="${i * 64}" x2="1200" y2="${i * 64}"/>`).join('')}
   </g>
 
-  <!-- brand -->
-  <g transform="translate(80,74)">
-    <path d="M16 3 L29 10.5 L16 18 L3 10.5 Z" fill="url(#mark)"/>
-    <path d="M3 16 L16 23.5 L29 16" stroke="url(#mark)" stroke-width="2.2" fill="none" stroke-linejoin="round" opacity="0.7"/>
-    <text x="42" y="17" font-family="Helvetica, Arial, sans-serif" font-size="21" font-weight="600" fill="#F2F2F4">LazyLayers</text>
+  <g transform="translate(80 66)">
+    <svg width="40" height="40" viewBox="95 91 509 509">${MARK}</svg>
+    <text x="54" y="28" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="600" fill="${INK}">LazyLayers</text>
+    <rect x="200" y="7" width="${18 + version.length * 10}" height="28" rx="6" fill="none" stroke="#FFFFFF" stroke-opacity=".16"/>
+    <text x="210" y="27" font-family="Menlo, monospace" font-size="15" fill="#A9AE9F">v${version}</text>
   </g>
 
-  <text x="80" y="238" font-family="Helvetica, Arial, sans-serif" font-size="76" font-weight="700" fill="#FFFFFF" letter-spacing="-2.5">Cache in layers.</text>
-  <text x="80" y="322" font-family="Helvetica, Arial, sans-serif" font-size="71" font-weight="700" fill="url(#accent)" letter-spacing="-2.5">Node.js + Workers.</text>
+  <text x="80" y="230" font-family="Helvetica, Arial, sans-serif" font-size="78" font-weight="700" fill="#FFFFFF" letter-spacing="-3">Cache in layers.</text>
+  <text x="80" y="316" font-family="Helvetica, Arial, sans-serif" font-size="78" font-weight="700" fill="${LIME}" letter-spacing="-3">Run it your way.</text>
+  <text x="80" y="376" font-family="Helvetica, Arial, sans-serif" font-size="25" fill="#B3B6AC">L1/L2 cache for Node.js and Cloudflare Workers,</text>
+  <text x="80" y="410" font-family="Helvetica, Arial, sans-serif" font-size="25" fill="#B3B6AC">with Redis or Cloudflare KV as the shared layer.</text>
 
-  <text x="80" y="392" font-family="Helvetica, Arial, sans-serif" font-size="23" fill="#A7A7B5">Lazy loading · local dedupe · scoped invalidation</text>
-  <g transform="translate(80,408)">
-    <path d="${siCloudflare.path}" transform="scale(1.2)" fill="#F38020"/>
-    <text x="39" y="25" font-family="Helvetica, Arial, sans-serif" font-size="21" fill="#F9BC73">Cloudflare KV</text>
-    <text x="215" y="25" font-family="Helvetica, Arial, sans-serif" font-size="21" fill="#9A9AA4">or Redis as L2</text>
+  <g transform="translate(80 458)" font-family="Helvetica, Arial, sans-serif">
+    <text x="0" y="30" font-size="34" font-weight="700" fill="#FFFFFF">180 ns</text>
+    <text x="0" y="56" font-size="16" fill="#8E9287">warm read-through hit</text>
+    <text x="210" y="30" font-size="34" font-weight="700" fill="#FFFFFF">2</text>
+    <text x="210" y="56" font-size="16" fill="#8E9287">Redis round trips per miss</text>
+    <text x="440" y="30" font-size="34" font-weight="700" fill="#FFFFFF">1</text>
+    <text x="440" y="56" font-size="16" fill="#8E9287">runtime dependency</text>
   </g>
+  <rect x="80" y="440" width="560" height="1" fill="#FFFFFF" fill-opacity=".12"/>
 
-  <g transform="translate(80,486)">
-    <rect x="0" y="0" width="330" height="46" rx="9" fill="#FFFFFF" fill-opacity="0.04" stroke="#FFFFFF" stroke-opacity="0.14"/>
-    <text x="20" y="30" font-family="Menlo, monospace" font-size="17" fill="#E4E4EA">$ npm i lazy-layers-cache</text>
-  </g>
-
-  <!-- isometric stack -->
-  <g transform="translate(892,330)">
-    ${slab(l2, { top: 'url(#l2Top)', left: '#221C63', right: '#1A1550', stroke: 'rgba(255,255,255,0.2)' })}
-    ${slab(bus, { top: 'rgba(34,211,238,0.10)', left: 'rgba(14,116,144,0.22)', right: 'rgba(14,116,144,0.16)', stroke: 'rgba(34,211,238,0.5)' })}
-    ${nodes.map((n, i) => slab(n, { top: '#17171E', left: '#0D0D13', right: '#08080D', stroke: 'rgba(255,255,255,0.17)' })
-      + slab(chips[i], { top: 'url(#chipTop)', left: '#0E7490', right: '#0A5A6E', stroke: 'rgba(255,255,255,0.3)' })).join('')}
-  </g>
+  <g transform="translate(902 238)">${art}</g>
+  <text x="1120" y="604" text-anchor="end" font-family="Menlo, monospace" font-size="16" fill="#8E9287">npm i lazy-layers-cache</text>
 </svg>`;
 
 const png = new Resvg(svg, { fitTo: { mode: 'width', value: 1200 }, font: { loadSystemFonts: true } })
   .render()
   .asPng();
+writeFileSync(join(publicDir, 'og.png'), png);
+console.log(`wrote og.png (${(png.length / 1024).toFixed(1)} kB)`);
 
-writeFileSync(out, png);
-console.log(`wrote ${out} (${(png.length / 1024).toFixed(1)} kB)`);
-
-// apple-touch-icon (180x180) from the same mark
-const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 32 32">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0%" stop-color="#22D3EE"/><stop offset="50%" stop-color="#6366F1"/><stop offset="100%" stop-color="#A855F7"/>
-  </linearGradient></defs>
-  <rect width="32" height="32" fill="#08080B"/>
-  <path d="M16 6 L26.5 12 L16 18 L5.5 12 Z" fill="url(#g)"/>
-  <path d="M5.5 16.6 L16 22.6 L26.5 16.6" stroke="url(#g)" stroke-width="2" stroke-linejoin="round" fill="none" opacity="0.72"/>
-  <path d="M5.5 21.2 L16 27.2 L26.5 21.2" stroke="url(#g)" stroke-width="2" stroke-linejoin="round" fill="none" opacity="0.4"/>
-</svg>`;
-const iconPng = new Resvg(iconSvg, { fitTo: { mode: 'width', value: 180 } }).render().asPng();
-writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'apple-touch-icon.png'), iconPng);
+// The touch icon is the favicon, rasterised.
+const icon = new Resvg(readFileSync(join(publicDir, 'favicon.svg'), 'utf8'), { fitTo: { mode: 'width', value: 180 } })
+  .render()
+  .asPng();
+writeFileSync(join(publicDir, 'apple-touch-icon.png'), icon);
 console.log('wrote apple-touch-icon.png');

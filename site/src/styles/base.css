@@ -11,7 +11,6 @@
 .section--tight { padding-block: clamp(3rem, 7vh, 5rem); }
 /* A problem section that leads straight into its fix — close the seam so the
    two read as one beat rather than two unrelated slabs. */
-.section--leads { padding-bottom: clamp(1.25rem, 2.5vh, 2rem); }
 
 /* Hairline rules that span the viewport but align to the grid */
 .rule { height: 1px; background: var(--line); border: 0; margin: 0; }
@@ -21,7 +20,6 @@
 
 /* Section header block: eyebrow → title → lead */
 .sec-head { max-width: 62ch; margin-bottom: clamp(2.5rem, 5vw, 4rem); }
-.sec-head--center { margin-inline: auto; text-align: center; }
 
 .eyebrow {
   display: inline-flex;
@@ -41,7 +39,6 @@
   background: var(--grad-layer);
   box-shadow: 0 0 12px rgba(99, 102, 241, 0.9);
 }
-.sec-head--center .eyebrow { justify-content: center; }
 
 .sec-title { font-size: var(--fs-h2); margin-bottom: 1.125rem; }
 
@@ -51,14 +48,12 @@
   line-height: 1.65;
   max-width: 58ch;
 }
-.sec-head--center .sec-lead { margin-inline: auto; }
 
 /* Gradient-clipped display text */
 /* `background-clip: text` clips to the element's box, so any box shorter than
    the glyphs slices descenders. The padding grows the clip region and the
    negative margin cancels it out of the layout. */
-.grad-text,
-.grad-accent {
+.grad-text {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -66,11 +61,8 @@
   margin-bottom: -0.14em;
 }
 .grad-text   { background-image: var(--grad-text); }
-.grad-accent { background-image: var(--grad-layer); }
 
 .mono { font-family: var(--ff-mono); font-size: var(--fs-mono); }
-.muted { color: var(--text-muted); }
-.dim { color: var(--text-dim); }
 
 .sr-only {
   position: absolute; width: 1px; height: 1px;

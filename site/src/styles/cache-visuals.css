@@ -226,21 +226,10 @@
 /* Shared accents continue through the data, transport and closing sections. */
 .btn--primary { background: #d3f15d; border-color: #d3f15d; color: #1b230b; }
 .eyebrow::before { background: var(--hero-accent); box-shadow: none; }
-.grad-accent { background-image: linear-gradient(100deg, var(--hero-accent), var(--c-cyan)); }
-.iso--inset { background: none; border: 0; border-radius: 0; box-shadow: none; }
-.wire__card, .transport-card, .limit-card { background: none; border: 0; border-radius: 0; box-shadow: none; }
-.transport-card--durable { border: 0; }
-.transport-card__name { display: inline-flex; align-items: center; gap: 10px; }
-.wire, .transports-grid, .limitations-grid { gap: 28px; }
-.bytes__key--out i { background: var(--hero-accent) !important; }
-.bv-bin { fill: var(--hero-accent); }
-:root { --bv-struct: #b8a474; --bv-key: #a68fba; --bv-value: #3b493e; }
-:root[data-theme='light'] { --bv-struct: #a18a52; --bv-key: #9580ac; --bv-value: #c8d2c5; }
+
 .cta { border: 0; border-radius: 0; background: none; box-shadow: none; }
 .cta::before { content: none; }
-.calc__out { background: var(--bg-raised); }
-.tag--mint, .tag--indigo { color: var(--hero-accent); border-color: color-mix(in srgb, var(--hero-accent) 30%, transparent); background: color-mix(in srgb, var(--hero-accent) 7%, transparent); }
-.obs-window__tag { background: #d3f15d15; border-color: #d3f15d40; color: #d3f15d; }
+
 ::selection { background: #d3f15d; color: #1b230b; }
 @media (max-width: 600px) {
   .cv-wide .cv-label { font-size: 18px; }
