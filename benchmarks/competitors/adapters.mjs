@@ -63,10 +63,14 @@ function lazyStore(policy, valueMode) {
           },
         },
       });
+      // The synchronous API, as every other library here is called. Builds
+      // before 8.0 have only the promise-returning set().
+      const set =
+        typeof store.setSync === 'function' ? store.setSync.bind(store) : store.set.bind(store);
       return {
         get: (key) => store.getSync(key),
         set: (key, value) => {
-          store.set(key, value);
+          set(key, value);
         },
       };
     },

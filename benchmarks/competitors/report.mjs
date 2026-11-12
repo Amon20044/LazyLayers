@@ -33,7 +33,8 @@ const SCENARIOS = {
   },
   'sync:memory': {
     title: 'In-memory: retained memory',
-    about: '100,000 entries with a small object value; heap, external and array buffers after GC.',
+    about:
+      '100,000 entries with a small object value; heap and external memory (which includes array buffers) after GC.',
     metric: 'bytesPerEntry',
     unit: 'bytes per entry',
   },

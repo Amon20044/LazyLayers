@@ -86,7 +86,7 @@
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true }); fs.rmSync('dist-cjs', { recursive: true, force: true })\"",
     "prepublishOnly": "npm run ci",
     "ci": "npm run clean && npm run check && npm run build && npm test && npm run verify:package",
-    "test": "node --test --test-concurrency=1",
+    "test": "node --test --test-concurrency=1 \"test/**/*.?(c|m)js\"",
     "test:release-safety": "npm run build && node --test test/encoded-memory.test.js test/memory-budget.test.js test/memory-pressure.test.js test/origin-load-gate.test.js test/redis-safety.test.js test/release-safety-regressions.test.js",
     "bench:herd": "npm run build && node benchmarks/herd.mjs",
     "bench:release-memory": "npm run build && node benchmarks/release-memory.mjs",
