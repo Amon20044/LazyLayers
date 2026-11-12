@@ -102,6 +102,11 @@ policy. LRU is still the default, so eviction order is unchanged unless you choo
 - **`KeyInspection.encoding`** can now be `'reference'`.
 - **`CacheEvent` `stale:hit`** has a new reason, `'revalidate'`.
 - **Dashboard `/api/config`** layer entries gain `description`.
+- **`CACHE_FORMAT` and `CACHE_DEBUG_SERIALIZATION`** are read once at startup instead of on every
+  write. Set them before the process starts, or choose a format per layer with
+  `levels.L1.codec.format` / `levels.L2.codec.format`.
+- **`serializeWithStats` and `serialize`** return the same bytes as before, with one fewer internal
+  copy.
 
 ## 7. New, opt-in
 
@@ -110,7 +115,7 @@ None of these change behaviour until you use them.
 | Feature | How |
 | --- | --- |
 | SIEVE and other eviction policies | `levels: { L1: { policy: 'sieve' } }` |
-| Reference value mode (no decode on L1 hits) | `levels: { L1: { valueMode: 'reference' } }` |
+| Reference value mode (no decode on L1 hits) | `levels: { L1: { valueMode: 'reference' } }`; values are charged by a fast size estimate, or `sizeOf: 'encoded'` for the exact encoded size |
 | Synchronous local read | `cache.peekLocal(key)` |
 | Batch operations | `getMany`, `setMany`, `deleteMany`, `getOrSetMany(keys, loadMissing)` |
 | Namespaces | `cache.namespace('tenant:42')` |

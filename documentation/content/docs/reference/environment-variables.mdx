@@ -37,6 +37,8 @@ Use an explicit namespace for instances that must share a cache. See [setup opti
 | `CACHE_FORMAT` | Exactly `json` | unset | Selects tagged JSON when the write has no explicit format |
 | `CACHE_DEBUG_SERIALIZATION` | Exactly `true` | unset | Same JSON switch |
 
+Both JSON switches are read **once**, when the serializer module loads (since 8.0). Set them before the process starts; changing them later has no effect. For a per-write choice use `levels.L1.codec.format` or `levels.L2.codec.format`.
+
 ### CACHE_COMPRESSION
 
 | Value | Tiers |
