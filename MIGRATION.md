@@ -127,6 +127,7 @@ None of these change behaviour until you use them.
 | Synchronous local read | `cache.peekLocal(key)` |
 | Batch operations | `getMany`, `setMany`, `deleteMany`, `getOrSetMany(keys, loadMissing)` |
 | Namespaces | `cache.namespace('tenant:42')` |
+| Tag invalidation | `set(key, value, { tags: ['store:7'] })`, then `invalidateTags(['store:7'])`. During a rolling upgrade, 0.7 instances read tagged values as misses and store their own untagged copies, which `invalidateTags` does not reach |
 | Early refresh (reload before expiry) | `earlyRefresh: 0.8` |
 | Stale-while-revalidate | `staleWhileRevalidate: true` |
 | TTL jitter | `ttlJitter: 0.1` |

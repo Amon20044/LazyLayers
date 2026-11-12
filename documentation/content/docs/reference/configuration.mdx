@@ -48,6 +48,10 @@ export const cache = await setupCache<string, User>(options)
   Reloads a value in the background before it expires. With `0.8`, the first `getOrSet` hit after 80% of the value's lifetime (the L2 TTL when there is an L2, otherwise the L1 TTL) returns the cached value and reloads the key once, through the usual deduplication, origin gate and distributed lock. A reload that fails or finds nothing is retried halfway to expiry. A fraction strictly between 0 and 1. Off by default. See [early refresh](/docs/guides/batches-and-freshness#early-refresh).
 </ParamField>
 
+<ParamField path="tags" type="readonly string[]">
+  Per call, on `set`, `getOrSet`, `setMany` and `getOrSetMany`: labels for the value, so `invalidateTags(tags)` can invalidate it with every other value sharing a tag. At most 32 tags, each up to 256 characters. See [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag).
+</ParamField>
+
 <ParamField path="staleWhileRevalidate" type="boolean" default="false">
   When a key has expired but its fail-safe snapshot is still held, `getOrSet` returns the snapshot at once and refreshes the key in the background. Needs fail-safe enabled; the window is `failSafe.staleTtlMs`. See [stale-while-revalidate](/docs/guides/batches-and-freshness#stale-while-revalidate).
 </ParamField>

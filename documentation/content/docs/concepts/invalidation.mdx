@@ -1,6 +1,6 @@
 ---
 title: "Invalidation"
-description: "Why keeping copies honest is hard, the three events that travel between servers, and what stops a late event undoing a delete."
+description: "Why keeping copies honest is hard, invalidating by key, pattern or tag, the three events that travel between servers, and what stops a late event undoing a delete."
 icon: "arrows-rotate"
 ---
 
@@ -77,6 +77,37 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
 <Warning>
   `deleteByPattern('*')` scans the entire keyspace on every server that receives it. Prefix patterns tightly, and never build one out of user input.
 </Warning>
+
+## Invalidating by tag
+
+A key names one value. A tag names a group that has no common prefix: every product in a store, every page that shows one user, everything a price change touches. Tag values when you write or load them, and invalidate the group in one call.
+
+```js
+await cache.getOrSet(`product:${id}`, () => db.products.find(id), {
+  tags: ['products', `store:${storeId}`],
+})
+
+// Every value tagged store:7, in every layer, on every server.
+await cache.invalidateTags(['store:7'])
+```
+
+Nothing is scanned or deleted one by one, so the cost does not grow with the number of tagged entries:
+
+- **Tokens.** Every tag has a token, a random id, and a tagged entry records the token of each of its tags as they were when its value was loaded. `invalidateTags` gives each tag a new token, and an entry whose recorded token no longer matches reads as a miss.
+- **No clocks.** Tokens are compared, never ordered, so clocks on different servers do not matter.
+- **No races.** Two invalidations at once need no coordination: each replaces the token.
+- **Loads in flight.** A load that started before the invalidation stores its value under the old token. The caller that waited gets it, but it is never served afterwards.
+- **Shared tokens.** With an L2, tokens are kept there, under reserved keys beginning `__lazy-layers:tag:`, so every server agrees. A token record that is missing, for example because Redis evicted it, is replaced by a new one, which turns its tag's entries into misses rather than reviving them.
+- **Peers.** They learn of an invalidation through the bus, as a `del` of each tag's reserved key. Releases without tags delete that key, which they never hold, and carry on.
+- **Without a bus.** Another server notices within one L1 TTL, the same bound as any L1 entry there.
+
+Limits and trade-offs:
+
+- An entry carries at most 32 tags, each up to 256 characters. Tags belong to the whole cache, not to a namespace.
+- Tagged values are kept by the built-in L1 and by an encoded L2 such as Redis. A custom L1 or a value-only L2 does not store them, so they are always loaded.
+- A tagged value is never kept as a fail-safe snapshot, never remembered as a miss, and not broadcast to peers' L1. Peers read it from L2 instead.
+- A tagged record in L2 starts with `HC1T`. Releases before 8.0 read it as a miss and load the value themselves, untagged, so during a rolling upgrade their copies are not reached by `invalidateTags`.
+- Reading a tagged value checks its tokens, which costs nothing while they are known. A server learns a new token by reading it from L2 the first time it needs it, one read per tag.
 
 ## Three event types, one of which carries a value
 

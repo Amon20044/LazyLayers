@@ -176,6 +176,14 @@ export interface CacheOptions {
    * Applies to `getOrSet` with the built-in L1. Default off.
    */
   earlyRefresh?: number;
+  /**
+   * Per call, on `set`, `getOrSet`, `setMany` and `getOrSetMany`: labels for
+   * the value, so `invalidateTags([...])` can invalidate it together with
+   * every other value sharing a tag. At most 32 tags of up to 256 characters.
+   * A tagged value is kept by the built-in L1 and an encoded L2 (such as
+   * Redis), and is never kept as a fail-safe snapshot.
+   */
+  tags?: readonly string[];
 }
 
 export interface CacheEntry<V> {

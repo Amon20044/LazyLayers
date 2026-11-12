@@ -39,6 +39,14 @@ before upgrading.
   with one loader call, joins keys already in flight, and never overwrites a newer write.
 - `cache.namespace(name)`: a prefixed view sharing layers, budget and connections, with its own
   `clear()`. Namespaces nest.
+- **Tag invalidation.** `set`, `getOrSet`, `setMany` and `getOrSetMany` accept `{ tags }`, and
+  `invalidateTags(tags)` invalidates every value carrying one of them, in every layer and on every
+  instance, without scanning keys. Each tag has a random token, kept in L2 when there is one; an
+  entry is valid while the tokens it was loaded under are current, so clocks do not matter and a
+  load that started before the invalidation cannot bring its value back. Peers learn of it as a
+  `del` of a reserved key, which earlier releases ignore. Tagged L2 records start with `HC1T`,
+  which earlier releases read as a miss. Counted in `deletes_total{kind="tags"}` and reported as
+  `delete-tags`.
 - `earlyRefresh`: after a share of a value's lifetime (the L2 TTL when there is an L2), the first
   `getOrSet` hit returns the cached value and reloads the key once in the background, through the
   usual deduplication, origin gate and lock. A failed reload is retried halfway to expiry. Counted in

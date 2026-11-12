@@ -15,7 +15,7 @@ import type {
   EncodedCacheStore,
   InflightEntry,
 } from '../types/index.js';
-import { decodeCacheRecord, encodeWithStats } from '../utils/serializer.js';
+import { decodeCacheRecord, encodeWithStats, serialize } from '../utils/serializer.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
 import { CacheLog, type CacheLogger } from '../utils/logger.js';
 import {
@@ -68,9 +68,21 @@ import {
   type RemovalReason,
   removalListener,
   setRefreshIn,
+  setTags,
   storeReference,
   storeTrustedEncoded,
 } from './memoryStore.js';
+import {
+  isTaggedRecord,
+  newTagToken,
+  TAG_TOKEN_TTL_MS,
+  type TagStamp,
+  tagKey,
+  tagOfKey,
+  unwrapTaggedRecord,
+  validateTags,
+  wrapTaggedRecord,
+} from './tags.js';
 import type { MemoryBudget } from './memoryBudget.js';
 import { matchesPattern } from './pattern.js';
 import { ObservabilityCollector } from '../observability/collector.js';
@@ -153,6 +165,22 @@ function isEarlyRefresh(options: CacheOptions): boolean {
   return (options as RefreshingOptions)[EARLY_REFRESH] === true;
 }
 
+/** Options for writing a tag token to L2. */
+const TAG_TOKEN_OPTIONS: CacheOptions = {
+  ttlMs: TAG_TOKEN_TTL_MS,
+  levels: { L2: { ttlMs: TAG_TOKEN_TTL_MS } },
+};
+
+/** Returned by an L2 call that failed, where `undefined` would mean a miss. */
+const L2_FAILED: unique symbol = Symbol('lazy-layers.l2Failed');
+
+/** The tags requested by `options`, checked; undefined when there are none. */
+function requestedTags(options: CacheOptions): string[] | undefined {
+  if (options.tags === undefined) return undefined;
+  const tags = validateTags(options.tags);
+  return tags.length === 0 ? undefined : tags;
+}
+
 export interface HybridCacheResilienceOptions {
   l2CircuitBreaker?: CircuitBreakerOptions;
   l2OperationGate?: L2OperationGateOptions;
@@ -212,6 +240,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private readonly source: string;
   private readonly l2CircuitBreaker: CircuitBreaker;
   private readonly eventBusCircuitBreaker: CircuitBreaker;
+  /** The token of each tag as last read from L2 or set here. See `invalidateTags`. */
+  private readonly tagTokens = new Map<string, { token: string; readAt: number }>();
+  /** Bumped by every tag invalidation, so a token read that raced one is not remembered. */
+  private tagInvalidations = 0;
+  /** True once this cache has seen a tag, so `has()` must check tags. */
+  private tagsInUse = false;
   /** Fail-safe snapshots: values kept after they leave the cache, for when the origin fails. */
   private readonly stale: FailSafeStore<K>;
   private readonly memoryBudget?: MemoryBudget;
@@ -600,19 +634,36 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   async set(key: K, value: V, options: CacheOptions = {}): Promise<void> {
     this.ensureOpen();
     validateCacheBudgets(options);
+    const tags = requestedTags(options);
     const guard = this.observeKey(key, true);
     try {
-      await this.writeValue(key, value, this.withTtlJitter(options), guard);
+      let stamp: TagStamp | undefined;
+      if (tags !== undefined) {
+        stamp = await this.captureTagStamp(tags);
+        if (stamp === undefined) {
+          // The tags' tokens could not be read, so the value cannot be stored
+          // with them. Remove the old value rather than leave it in place.
+          await this.deleteLocal(key);
+          return;
+        }
+      }
+      await this.writeValue(key, value, this.withTtlJitter(options), guard, stamp);
     } finally {
       this.releaseKey(guard);
     }
   }
 
+  /**
+   * @param stamp The tags of the value and their tokens when it was loaded.
+   *   A tagged value is stored only in the built-in L1 and an encoded L2,
+   *   which can keep its tags, and is never kept as a fail-safe snapshot.
+   */
   private async writeValue(
     key: K,
     value: V,
     options: CacheOptions,
     guard: MutationGuard<K>,
+    stamp?: TagStamp,
   ): Promise<boolean> {
     if (!this.isCurrent(guard)) return false;
     const storageKey = guard.storageKey;
@@ -649,7 +700,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       }
     }
 
-    await this.writeL1(storageKey, value, options, encodedL1);
+    if (stamp !== undefined && encodedL2 !== undefined)
+      encodedL2 = wrapTaggedRecord(stamp, encodedL2);
+    await this.writeL1Tagged(storageKey, value, options, encodedL1, stamp);
     this.recordRefreshTime(storageKey, options);
     if (!this.isCurrent(guard)) {
       await this.discardObsoleteL1(storageKey);
@@ -661,6 +714,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       () => {
         if (!this.isCurrent(guard)) return Promise.resolve();
         if (encodedL2 && l2EncodedStore) return this.l2.setEncoded(storageKey, encodedL2, options);
+        // A store of decoded values cannot keep tags: remove the old value instead.
+        if (stamp !== undefined) return this.l2?.delete(storageKey) ?? Promise.resolve();
         return this.l2?.set(storageKey, value, options) ?? Promise.resolve();
       },
       undefined,
@@ -670,7 +725,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       await this.discardObsoleteL1(storageKey);
       return false;
     }
-    this.snapshotForFailSafe(key, guard.storageKey, value, options, encodedL1 ?? encodedL2);
+    if (stamp === undefined) {
+      this.snapshotForFailSafe(key, guard.storageKey, value, options, encodedL1 ?? encodedL2);
+    } else {
+      this.removeStale(key);
+    }
     this.removeNegative(key);
 
     this.emit({ type: 'set', key, levels: this.getActiveLevels() });
@@ -687,8 +746,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const local = this.syncL1;
     let l1Checked = false;
     if (local !== undefined && this.invalidationTrusted && !this.hasNegative(key)) {
-      const value = local.getSync(this.toStorageKey(key));
-      if (value !== undefined) {
+      const storageKey = this.toStorageKey(key);
+      const value = local.getSync(storageKey);
+      if (value !== undefined && this.l1TagsCurrent(local, storageKey)) {
         this.recordL1Hit(key, value, local.lastReadBuffer);
         return value;
       }
@@ -718,8 +778,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (local === undefined || !this.invalidationTrusted || !this.versionedCacheSafe())
       return undefined;
     if (this.hasNegative(key)) return undefined;
-    const value = local.getSync(this.toStorageKey(key));
-    if (value !== undefined) this.recordL1Hit(key, value, local.lastReadBuffer);
+    const storageKey = this.toStorageKey(key);
+    const value = local.getSync(storageKey);
+    if (value === undefined || !this.l1TagsCurrent(local, storageKey)) return undefined;
+    this.recordL1Hit(key, value, local.lastReadBuffer);
     return value;
   }
 
@@ -738,7 +800,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   /** Bookkeeping for an L1 hit: refresh the fail-safe snapshot, then report the hit. */
   private recordL1Hit(key: K, value: V, storedBytes: Buffer | undefined): void {
-    if (!this.l1RetainsFailSafe) {
+    // A tagged value is never kept as a fail-safe snapshot: one served after
+    // its tag was invalidated would be exactly what invalidating it prevents.
+    if (!this.l1RetainsFailSafe && this.syncL1?.lastReadTags === undefined) {
       if (this.referenceL1)
         this.rememberStaleReference(key, value, this.syncL1?.lastReadBytes ?? 0);
       else this.rememberStale(key, value, this.options, storedBytes, true);
@@ -803,19 +867,33 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     let encodedL2: { buffer: Buffer; ttlRemainingMs: number } | undefined;
+    let stamp: TagStamp | undefined;
     const l2ReadStarted = performance.now();
-    const l2Value = await this.runL2(
+    let l2Value = await this.runL2(
       'get',
       storageKey,
       async () => {
         if (this.isEncodedStore(this.l2)) {
           encodedL2 = await this.l2.getEncoded(storageKey);
+          if (encodedL2 !== undefined && isTaggedRecord(encodedL2.buffer)) {
+            const tagged = unwrapTaggedRecord(encodedL2.buffer);
+            if (tagged === undefined) {
+              encodedL2 = undefined;
+              return undefined;
+            }
+            stamp = tagged.stamp;
+            encodedL2 = { buffer: tagged.record, ttlRemainingMs: encodedL2.ttlRemainingMs };
+          }
           return encodedL2 ? this.decodeValue(encodedL2.buffer) : undefined;
         }
         return this.l2?.get(storageKey) ?? Promise.resolve(undefined);
       },
       undefined,
     );
+    // A tagged value is served only while every one of its tags is current.
+    if (l2Value !== undefined && stamp !== undefined && !(await this.tagStampCurrent(stamp))) {
+      l2Value = undefined;
+    }
 
     if (l2Value !== undefined) {
       if (!this.invalidationTrusted || !this.isCurrent(guard)) return l2Value;
@@ -825,12 +903,24 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           encodedL2.ttlRemainingMs - (performance.now() - l2ReadStarted),
         );
       }
-      const promoted = await this.promoteToL1(key, storageKey, l2Value, this.options, encodedL2);
+      const promoted = await this.promoteToL1(
+        key,
+        storageKey,
+        l2Value,
+        this.options,
+        encodedL2,
+        false,
+        stamp,
+      );
       if (!this.invalidationTrusted || !this.isCurrent(guard)) {
         await this.discardObsoleteL1(storageKey);
         return l2Value;
       }
-      this.snapshotForFailSafe(key, storageKey, l2Value, this.options, encodedL2?.buffer);
+      if (stamp === undefined) {
+        this.snapshotForFailSafe(key, storageKey, l2Value, this.options, encodedL2?.buffer);
+      } else {
+        this.removeStale(key);
+      }
       this.emit({ type: 'hit', key, level: 'L2' });
       this.log.debug('cache hit', { key, level: 'L2', promotedTo: promoted ? 'L1' : undefined });
       return l2Value;
@@ -863,8 +953,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       this.versionedCacheSafe() &&
       !this.hasNegative(key)
     ) {
-      const value = local.getSync(this.toStorageKey(key));
-      if (value !== undefined) {
+      const storageKey = this.toStorageKey(key);
+      const value = local.getSync(storageKey);
+      if (value !== undefined && this.l1TagsCurrent(local, storageKey)) {
         const refreshAt = local.lastReadRefreshAt;
         this.recordL1Hit(key, value, local.lastReadBuffer);
         if (refreshAt !== 0 && coalesce && refreshAt <= coarseNow()) {
@@ -1052,6 +1143,218 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     local[setRefreshIn](storageKey, delayMs);
   }
 
+  // ── Tags ──────────────────────────────────────────────────────────────────
+
+  /**
+   * Invalidate every entry carrying any of `tags`, in every layer and on
+   * every instance. Entries are not deleted one by one: each tag gets a new
+   * token, and an entry whose recorded token no longer matches reads as a
+   * miss. A load that started before this call stores its value under the old
+   * token, so it cannot bring back what was invalidated.
+   */
+  async invalidateTags(tags: readonly string[]): Promise<void> {
+    this.ensureOpen();
+    const list = validateTags(tags, Number.POSITIVE_INFINITY);
+    if (list.length === 0) return;
+    this.tagsInUse = true;
+    this.tagInvalidations += 1;
+    const clock = coarseNow();
+    const tokens = list.map((tag) => {
+      const token = newTagToken();
+      this.tagTokens.set(tag, { token, readAt: clock });
+      return token;
+    });
+    const l2 = this.l2;
+    if (this.isEncodedStore(l2)) {
+      await Promise.all(
+        list.map((tag, index) => {
+          const key = tagKey(tag) as unknown as K;
+          const encoded = serialize(tokens[index]);
+          return this.runL2('set', key, () => l2.setEncoded(key, encoded, TAG_TOKEN_OPTIONS));
+        }),
+      );
+    }
+    this.emit({ type: 'delete-tags', tags: list });
+    this.log.debug('cache delete tags', { tags: list });
+    // Peers learn of it as a delete of each tag's reserved key. Releases
+    // without tags delete that key, which they never hold, and carry on.
+    await this.publishInvalidation({
+      id: createEventId(),
+      type: 'del',
+      keys: list.map(tagKey),
+      source: this.source,
+      ts: Date.now(),
+      keyTypes: list.map(() => 'string' as const),
+    });
+  }
+
+  /** Whether the L1 entry just read by `getSync` may be served, by its tags. */
+  private l1TagsCurrent(local: MemoryStore<K, V>, storageKey: K): boolean {
+    const stamp = local.lastReadTags;
+    if (stamp === undefined) return true;
+    this.tagsInUse = true;
+    const state = this.tagStampState(stamp);
+    // Outdated for good: free it. Unknown: the slow path reads the tokens.
+    if (state === false) void local.delete(storageKey).catch(() => {});
+    return state === true;
+  }
+
+  /** True when every tag of `stamp` is current, false when one is not, undefined when unknown here. */
+  private tagStampState(stamp: TagStamp): boolean | undefined {
+    for (let index = 0; index < stamp.tags.length; index++) {
+      const token = this.cachedTagToken(stamp.tags[index] as string);
+      if (token === undefined) return undefined;
+      if (token !== stamp.tokens[index]) return false;
+    }
+    return true;
+  }
+
+  /** Whether every tag of `stamp` is current, reading unknown tokens from L2. */
+  private async tagStampCurrent(stamp: TagStamp): Promise<boolean> {
+    const state = this.tagStampState(stamp);
+    if (state !== undefined) return state;
+    const current = await this.captureTagStamp(stamp.tags);
+    return current !== undefined && current.tokens.every((token, i) => token === stamp.tokens[i]);
+  }
+
+  /**
+   * The current token of every tag, read from L2 when not known here and
+   * created when missing. Undefined when L2 could not be read: the caller must
+   * then not store a tagged value.
+   */
+  private async captureTagStamp(tags: readonly string[]): Promise<TagStamp | undefined> {
+    this.tagsInUse = true;
+    const tokens: string[] = new Array(tags.length);
+    const unknown: number[] = [];
+    for (let index = 0; index < tags.length; index++) {
+      const token = this.cachedTagToken(tags[index] as string);
+      if (token === undefined) unknown.push(index);
+      else tokens[index] = token;
+    }
+    if (unknown.length > 0) {
+      const invalidations = this.tagInvalidations;
+      const read = await this.readTagTokens(unknown.map((index) => tags[index] as string));
+      if (read === undefined) return undefined;
+      // A token read while a tag was invalidated may be the old one: use it
+      // for this stamp, which is then outdated, but do not remember it.
+      const remember = invalidations === this.tagInvalidations;
+      const clock = coarseNow();
+      for (const [position, index] of unknown.entries()) {
+        const token = read[position] as string;
+        tokens[index] = token;
+        if (remember) this.tagTokens.set(tags[index] as string, { token, readAt: clock });
+      }
+    }
+    return { tags, tokens };
+  }
+
+  /**
+   * Read tag tokens from L2, creating those that are missing. Without an
+   * encoded L2, tagged values live only in this process, so its own tokens
+   * are the authority and a new one is created.
+   */
+  private async readTagTokens(tags: readonly string[]): Promise<string[] | undefined> {
+    const l2 = this.l2;
+    if (!this.isEncodedStore(l2)) return tags.map(() => newTagToken());
+    const tokens = await Promise.all(
+      tags.map(async (tag) => {
+        const key = tagKey(tag) as unknown as K;
+        const read = await this.runL2<{ buffer: Buffer } | undefined | typeof L2_FAILED>(
+          'get',
+          key,
+          () => l2.getEncoded(key),
+          L2_FAILED,
+        );
+        if (read === L2_FAILED) return undefined;
+        const stored = read === undefined ? undefined : this.decodeValue(read.buffer);
+        if (typeof stored === 'string' && stored.length > 0) return stored;
+        const created = newTagToken();
+        const encoded = serialize(created);
+        const written = await this.runL2(
+          'set',
+          key,
+          () => l2.setEncoded(key, encoded, TAG_TOKEN_OPTIONS).then(() => true),
+          false,
+        );
+        return written ? created : undefined;
+      }),
+    );
+    return tokens.includes(undefined) ? undefined : (tokens as string[]);
+  }
+
+  /**
+   * A tag's token as known here, or undefined. With a shared L2 and no
+   * trusted bus to announce invalidations, a token read from L2 is trusted for
+   * one L1 TTL, the same bound as any L1 entry without a bus.
+   */
+  private cachedTagToken(tag: string): string | undefined {
+    const entry = this.tagTokens.get(tag);
+    if (entry === undefined) return undefined;
+    if (
+      this.isEncodedStore(this.l2) &&
+      !this.tagInvalidationsArrive() &&
+      coarseNow() - entry.readAt > this.resolveTtlMs({}, 'L1')
+    ) {
+      this.tagTokens.delete(tag);
+      return undefined;
+    }
+    return entry.token;
+  }
+
+  /** True when peers announce tag invalidations here over a trusted event bus. */
+  private tagInvalidationsArrive(): boolean {
+    return (
+      this.options.eventBus !== undefined &&
+      this.options.subscribeToEvents !== false &&
+      this.invalidationTrusted
+    );
+  }
+
+  /** A peer invalidated `tag`. */
+  private applyRemoteTagInvalidation(tag: string): void {
+    this.tagsInUse = true;
+    this.tagInvalidations += 1;
+    // With a shared L2 the new token is read from there when next needed.
+    // Otherwise tokens are local, and any new one invalidates the old entries.
+    if (this.isEncodedStore(this.l2)) this.tagTokens.delete(tag);
+    else this.tagTokens.set(tag, { token: newTagToken(), readAt: coarseNow() });
+  }
+
+  /** Forget tokens read from L2, which may have changed while invalidations were missed. */
+  private forgetTagTokens(): void {
+    this.tagInvalidations += 1;
+    if (this.isEncodedStore(this.l2)) this.tagTokens.clear();
+  }
+
+  /** Write L1 and attach `stamp`; a tagged value is kept only by the built-in L1. */
+  private async writeL1Tagged(
+    storageKey: K,
+    value: V,
+    options: CacheOptions,
+    encoded: Uint8Array | undefined,
+    stamp: TagStamp | undefined,
+  ): Promise<void> {
+    if (stamp === undefined) {
+      await this.writeL1(storageKey, value, options, encoded);
+      return;
+    }
+    const local = this.syncL1;
+    if (local === undefined) {
+      await this.l1?.delete(storageKey);
+      return;
+    }
+    await this.writeL1(storageKey, value, options, encoded);
+    local[setTags](storageKey, stamp);
+  }
+
+  /** Decode an L2 record, checking its tags when it has them. */
+  private async decodeSharedRecord(buffer: Buffer): Promise<V | undefined> {
+    if (!isTaggedRecord(buffer)) return this.decodeValue(buffer);
+    const tagged = unwrapTaggedRecord(buffer);
+    if (tagged === undefined || !(await this.tagStampCurrent(tagged.stamp))) return undefined;
+    return this.decodeValue(tagged.record);
+  }
+
   /** The TTL a write with `options` uses on `level`: per call, then the cache's, then the default. */
   private resolveTtlMs(options: CacheOptions, level: 'L1' | 'L2'): number {
     const own = this.options;
@@ -1202,6 +1505,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       if (this.originLoadEnabled(options)) {
         release = await this.originGate.acquire(keys[0] as K, controller.signal);
       }
+      const tags = requestedTags(options);
+      const stamp = tags === undefined ? undefined : await this.captureTagStamp(tags);
       for (const key of keys) this.emit({ type: 'loader:start', key });
       const loaded = Promise.resolve().then(() => loader(keys, { signal: controller.signal }));
       const outcome = await raceWithTimeout(loaded, hardMs, 'hard-timeout', controller.signal);
@@ -1220,10 +1525,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         const value = values.get(key);
         this.emit({ type: 'loader:success', key, durationMs });
         if (value === undefined) {
-          if (this.isCurrent(guard)) this.setNegative(key, options);
+          if (tags === undefined && this.isCurrent(guard)) this.setNegative(key, options);
           continue;
         }
-        if (!(await this.writeValue(key, value, options, guard))) values.set(key, undefined);
+        // Without the tags' tokens the value is returned but not stored.
+        if (tags !== undefined && stamp === undefined) continue;
+        if (!(await this.writeValue(key, value, options, guard, stamp))) {
+          values.set(key, undefined);
+        }
       }
       return values;
     } catch (error) {
@@ -1253,6 +1562,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.hasNegative(key)) {
       return false;
     }
+
+    // Whether a tagged entry exists depends on its tags, which only a read checks.
+    if (this.tagsInUse) return (await this.get(key)) !== undefined;
 
     const storageKey = this.toStorageKey(key);
 
@@ -1343,9 +1655,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   ): Promise<V | undefined> {
     const startedAt = Date.now();
     let value: V | undefined;
+    const tags = requestedTags(options);
+    /** The tags' tokens before the loader ran; a value loaded under them is stored with them. */
+    let stamp: TagStamp | undefined;
     try {
       controller.signal.throwIfAborted();
       lease?.assertOwned();
+      if (tags !== undefined) stamp = await this.captureTagStamp(tags);
       // Recheck both before and after queueing: another writer may fill the key.
       // An early refresh does not: the cached entry is the one it replaces.
       const refreshing = isEarlyRefresh(options);
@@ -1418,7 +1734,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (value === undefined) {
       if (guard.publicationAllowed === false) return undefined;
       if (!this.isCurrent(guard)) return undefined;
-      this.setNegative(key, options);
+      // A remembered miss has no tags, so invalidating them could not clear it.
+      if (tags === undefined) this.setNegative(key, options);
       const stale = this.getStale(key);
 
       if (stale !== undefined && this.failSafeEnabled(options)) {
@@ -1431,6 +1748,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     lease?.assertOwned();
     if (guard.publicationAllowed === false) return value;
     if (!this.isCurrent(guard)) return value;
+    // The tags' tokens could not be read: return the value without storing it.
+    if (tags !== undefined && stamp === undefined) return value;
 
     const atomicPublisher = lease && leaseToken ? this.getAtomicPublisher(this.l2) : undefined;
 
@@ -1455,7 +1774,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           guard.storageKey,
           () =>
             this.isCurrent(guard)
-              ? atomicPublisher.publishIfOwner(guard.storageKey, ownerToken, encodedL2!, options)
+              ? atomicPublisher.publishIfOwner(
+                  guard.storageKey,
+                  ownerToken,
+                  stamp === undefined ? encodedL2! : wrapTaggedRecord(stamp, encodedL2!),
+                  options,
+                )
               : Promise.resolve(undefined),
           undefined,
           encodedL2.byteLength,
@@ -1473,7 +1797,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
             async () => {
               if (this.isEncodedStore(this.l2)) {
                 const encodedWinner = await this.l2.getEncoded(guard.storageKey);
-                return encodedWinner ? this.decodeValue(encodedWinner.buffer) : undefined;
+                return encodedWinner ? this.decodeSharedRecord(encodedWinner.buffer) : undefined;
               }
               return this.l2?.get(guard.storageKey) ?? Promise.resolve(undefined);
             },
@@ -1500,13 +1824,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
             ? encodedL2
             : this.tryEncodeForLayer(value, options, 'L1')
           : undefined;
-        await this.writeL1(guard.storageKey, value, options, encodedL1);
+        await this.writeL1Tagged(guard.storageKey, value, options, encodedL1, stamp);
         this.recordRefreshTime(guard.storageKey, options);
         if (!this.invalidationTrusted || !this.isCurrent(guard)) {
           await this.discardObsoleteL1(guard.storageKey);
           return value;
         }
-        this.snapshotForFailSafe(key, guard.storageKey, value, options, encodedL1 ?? encodedL2);
+        if (stamp === undefined) {
+          this.snapshotForFailSafe(key, guard.storageKey, value, options, encodedL1 ?? encodedL2);
+        } else {
+          this.removeStale(key);
+        }
         this.removeNegative(key);
         this.emit({ type: 'set', key, levels: this.getActiveLevels() });
         this.log.debug('cache set', { key, levels: this.getActiveLevels(), publication: 'atomic' });
@@ -1515,11 +1843,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       /* Custom lock stores from earlier releases do not expose an atomic
        * publisher. Keep their compatibility path; the optional capability is
        * what lets RedisStore provide the stronger lease-safe guarantee. */
-      if (!(await this.writeValue(key, value, options, guard))) return value;
+      if (!(await this.writeValue(key, value, options, guard, stamp))) return value;
       lease?.assertOwned();
     }
 
-    if (this.shouldBroadcastSet() && this.isCurrent(guard)) {
+    // Peers would store a primed value without its tags, so tagged values are
+    // not broadcast; peers read them from L2 instead.
+    if (stamp === undefined && this.shouldBroadcastSet() && this.isCurrent(guard)) {
       const event: SetEvent = {
         id: createEventId(),
         type: 'set',
@@ -2210,8 +2540,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const local = this.syncL1;
     if (local === undefined || this.options.versioning?.enabled === true) return false;
     if (local[removalListener] !== undefined) return false;
-    local[removalListener] = (key, stored, payloadBytes, expiresAt, reason) =>
-      this.retainLeavingL1Value(key, stored, payloadBytes, expiresAt, reason);
+    local[removalListener] = (key, stored, payloadBytes, expiresAt, reason, tagged) => {
+      if (!tagged) this.retainLeavingL1Value(key, stored, payloadBytes, expiresAt, reason);
+    };
     return true;
   }
 
@@ -2376,8 +2707,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     options: CacheOptions,
     reusable?: { buffer: Buffer; ttlRemainingMs: number },
     invalidateOnBypass = false,
+    stamp?: TagStamp,
   ): Promise<boolean> {
     if (!this.l1) return false;
+    // Only the built-in L1 keeps tags.
+    if (stamp !== undefined && this.syncL1 === undefined) return false;
     const promotionStarted = performance.now();
     // Reuse L2 bytes only when both tiers deliberately selected the same
     // representation. An explicit L1 policy must not inherit compression or
@@ -2421,7 +2755,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         levels: { ...options.levels, L1: { ...options.levels?.L1, ttlMs } },
       };
     }
-    await this.writeL1(storageKey, value, promotionOptions, encoded);
+    await this.writeL1Tagged(storageKey, value, promotionOptions, encoded, stamp);
     if (remaining !== undefined) this.recordRefreshTime(storageKey, options, remaining);
     return this.syncL1 !== undefined ? this.syncL1.hasSync(storageKey) : true;
   }
@@ -2612,6 +2946,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearInflight();
     this.clearNegative();
     this.clearStale();
+    this.forgetTagTokens();
     void this.l1
       ?.deleteByPattern('*')
       .catch((error) => this.log.error('failed to flush untrusted L1', { error }));
@@ -2756,6 +3091,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     for (let index = 0; index < event.keys.length; index++) {
       if (this.closed) return;
       const rawKey = event.keys[index]!;
+      const tag = tagOfKey(rawKey);
+      if (tag !== undefined) {
+        this.applyRemoteTagInvalidation(tag);
+        continue;
+      }
       const key = this.eventKey(rawKey, event.keyTypes?.[index]);
 
       if (this.isStaleGeneration(event.source, rawKey, event.generation)) {
@@ -2959,6 +3299,7 @@ function validateCacheBudgets(options: CacheOptions): void {
   ) {
     throw new RangeError('earlyRefresh must be a fraction between 0 and 1, such as 0.8');
   }
+  if (options.tags !== undefined) validateTags(options.tags);
   if (options.inflight) {
     assertBudget('inflight.maxEntries', options.inflight.maxEntries, true);
     assertBudget('inflight.maxWaiters', options.inflight.maxWaiters, true);

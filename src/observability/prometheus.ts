@@ -56,6 +56,7 @@ export function renderPrometheus(
   counter('deletes_total', 'Delete operations by kind', [
     { labels: { kind: 'key' }, value: c.deletes },
     { labels: { kind: 'pattern' }, value: c.deletePatterns },
+    { labels: { kind: 'tags' }, value: c.deleteTags },
   ]);
   counter('loader_total', 'Loader outcomes', [
     { labels: { result: 'success' }, value: c.loaderSuccess },
