@@ -344,6 +344,7 @@ With `prometheus: true`, `{route}/metrics` serves counters for hits, misses, loa
 | `lazycache_l1_evictions_total{policy}` | counter | Evictions by the L1 policy |
 | `lazycache_memory_budget_bytes`, `lazycache_memory_target_bytes`, `lazycache_memory_accounted_bytes` | gauge | The shared memory budget |
 | `lazycache_memory_pressure{state}` | gauge | 1 for the current state: `normal`, `pressure`, `critical` |
+| `lazycache_memory_pressure_cause{cause}` | gauge | 1 for each signal pressing now: `budget`, `available`, `psi`, `heap`, `process` |
 | `lazycache_inflight_keys`, `lazycache_inflight_followers` | gauge | Loads in progress and callers waiting on them |
 | `lazycache_invalidation_trusted` | gauge | 0 while the cache is reconciling after an event-bus gap |
 | `lazycache_l1_info{policy,value_mode}` | gauge | The L1 configuration |

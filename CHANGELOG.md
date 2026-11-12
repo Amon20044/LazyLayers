@@ -51,6 +51,10 @@ before upgrading.
   assuming Redis and LRU, and shows an Engine panel.
 - Benchmarks: `benchmarks/policies.mjs` (policy miss ratios next to the offline optimum) and
   `benchmarks/competitors/` (pinned competitor versions, fresh process per measurement).
+- Production guards: a `maxMemory` above 75% of effective memory is lowered to 75%, with a
+  `LAZY_LAYERS_MAX_MEMORY` warning; writes check the V8 heap every 1,024 reservations or 4 MiB, even
+  with `autoEvict` disabled, and start sampling until memory is normal again; more than 1,000
+  caches on one budget produce a `LAZY_LAYERS_MANY_CACHES` warning.
 - Contributor tooling: Biome formatting and linting, `npm run check` and `npm run fix`, and
   `scripts/build-baseline.mjs` for paired comparisons against a released tag.
 
@@ -66,6 +70,17 @@ before upgrading.
 - A cached 1 ms monotonic clock replaces two clock reads per hit.
 - MemoryBudget exposes `accountedBytes`, `targetBytes` and `pressureState` without building a
   snapshot.
+- **Memory pressure frees memory.** The target drops to a share of what the caches hold (90% per
+  sample under sustained pressure, 70% when critical) instead of a share of `maxMemory`, so a cache
+  far below its cap still shrinks. Reclaiming continues until the target is met, in slices of 1,024
+  evictions that yield to the event loop, instead of stopping after 32 evictions per sample.
+  Fail-safe snapshots are evicted before live entries. Under pressure, new writes are stored by
+  evicting older entries; only critical memory refuses them. Bookkeeping (loads in flight,
+  invalidation state) is checked against `maxMemory`, not the lowered target, so pressure no
+  longer fails reads with overload errors.
+- The budget enters pressure when the V8 heap passes 85% of its limit (critical at 95%), and with
+  the new `levels.L1.maxProcessMemory`, when RSS passes 90% of it. Snapshots and Prometheus
+  (`memory_pressure_cause`) report which signal is pressing.
 
 ### Performance
 

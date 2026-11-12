@@ -43,7 +43,7 @@ test('shared ledger never exceeds target and release is idempotently bounded', (
   assert.equal(budget.snapshot().categories.fresh, 0);
 });
 
-test('sampling pressure shrinks target and bounds round-robin maintenance', () => {
+test('sustained pressure lowers the target to 90% of what is held, and stops on a client that frees nothing', () => {
   let now = 0;
   let evicted = 0;
   const budget = new MemoryBudget({
@@ -61,6 +61,7 @@ test('sampling pressure shrinks target and bounds round-robin maintenance', () =
   budget.sample({ availableBytes: 100, available: { available: true } });
   now = 5000;
   budget.sample({ availableBytes: 100, available: { available: true } });
-  assert.equal(budget.snapshot().target, 700);
-  assert.ok(evicted <= 32);
+  assert.equal(budget.snapshot().target, 900);
+  // The client reports evictions but frees no bytes, so reclaiming gives up on it.
+  assert.equal(evicted, 1);
 });

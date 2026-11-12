@@ -68,7 +68,11 @@ You rarely construct one yourself. The cache builds it for you from the options 
 </ParamField>
 
 <ParamField path="levels.L1.maxMemory" type="MemoryLimit" default="20%">
-  Hard ceiling shared by built-in stores in one process. Percentages resolve against effective host or container memory.
+  Hard ceiling shared by built-in stores in one process. Percentages resolve against effective host or container memory. A value above 75% of effective memory is lowered to 75%, with a `LAZY_LAYERS_MAX_MEMORY` warning.
+</ParamField>
+
+<ParamField path="levels.L1.maxProcessMemory" type="MemoryLimit">
+  Resident memory (RSS) the whole process should stay under. Above 90% of it the cache shrinks; above 100% it also refuses new L1 writes. Unlike `maxMemory`, this reacts to everything the process holds.
 </ParamField>
 
 <ParamField path="levels.L1.minMemory" type="MemoryLimit">
@@ -76,7 +80,7 @@ You rarely construct one yourself. The cache builds it for you from the options 
 </ParamField>
 
 <ParamField path="levels.L1.autoEvict.enabled" type="boolean" default="true">
-  Samples runtime and Linux pressure signals and shrinks or gradually recovers the active target. Disabling sampling does not disable byte enforcement.
+  Samples free memory, Linux pressure, the V8 heap and RSS every 5 seconds, and shrinks or gradually recovers the active target. Disabling it stops the periodic sampling only: writes still evict to fit `maxEntries` and `maxMemory`, and still check the V8 heap, starting sampling again if it nears its limit. See [memory limits and pressure](/docs/concepts/eviction#memory-limits-and-pressure).
 </ParamField>
 
 <ParamField path="levels.L1.admission" type="{ enabled?: boolean; maxEntryBytes?: number }">

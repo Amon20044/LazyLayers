@@ -23,11 +23,13 @@ test('synthetic critical pressure evicts L1 entries and blocks new admissions', 
   }
 
   const before = store.stats();
-  assert.ok(before.retainedBytes > 28_000);
+  const held = budget.accountedBytes;
+  assert.ok(held > 28_000);
 
   const pressured = budget.sample(signal(4_000));
   assert.equal(pressured.pressureState, 'critical');
-  assert.equal(pressured.target, 28_000);
+  // Critical memory keeps 70% of what was held, not 70% of the cap.
+  assert.equal(pressured.target, Math.floor(held * 0.7));
   assert.ok(pressured.accountedBytes <= pressured.target);
   assert.ok(store.stats().entries < before.entries);
   assert.equal(budget.permitsPromotion(1), false);
@@ -62,17 +64,17 @@ test('synthetic sustained pressure and recovery use hysteresis instead of flappi
   now = 100;
   const pressured = budget.sample(signal(10_000, 10));
   assert.equal(pressured.pressureState, 'pressure');
-  assert.equal(pressured.target, 70_000);
-  assert.ok(evictions.length <= 32);
+  assert.equal(pressured.target, 90_000);
+  assert.equal(evictions.length, 10);
 
   now = 150;
   budget.sample(signal(90_000));
-  assert.equal(budget.snapshot().target, 70_000);
+  assert.equal(budget.snapshot().target, 90_000);
 
   now = 250;
   const recovering = budget.sample(signal(90_000));
   assert.equal(recovering.pressureState, 'normal');
-  assert.equal(recovering.target, 75_000);
+  assert.equal(recovering.target, 95_000);
 });
 
 test('synthetic pressure can evict fail-safe snapshots from the shared byte budget', async () => {

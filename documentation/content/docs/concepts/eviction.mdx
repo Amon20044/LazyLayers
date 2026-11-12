@@ -1,6 +1,6 @@
 ---
 title: "Eviction and value modes"
-description: "Choose how L1 decides what to evict (LRU, SIEVE, FIFO or your own policy) and whether it stores copies or objects."
+description: "How L1 decides what to evict (S3-FIFO by default, or LRU, SIEVE, FIFO or your own policy), how it stays within memory limits, and whether it stores copies or objects."
 icon: "sliders"
 ---
 
@@ -95,6 +95,48 @@ const cache = createCache({
 In `reference` mode, treat returned values as read-only. Outside production they are deep-frozen by default, so a modification throws where it happens instead of silently changing what every other caller reads. Set `freezeValues: true` to keep freezing in production, or `false` to turn it off.
 
 Values that reach L1 from L2 or a peer are decoded once, on the way in, and stored as objects.
+
+## Memory limits and pressure
+
+Eviction is always on. A write that does not fit evicts the entries the policy values least until it does; you never have to delete entries to make room, and turning settings off cannot stop it. Two limits apply to every write:
+
+- `maxEntries`, a count (1,000 by default).
+- `maxMemory`, the bytes all built-in stores in the process may hold together (20% of effective memory by default; effective memory is the container limit, or host memory). Encoded values are charged their exact size; reference-mode values are charged a size estimate.
+
+The budget also watches the process, every 5 seconds by default:
+
+| Signal | Pressure | Critical |
+| --- | --- | --- |
+| Free memory, as a share of effective memory | under 15% | under 5% |
+| Linux memory stall (PSI `some avg10`) | 10% or more | 50% or more |
+| V8 heap, as a share of its limit | 85% or more | 95% or more |
+| RSS, as a share of `maxProcessMemory` (when set) | 90% or more | 100% or more |
+
+- **Pressure** that lasts 5 seconds lowers the target to 90% of what the caches hold, once per sample, for as long as it lasts. Writes are still stored, by evicting older entries, so the cache keeps working while it shrinks.
+- **Critical** acts at once: the target drops to 70% of what the caches hold, once per sample, and new L1 writes and promotions are refused until it passes.
+- Evicting starts with fail-safe snapshots, which are read only when a loader fails, then live entries. It runs in slices of 1,024 evictions that yield to the event loop between them.
+- After 30 seconds without pressure, the target grows back by 5% of `maxMemory` per sample.
+- Bookkeeping, such as loads in flight and invalidation state, has its own fixed caps and is not refused under pressure, so reads and loads keep working.
+
+Some mistakes are caught for you:
+
+- A `maxMemory` above 75% of effective memory, such as `'100%'` or a size larger than the container, is lowered to 75%, with a `LAZY_LAYERS_MAX_MEMORY` warning.
+- Writes check the V8 heap every 1,024 reservations or 4 MiB. A burst of writes between samples cannot exhaust the heap, and this works even with `autoEvict: { enabled: false }`, which only stops the periodic sampling.
+- More than 1,000 caches on one budget produce a `LAZY_LAYERS_MANY_CACHES` warning. That usually means a cache is created per request and never closed.
+
+`maxMemory` bounds what the cache holds, not the process. To keep the whole process under a limit, set `maxProcessMemory`; the cache then shrinks as RSS approaches it, whatever is using the memory.
+
+```js
+const cache = createCache({
+  levels: {
+    L1: {
+      maxEntries: 100_000,
+      maxMemory: '512MiB', // what the cache may hold
+      maxProcessMemory: '85%', // shrink the cache as the process nears 85% of the container
+    },
+  },
+})
+```
 
 ## Expiry and fail-safe
 
