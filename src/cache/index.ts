@@ -83,6 +83,7 @@ export type {
   MemoryBudgetOptions,
   MemoryBudgetSnapshot,
   MemoryCategory,
+  PressureCause,
   MemoryLimit,
 } from './memoryBudget.js';
 export { readMemorySignals, resolveEffectiveMemory } from './memorySignals.js';

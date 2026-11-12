@@ -161,7 +161,7 @@ export class MemoryStore<K extends CacheKey, V>
   /** Stored bytes (`encoded` mode) or the values themselves (`reference` mode). */
   private readonly table: SlotTable<K, unknown>;
   /** Uncompressed size of each entry, or 0 when unknown. */
-  private originalBytes: Float64Array;
+  private originalBytes: Uint32Array;
   /** 1 when the slot's bytes are known to be well formed; see {@link storeTrustedEncoded}. */
   private trusted: Uint8Array;
   /** The admission sketch counter of each resident key, so hits do not hash the key again. */
@@ -209,7 +209,7 @@ export class MemoryStore<K extends CacheKey, V>
 
     const createPolicy = resolveEvictionPolicy(l1?.policy);
     this.table = new SlotTable<K, unknown>(this.maxEntries, (capacity) => this.growSlots(capacity));
-    this.originalBytes = new Float64Array(this.table.capacity);
+    this.originalBytes = new Uint32Array(this.table.capacity);
     this.trusted = new Uint8Array(this.table.capacity);
     this.sketchSlots = new Uint16Array(this.table.capacity);
     this.policy = createPolicy(this.table.capacity);
@@ -830,7 +830,7 @@ export class MemoryStore<K extends CacheKey, V>
 
   private growSlots(capacity: number): void {
     this.policy.resize(capacity);
-    const originalBytes = new Float64Array(capacity);
+    const originalBytes = new Uint32Array(capacity);
     originalBytes.set(this.originalBytes);
     this.originalBytes = originalBytes;
     const trusted = new Uint8Array(capacity);
@@ -889,11 +889,15 @@ function validateValueMode(mode: L1ValueMode | undefined): L1ValueMode {
 function sharedBudgetFor(options: CacheOptions): MemoryBudget {
   const l1 = options.levels?.L1;
   const configured =
-    l1?.maxMemory !== undefined || l1?.minMemory !== undefined || l1?.autoEvict !== undefined;
+    l1?.maxMemory !== undefined ||
+    l1?.minMemory !== undefined ||
+    l1?.autoEvict !== undefined ||
+    l1?.maxProcessMemory !== undefined;
   if (!configured) return getDefaultMemoryBudget();
   return getDefaultMemoryBudget({
     maxMemory: l1?.maxMemory ?? '20%',
     minMemory: l1?.minMemory,
+    maxProcessMemory: l1?.maxProcessMemory,
     sampleIntervalMs: l1?.autoEvict?.enabled === false ? 0 : undefined,
   });
 }
@@ -906,14 +910,26 @@ function validateMaxEntries(value: number): number {
 }
 
 function validateMaxEntryBytes(value: number | undefined): number | undefined {
-  if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) {
-    throw new RangeError('L1 admission.maxEntryBytes must be a positive safe integer');
+  if (
+    value !== undefined &&
+    (!Number.isSafeInteger(value) || value < 1 || value > MAX_TRACKED_BYTES)
+  ) {
+    throw new RangeError('L1 admission.maxEntryBytes must be a positive integer of at most 4 GiB');
   }
   return value;
 }
 
+/** Largest size the per-slot byte counters hold. */
+const MAX_TRACKED_BYTES = 0xffff_ffff;
+
+/** A known uncompressed size, or 0 (unknown) when absent, invalid or too large to track. */
 function validOriginalBytes(value: number | undefined): number {
-  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : 0;
+  return value !== undefined &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= MAX_TRACKED_BYTES
+    ? value
+    : 0;
 }
 
 function remainingMs(expiresAt: number): number {

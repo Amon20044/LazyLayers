@@ -27,6 +27,14 @@ export interface CacheLevelOptions {
     | `${number}%`
     | `${number}${'B' | 'KB' | 'MB' | 'GB' | 'KiB' | 'MiB' | 'GiB'}`;
   autoEvict?: { enabled?: boolean };
+  /**
+   * L1 only. Resident memory the whole process should stay under; the shared
+   * budget shrinks the cache as the process approaches it. See `MemoryBudget`.
+   */
+  maxProcessMemory?:
+    | number
+    | `${number}%`
+    | `${number}${'B' | 'KB' | 'MB' | 'GB' | 'KiB' | 'MiB' | 'GiB'}`;
   admission?: { enabled?: boolean; maxEntryBytes?: number };
   /** Independent L1/L2 write representation; omitted means the package default. */
   codec?: CacheCodecOptions;

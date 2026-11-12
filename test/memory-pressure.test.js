@@ -189,3 +189,67 @@ test('peer priming under pressure removes obsolete L1 state without installing t
   await cache.close();
   l1.close();
 });
+
+const processSignal = (extra) => ({
+  effectiveBytes: 1_000_000_000,
+  availableBytes: 900_000_000,
+  psiSomeAvg10: 0,
+  available: { effectiveBytes: true, availableBytes: true, psiSomeAvg10: true },
+  ...extra,
+});
+
+test('a V8 heap near its limit puts the budget under pressure, and close to it critical', () => {
+  const budget = new MemoryBudget({
+    maxMemory: 100_000,
+    sampleIntervalMs: 0,
+    pressureWindowMs: 0,
+  });
+  try {
+    const calm = budget.sample(processSignal({ heapUsedBytes: 400, heapLimitBytes: 1000 }));
+    assert.equal(calm.pressureState, 'normal');
+    assert.deepEqual(calm.pressureCauses, []);
+
+    const pressed = budget.sample(processSignal({ heapUsedBytes: 880, heapLimitBytes: 1000 }));
+    assert.equal(pressed.pressureState, 'pressure');
+    assert.deepEqual(pressed.pressureCauses, ['heap']);
+    assert.ok(pressed.target < 100_000);
+
+    const critical = budget.sample(processSignal({ heapUsedBytes: 960, heapLimitBytes: 1000 }));
+    assert.equal(critical.pressureState, 'critical');
+    assert.deepEqual(critical.pressureCauses, ['heap']);
+  } finally {
+    budget.close();
+  }
+});
+
+test('maxProcessMemory shrinks the cache as the whole process approaches it', () => {
+  const budget = new MemoryBudget({
+    maxMemory: 100_000,
+    maxProcessMemory: 1_000_000,
+    sampleIntervalMs: 0,
+    pressureWindowMs: 0,
+  });
+  try {
+    assert.equal(budget.maxProcessMemory, 1_000_000);
+    assert.equal(budget.sample(processSignal({ rssBytes: 500_000 })).pressureState, 'normal');
+    const pressed = budget.sample(processSignal({ rssBytes: 920_000 }));
+    assert.equal(pressed.pressureState, 'pressure');
+    assert.deepEqual(pressed.pressureCauses, ['process']);
+    const over = budget.sample(processSignal({ rssBytes: 1_100_000 }));
+    assert.equal(over.pressureState, 'critical');
+    assert.deepEqual(over.pressureCauses, ['process']);
+  } finally {
+    budget.close();
+  }
+  assert.throws(
+    () => new MemoryBudget({ maxMemory: 1_000, maxProcessMemory: 'lots' }),
+    /Invalid memory limit/,
+  );
+});
+
+test('an entry limit above 4 GiB is rejected at configuration time', () => {
+  assert.throws(
+    () => new MemoryStore({ levels: { L1: { admission: { maxEntryBytes: 2 ** 33 } } } }),
+    /at most 4 GiB/,
+  );
+});

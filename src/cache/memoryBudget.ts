@@ -8,6 +8,13 @@ export type MemoryLimit =
 export interface MemoryBudgetOptions {
   maxMemory: MemoryLimit;
   minMemory?: MemoryLimit;
+  /**
+   * Resident memory (RSS) the whole process should stay under. Above 90% of it
+   * the budget enters pressure and shrinks; above 100% it is critical. Unlike
+   * `maxMemory`, which bounds what the cache stores, this reacts to everything
+   * the process holds. Optional; percentages are of effective memory.
+   */
+  maxProcessMemory?: MemoryLimit;
   memory?: MemorySignalReader;
   sampleIntervalMs?: number;
   pressureWindowMs?: number;
@@ -21,6 +28,12 @@ export interface MemoryBudgetSnapshot {
   target: number;
   accountedBytes: number;
   pressureState: 'normal' | 'pressure' | 'critical';
+  /**
+   * What the last sample found pressing: `budget` (accounted bytes over target
+   * or cap), `available` (little free memory), `psi` (kernel stall pressure),
+   * `heap` (V8 heap near its limit), `process` (RSS near `maxProcessMemory`).
+   */
+  pressureCauses: PressureCause[];
   categories: Record<string, number>;
   clients: number;
   signals: MemorySignals;
@@ -28,6 +41,15 @@ export interface MemoryBudgetSnapshot {
   admissions: number;
   failedAdmissions: number;
 }
+export type PressureCause = 'budget' | 'available' | 'psi' | 'heap' | 'process';
+
+/** Heap use, as a share of V8's heap limit, at which the budget enters pressure. */
+const HEAP_PRESSURE_RATIO = 0.85;
+/** Heap use at which the budget is critical: close to an out-of-memory crash. */
+const HEAP_CRITICAL_RATIO = 0.95;
+/** Share of `maxProcessMemory` at which the budget enters pressure. */
+const PROCESS_PRESSURE_RATIO = 0.9;
+
 export interface MemoryBudgetClient {
   evictOne: () => boolean;
 }
@@ -59,6 +81,9 @@ function parseLimit(value: MemoryLimit, capacity: number): number {
 export class MemoryBudget {
   readonly hardCap: number;
   readonly minMemory?: number;
+  /** RSS ceiling for the whole process, when configured. */
+  readonly maxProcessMemory?: number;
+  private causes: PressureCause[] = [];
   private target: number;
   private used = 0;
   private readonly categories = new Map<string, number>();
@@ -99,6 +124,13 @@ export class MemoryBudget {
       (this.minMemory <= 0 || !Number.isInteger(this.minMemory) || this.minMemory > this.hardCap)
     )
       throw new RangeError('minMemory must be a positive integer no greater than maxMemory');
+    if (options.maxProcessMemory !== undefined) {
+      const limit = Math.floor(parseLimit(options.maxProcessMemory, capacity));
+      if (!Number.isFinite(limit) || limit <= 0) {
+        throw new RangeError('maxProcessMemory must resolve to a positive number of bytes');
+      }
+      this.maxProcessMemory = limit;
+    }
     this.target = this.hardCap;
   }
 
@@ -148,11 +180,35 @@ export class MemoryBudget {
     const ratio = available !== undefined && capacity > 0 ? available / capacity : undefined;
     const psiCritical = this.signals.psiSomeAvg10 !== undefined && this.signals.psiSomeAvg10 >= 50;
     const psiPressure = this.signals.psiSomeAvg10 !== undefined && this.signals.psiSomeAvg10 >= 10;
-    const critical =
-      this.used > this.hardCap || (ratio !== undefined && ratio < 0.05) || psiCritical;
-    const pressured =
-      !critical &&
-      (this.used > this.target || (ratio !== undefined && ratio < 0.15) || psiPressure);
+    const { heapUsedBytes, heapLimitBytes, rssBytes } = this.signals;
+    const heapRatio =
+      heapUsedBytes !== undefined && heapLimitBytes !== undefined && heapLimitBytes > 0
+        ? heapUsedBytes / heapLimitBytes
+        : undefined;
+    const processRatio =
+      this.maxProcessMemory !== undefined && rssBytes !== undefined
+        ? rssBytes / this.maxProcessMemory
+        : undefined;
+
+    const criticalCauses: PressureCause[] = [];
+    if (this.used > this.hardCap) criticalCauses.push('budget');
+    if (ratio !== undefined && ratio < 0.05) criticalCauses.push('available');
+    if (psiCritical) criticalCauses.push('psi');
+    if (heapRatio !== undefined && heapRatio >= HEAP_CRITICAL_RATIO) criticalCauses.push('heap');
+    if (processRatio !== undefined && processRatio >= 1) criticalCauses.push('process');
+
+    const pressureCauses: PressureCause[] = [];
+    if (this.used > this.target) pressureCauses.push('budget');
+    if (ratio !== undefined && ratio < 0.15) pressureCauses.push('available');
+    if (psiPressure) pressureCauses.push('psi');
+    if (heapRatio !== undefined && heapRatio >= HEAP_PRESSURE_RATIO) pressureCauses.push('heap');
+    if (processRatio !== undefined && processRatio >= PROCESS_PRESSURE_RATIO) {
+      pressureCauses.push('process');
+    }
+
+    const critical = criticalCauses.length > 0;
+    const pressured = !critical && pressureCauses.length > 0;
+    this.causes = critical ? criticalCauses : pressureCauses;
     if (critical) {
       this.state = 'critical';
       this.target = Math.max(this.minMemory ?? 1, Math.floor(this.target * 0.7));
@@ -210,6 +266,7 @@ export class MemoryBudget {
       target: this.target,
       accountedBytes: this.used,
       pressureState: this.state,
+      pressureCauses: [...this.causes],
       categories: Object.fromEntries(this.categories),
       clients: this.clients.length,
       signals: this.signals,
