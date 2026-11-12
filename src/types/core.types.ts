@@ -243,6 +243,16 @@ export interface AtomicPublishStore<K extends CacheKey = CacheKey> {
     buffer: Uint8Array,
     options?: CacheOptions | number,
   ): Promise<AtomicPublicationResult>;
+  /**
+   * Optional: `publishIfOwner`, also releasing the lease in the same
+   * operation when it is owned. Saves the separate release of every load.
+   */
+  publishAndRelease?(
+    key: K,
+    token: string,
+    buffer: Uint8Array,
+    options?: CacheOptions | number,
+  ): Promise<AtomicPublicationResult>;
 }
 
 /** Options for a single page of read-only store introspection (observability). */

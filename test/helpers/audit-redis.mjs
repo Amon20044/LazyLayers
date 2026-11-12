@@ -133,7 +133,9 @@ export class AuditRedis {
       this.values.delete(keys[1]);
       return deleted;
     }
-    const lockIndex = name === 'lazyLayersPublishIfOwnerV1' ? 1 : 0;
+    const publishes =
+      name === 'lazyLayersPublishIfOwnerV1' || name === 'lazyLayersPublishAndReleaseV1';
+    const lockIndex = publishes ? 1 : 0;
     const lock = this.live(keys[lockIndex]);
     if (!lock || String(lock.value) !== String(argv[0])) return 0;
     if (name === 'lazyLayersReleaseLockV1') {
@@ -144,11 +146,12 @@ export class AuditRedis {
       lock.expiresAt = Date.now() + Number(argv[1]);
       return 1;
     }
-    if (name === 'lazyLayersPublishIfOwnerV1') {
+    if (publishes) {
       this.values.set(keys[0], {
         value: Buffer.from(argv[1]),
         expiresAt: Date.now() + Number(argv[2]),
       });
+      if (name === 'lazyLayersPublishAndReleaseV1') this.values.delete(keys[1]);
       return 1;
     }
     throw new Error(`Unexpected Redis script ${name}`);

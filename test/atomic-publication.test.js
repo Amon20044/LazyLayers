@@ -75,6 +75,11 @@ class ScriptRedis {
     if (name === 'lazyLayersPublishIfOwnerV1') {
       return this.publish(keys[0], keys[1], argv[0], argv[1], argv[2]);
     }
+    if (name === 'lazyLayersPublishAndReleaseV1') {
+      const published = await this.publish(keys[0], keys[1], argv[0], argv[1], argv[2]);
+      if (published === 1) await this.release(keys[1], argv[0]);
+      return published;
+    }
     if (name === 'lazyLayersGetSnapshotV1') {
       return this.snapshot(keys[0]);
     }
@@ -238,7 +243,7 @@ test('RedisStore registers cached scripts and keeps data/lease keys in one slot'
   const redis = new ScriptRedis();
   const store = new RedisStore(redis, { prefix: 'atomic:' });
 
-  assert.equal(redis.defineCalls.length, 6);
+  assert.equal(redis.defineCalls.length, 7);
   await store.acquireLock('seat:1', 'owner', 1_000);
   const result = await store.publishIfOwner('seat:1', 'owner', serialize({ held: true }), 500);
 
@@ -403,4 +408,21 @@ test('HybridCache never promotes or broadcasts a fill rejected by the ownership 
   assert.equal(events.includes('set'), false);
   assert.equal(await cache.get('seat:1'), undefined);
   await cache.close();
+});
+
+test('a load publishes and releases its lease in one Redis operation', async () => {
+  const redis = new ScriptRedis();
+  const store = new RedisStore(redis, { prefix: 'atomic:' });
+  const cache = createCache({ l2: store, logging: { enabled: false } });
+  try {
+    assert.deepEqual(await cache.getOrSet('seat:1', async () => ({ held: true })), { held: true });
+    const scripts = redis.scriptCalls.map(({ name }) => name);
+    assert.ok(scripts.includes('lazyLayersPublishAndReleaseV1'));
+    assert.equal(scripts.includes('lazyLayersPublishIfOwnerV1'), false);
+    assert.equal(scripts.includes('lazyLayersReleaseLockV1'), false);
+    // The lease is gone: another load can take it at once.
+    assert.equal(await store.acquireLock('seat:1', 'next', 1_000), true);
+  } finally {
+    await cache.close();
+  }
 });
