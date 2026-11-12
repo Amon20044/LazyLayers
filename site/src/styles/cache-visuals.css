@@ -112,8 +112,8 @@
 @media (max-width: 480px) {
   .nav__inner { gap: 8px; }
   .nav__cta { gap: 6px; }
-  .nav__cta .btn--start { font-size: 11px; padding-inline: 12px; }
-  .nav__cta .btn--start > span { display: none; }
+  .nav__cta .btn--primary { font-size: 11px; padding-inline: 12px; }
+  .nav__cta .btn--primary > span { display: none; }
   .cv-map { grid-template-columns: 1fr; padding-inline: 24px; gap: 30px; }
   .cv-hub { grid-area: auto; width: 230px; }
   .cv-story { padding-bottom: 22px; }
@@ -140,12 +140,6 @@
 .hero__release:hover { color: var(--text); }
 .hero__release-dot { width: 6px; height: 6px; background: var(--hero-accent); border-radius: 50%; }
 .hero__release > span:last-child { margin-left: 4px; color: var(--hero-accent); }
-.btn--start { background: #d3f15d; color: #1b230b; box-shadow: 0 6px 24px -12px #d3f15d80; border-color: #d3f15d; }
-.btn--start:hover { background: #e1fa84; border-color: #e1fa84; box-shadow: 0 8px 30px -12px #d3f15d90; }
-.hero__actions .btn--start { min-height: 50px; padding-inline: 24px; font-size: 14px; gap: 26px; }
-.hero__docs { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; color: var(--text-muted); font-size: 13px; }
-.hero__docs:hover { color: var(--text); }
-.hero__docs span { color: var(--hero-accent); }
 .hero__copy { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 68px; margin-left: 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--text-muted); cursor: pointer; font: 10px var(--ff-mono); transition: color .2s, border-color .2s, background .2s; }
 .hero__copy:hover, .hero__copy.is-done { color: var(--hero-accent); border-color: var(--hero-accent); }
 .hero__reassurance { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 0; font-size: 10px; color: var(--text-dim); }
@@ -178,8 +172,7 @@
   .hero__title em { font-size: .83em; }
   .hero__lead { font-size: 15px; line-height: 1.7; }
   .hero__actions { gap: 8px; }
-  .hero__actions .btn--start { padding-inline: 18px; gap: 18px; }
-  .hero__docs { font-size: 12px; padding-inline: 8px; }
+  .hero__actions .btn--lg { padding-inline: 18px; }
   .hero__install { width: 100%; gap: 8px; padding-left: 10px; font-size: 10px; }
   .hero__copy { margin-left: auto; min-width: 58px; }
   .hero__visual .cv-caption { padding-inline: 14px; font-size: 7px; }
@@ -224,7 +217,6 @@
 :root[data-theme='light'] .cv-chart-dot { fill: #536b10; }
 
 /* Shared accents continue through the data, transport and closing sections. */
-.btn--primary { background: #d3f15d; border-color: #d3f15d; color: #1b230b; }
 .eyebrow::before { background: var(--hero-accent); box-shadow: none; }
 
 .cta { border: 0; border-radius: 0; background: none; box-shadow: none; }

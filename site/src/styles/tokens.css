@@ -37,8 +37,10 @@
   --text-faint:    #62636F;
 
   /* Inverted pair for solid buttons */
-  --btn-solid-bg:   #FFFFFF;
-  --btn-solid-fg:   #08080A;
+  --btn-primary-bg:    #D3F15D;
+  --btn-primary-hover: #E1FA84;
+  --btn-primary-fg:    #1B230B;
+  --btn-primary-glow:  rgba(211, 241, 93, 0.55);
 
   --grid-line:     rgba(255, 255, 255, 0.028);
   --aurora-alpha:  0.5;
@@ -111,8 +113,7 @@
   --text-dim:      #64646F;
   --text-faint:    #8A8A95;
 
-  --btn-solid-bg:  #0B0B10;
-  --btn-solid-fg:  #FFFFFF;
+  --btn-primary-glow:  rgba(83, 107, 16, 0.35);
 
   --grid-line:     rgba(9, 9, 14, 0.045);
   --aurora-alpha:  0.28;
@@ -131,7 +132,7 @@
     --surface-2: #EFEFF3; --surface-3: #E7E7ED;
     --line: rgba(9,9,14,0.10); --line-strong: rgba(9,9,14,0.18); --line-faint: rgba(9,9,14,0.05);
     --text: #0B0B10; --text-muted: #4B4B58; --text-dim: #64646F; --text-faint: #8A8A95;
-    --btn-solid-bg: #0B0B10; --btn-solid-fg: #FFFFFF;
+    --btn-primary-glow: rgba(83, 107, 16, 0.35);
     --grid-line: rgba(9,9,14,0.045); --aurora-alpha: 0.28;
     --grad-text: linear-gradient(180deg, #0B0B10 20%, #4B4B58 100%);
     color-scheme: light;

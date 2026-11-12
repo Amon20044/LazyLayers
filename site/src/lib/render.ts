@@ -97,8 +97,8 @@ export function cloudflareSection(): string {
       <h2 id="cloudflare-title">Global KV storage.<br><span>A complete cache read path.</span></h2>
       <p>The same cache API in Hono on Workers, Hono on Node.js, or any Node.js server. Cloudflare stores the shared values. LazyLayers adds lazy loads, local dedupe, compact encoding, TTLs, pattern deletion and invalidation messages.</p>
       <div class="cf-actions">
-        <a class="btn btn--primary btn--sm" href="/docs/setups/cloudflare-kv">Build with Cloudflare KV <span aria-hidden="true">→</span></a>
-        <a class="cf-source" href="https://developers.cloudflare.com/kv/concepts/how-kv-works/" target="_blank" rel="noopener">Cloudflare KV docs ↗</a>
+        <a class="btn btn--primary btn--lg" href="/docs/setups/cloudflare-kv">Set up Cloudflare KV <span class="btn__arrow" aria-hidden="true">→</span></a>
+        <a class="btn btn--secondary btn--lg" href="https://developers.cloudflare.com/kv/concepts/how-kv-works/" target="_blank" rel="noopener">KV docs ↗</a>
       </div>
     </div>
     <div class="cf-code" aria-label="Cloudflare Worker cache example">
