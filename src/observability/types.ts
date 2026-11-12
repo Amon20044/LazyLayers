@@ -246,6 +246,7 @@ export interface ObservabilityCounters {
   loaderTimeout: number;
   inflightReuse: number;
   inflightBypass: number;
+  earlyRefresh: number;
   staleHit: number;
   negativeSet: number;
   l2Error: number;

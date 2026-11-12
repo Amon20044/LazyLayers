@@ -66,6 +66,9 @@ export function renderPrometheus(
     { labels: { kind: 'reuse' }, value: c.inflightReuse },
     { labels: { kind: 'bypass' }, value: c.inflightBypass },
   ]);
+  counter('early_refresh_total', 'Background reloads started before expiry (earlyRefresh)', [
+    { value: c.earlyRefresh },
+  ]);
   counter('stale_hits_total', 'Stale values served (fail-safe)', [{ value: c.staleHit }]);
   counter('negative_cached_total', 'Negative entries stored', [{ value: c.negativeSet }]);
   counter('l2_total', 'L2 resilience events', [

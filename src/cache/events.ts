@@ -13,6 +13,8 @@ export type CacheEvent =
   | { type: 'loader:timeout'; key: CacheKey; timeoutMs: number }
   | { type: 'inflight:reuse'; key: CacheKey }
   | { type: 'inflight:bypass'; key: CacheKey; reason: string }
+  /** A `getOrSet` hit passed the key's `earlyRefresh` time and started a background reload. */
+  | { type: 'refresh:early'; key: CacheKey }
   | {
       type: 'stale:hit';
       key: CacheKey;

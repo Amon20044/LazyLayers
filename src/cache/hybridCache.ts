@@ -62,10 +62,12 @@ import {
 import type { CacheEvent, CacheEventHandler } from './events.js';
 import { coarseNow } from '../memory/coarseClock.js';
 import {
+  deferRefresh,
   MemoryStore,
   type MemoryStoreStats,
   type RemovalReason,
   removalListener,
+  setRefreshIn,
   storeReference,
   storeTrustedEncoded,
 } from './memoryStore.js';
@@ -139,6 +141,17 @@ type TrackedInflight<K extends CacheKey, V> = InflightEntry<K, V> & {
   bytes: number;
   followers: number;
 };
+
+/**
+ * Marks the options of an early refresh. Its load must not be satisfied by
+ * the cached entry it is replacing, so it skips the rechecks of ordinary loads.
+ */
+const EARLY_REFRESH: unique symbol = Symbol('lazy-layers.earlyRefresh');
+type RefreshingOptions = CacheOptions & { [EARLY_REFRESH]?: boolean };
+
+function isEarlyRefresh(options: CacheOptions): boolean {
+  return (options as RefreshingOptions)[EARLY_REFRESH] === true;
+}
 
 export interface HybridCacheResilienceOptions {
   l2CircuitBreaker?: CircuitBreakerOptions;
@@ -637,6 +650,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     await this.writeL1(storageKey, value, options, encodedL1);
+    this.recordRefreshTime(storageKey, options);
     if (!this.isCurrent(guard)) {
       await this.discardObsoleteL1(storageKey);
       return false;
@@ -839,6 +853,27 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     validateCacheBudgets(options);
     const coalesce = !this.inflightDisabled(options);
 
+    // A synchronous L1 hit needs no coordination. It is served even while the
+    // key is being refreshed early: callers keep the current value until the
+    // new one lands.
+    const local = this.syncL1;
+    if (
+      local !== undefined &&
+      this.invalidationTrusted &&
+      this.versionedCacheSafe() &&
+      !this.hasNegative(key)
+    ) {
+      const value = local.getSync(this.toStorageKey(key));
+      if (value !== undefined) {
+        const refreshAt = local.lastReadRefreshAt;
+        this.recordL1Hit(key, value, local.lastReadBuffer);
+        if (refreshAt !== 0 && coalesce && refreshAt <= coarseNow()) {
+          this.refreshEarly(key, loader, options);
+        }
+        return value;
+      }
+    }
+
     // A read or load already in progress for this key: share it.
     if (coalesce && this.inflight.size !== 0) {
       const existing = this.inflight.get(key);
@@ -851,21 +886,6 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           this.reportInflightReuse(key);
           return this.joinInflight(key, existing, options);
         }
-      }
-    }
-
-    // A synchronous L1 hit needs no coordination.
-    const local = this.syncL1;
-    if (
-      local !== undefined &&
-      this.invalidationTrusted &&
-      this.versionedCacheSafe() &&
-      !this.hasNegative(key)
-    ) {
-      const value = local.getSync(this.toStorageKey(key));
-      if (value !== undefined) {
-        this.recordL1Hit(key, value, local.lastReadBuffer);
-        return value;
       }
     }
 
@@ -978,25 +998,80 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return stale;
   }
 
+  /**
+   * Reload a key whose L1 entry has passed its early-refresh time, in the
+   * background, while callers keep reading the current value. The reload is
+   * the key's in-flight load, so there is one at a time and callers that miss
+   * L1 meanwhile join it. When it does not replace the entry, because the
+   * loader failed or found nothing, the next attempt waits until halfway to
+   * expiry instead of the next hit.
+   */
+  private refreshEarly(key: K, loader: CacheLoader<V>, options: CacheOptions): void {
+    if (this.closed || this.inflight.has(key)) return;
+    const bytes = this.reserveInflight(key);
+    if (bytes === undefined) return;
+    const storageKey = this.toStorageKey(key);
+    const entry: TrackedInflight<K, V> = {
+      key,
+      promise: undefined as unknown as Promise<V | undefined>,
+      bytes,
+      followers: 0,
+      startedAt: Date.now(),
+      expiresAt: this.getInflightExpiresAt(options),
+    };
+    const refreshOptions: RefreshingOptions = { ...options, [EARLY_REFRESH]: true };
+    const promise = Promise.resolve()
+      .then(() => this.loadWithDistributedLock(key, loader, refreshOptions))
+      .finally(() => {
+        if (this.inflight.get(key) === entry) this.removeInflight(key);
+        this.releaseFollowers(entry);
+        if (!this.closed) this.syncL1?.[deferRefresh](storageKey);
+      });
+    entry.promise = promise;
+    this.inflight.set(key, entry);
+    if (this.hasEventListeners()) this.emit({ type: 'refresh:early', key });
+    promise.catch((error: unknown) => {
+      // Callers already have the current value; loader events report the failure.
+      this.log.debug('early refresh failed', { key, error });
+    });
+  }
+
+  /**
+   * Record when the L1 entry just written under `storageKey` should be
+   * refreshed early: after `earlyRefresh` of the value's lifetime, which is
+   * the L2 TTL when there is an L2 and the L1 TTL otherwise. `remainingMs`,
+   * for a value read from L2, is how long it has left there, so its age counts.
+   */
+  private recordRefreshTime(storageKey: K, options: CacheOptions, remainingMs?: number): void {
+    const fraction = options.earlyRefresh ?? this.options.earlyRefresh;
+    const local = this.syncL1;
+    if (fraction === undefined || local === undefined) return;
+    const lifetimeMs = this.resolveTtlMs(options, this.l2 ? 'L2' : 'L1');
+    const delayMs =
+      remainingMs === undefined ? lifetimeMs * fraction : remainingMs - lifetimeMs * (1 - fraction);
+    local[setRefreshIn](storageKey, delayMs);
+  }
+
+  /** The TTL a write with `options` uses on `level`: per call, then the cache's, then the default. */
+  private resolveTtlMs(options: CacheOptions, level: 'L1' | 'L2'): number {
+    const own = this.options;
+    return (
+      options.levels?.[level]?.ttlMs ??
+      options.ttlMs ??
+      own.levels?.[level]?.ttlMs ??
+      own.ttlMs ??
+      DEFAULT_CACHE_TTL_MS
+    );
+  }
+
   /** Scale this write's TTLs by one random factor when `ttlJitter` is set. */
   private withTtlJitter(options: CacheOptions): CacheOptions {
     const jitter = options.ttlJitter ?? this.options.ttlJitter;
     if (jitter === undefined || jitter === 0) return options;
     const factor = 1 + (Math.random() * 2 - 1) * jitter;
     const scale = (ttlMs: number): number => Math.max(1, Math.round(ttlMs * factor));
-    const own = this.options;
-    const l1 =
-      options.levels?.L1?.ttlMs ??
-      options.ttlMs ??
-      own.levels?.L1?.ttlMs ??
-      own.ttlMs ??
-      DEFAULT_CACHE_TTL_MS;
-    const l2 =
-      options.levels?.L2?.ttlMs ??
-      options.ttlMs ??
-      own.levels?.L2?.ttlMs ??
-      own.ttlMs ??
-      DEFAULT_CACHE_TTL_MS;
+    const l1 = this.resolveTtlMs(options, 'L1');
+    const l2 = this.resolveTtlMs(options, 'L2');
     return {
       ...options,
       ttlJitter: 0,
@@ -1272,8 +1347,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       controller.signal.throwIfAborted();
       lease?.assertOwned();
       // Recheck both before and after queueing: another writer may fill the key.
-      const queuedCached = await this.get(key);
-      if (queuedCached !== undefined || this.hasNegative(key)) return queuedCached;
+      // An early refresh does not: the cached entry is the one it replaces.
+      const refreshing = isEarlyRefresh(options);
+      if (!refreshing) {
+        const queuedCached = await this.get(key);
+        if (queuedCached !== undefined || this.hasNegative(key)) return queuedCached;
+      }
       let releaseOrigin: (() => void) | undefined;
       try {
         if (this.originLoadEnabled(options)) {
@@ -1281,10 +1360,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         }
         controller.signal.throwIfAborted();
         lease?.assertOwned();
-        const admittedCached = await this.get(key);
-        controller.signal.throwIfAborted();
-        lease?.assertOwned();
-        if (admittedCached !== undefined || this.hasNegative(key)) return admittedCached;
+        if (!refreshing) {
+          const admittedCached = await this.get(key);
+          controller.signal.throwIfAborted();
+          lease?.assertOwned();
+          if (admittedCached !== undefined || this.hasNegative(key)) return admittedCached;
+        }
         const reservation = releaseOrigin;
         const guardedLoader: CacheLoader<V> = (context) =>
           Promise.resolve()
@@ -1420,6 +1501,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
             : this.tryEncodeForLayer(value, options, 'L1')
           : undefined;
         await this.writeL1(guard.storageKey, value, options, encodedL1);
+        this.recordRefreshTime(guard.storageKey, options);
         if (!this.invalidationTrusted || !this.isCurrent(guard)) {
           await this.discardObsoleteL1(guard.storageKey);
           return value;
@@ -1596,9 +1678,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         guard.signal = lease.controller.signal;
         try {
           // A previous owner may have filled L2 between our miss and acquisition.
-          const cached = await this.get(key);
-          if (cached !== undefined) return cached;
-          if (this.hasNegative(key)) return undefined;
+          // An early refresh does not look: the cached entry is the one it replaces.
+          if (!isEarlyRefresh(options)) {
+            const cached = await this.get(key);
+            if (cached !== undefined) return cached;
+            if (this.hasNegative(key)) return undefined;
+          }
           return await this.loadAndStore(
             key,
             loader,
@@ -1624,6 +1709,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         return this.loadAndStore(key, loader, options, guard, controller);
       }
       contended = true;
+      // Another owner is loading the key: an early refresh waits for its
+      // result like any other load, instead of loading it a second time.
+      if (isEarlyRefresh(options)) {
+        const waiting: RefreshingOptions = { ...options, [EARLY_REFRESH]: false };
+        options = waiting;
+      }
       const remainingMs = waitUntil - performance.now();
       if (remainingMs > 0) await sleep(Math.min(pollMs, remainingMs), controller.signal);
 
@@ -2331,6 +2422,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       };
     }
     await this.writeL1(storageKey, value, promotionOptions, encoded);
+    if (remaining !== undefined) this.recordRefreshTime(storageKey, options, remaining);
     return this.syncL1 !== undefined ? this.syncL1.hasSync(storageKey) : true;
   }
 
@@ -2858,6 +2950,14 @@ function validateCacheBudgets(options: CacheOptions): void {
     (!Number.isFinite(options.ttlJitter) || options.ttlJitter < 0 || options.ttlJitter >= 1)
   ) {
     throw new RangeError('ttlJitter must be a fraction from 0 up to, but not including, 1');
+  }
+  if (
+    options.earlyRefresh !== undefined &&
+    (!Number.isFinite(options.earlyRefresh) ||
+      options.earlyRefresh <= 0 ||
+      options.earlyRefresh >= 1)
+  ) {
+    throw new RangeError('earlyRefresh must be a fraction between 0 and 1, such as 0.8');
   }
   if (options.inflight) {
     assertBudget('inflight.maxEntries', options.inflight.maxEntries, true);

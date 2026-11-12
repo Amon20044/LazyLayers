@@ -22,6 +22,7 @@ function emptyCounters(): ObservabilityCounters {
     loaderTimeout: 0,
     inflightReuse: 0,
     inflightBypass: 0,
+    earlyRefresh: 0,
     staleHit: 0,
     negativeSet: 0,
     l2Error: 0,
@@ -218,6 +219,9 @@ export class ObservabilityCollector {
         break;
       case 'inflight:bypass':
         c.inflightBypass += 1;
+        break;
+      case 'refresh:early':
+        c.earlyRefresh += 1;
         break;
       case 'stale:hit':
         c.staleHit += 1;

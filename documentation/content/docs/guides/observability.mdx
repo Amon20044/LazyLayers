@@ -297,6 +297,7 @@ Metrics are exposed at `{route}/metrics`, so with the route above that is `/inte
 | `lazycache_l2_total` | counter | `kind` = `error`, `skipped` |
 | `lazycache_eventbus_total` | counter | `kind` = `publish_error`, `publish_skipped`, `received`, `duplicate`, `stale` |
 | `lazycache_set_broadcast_total` | counter | `kind` = `sent`, `skipped`, `received` |
+| `lazycache_early_refresh_total` | counter | none; background reloads started by `earlyRefresh` |
 | `lazycache_stale_hits_total` | counter | none |
 | `lazycache_hit_ratio` | gauge | none |
 | `lazycache_l1_entries` | gauge | none |
