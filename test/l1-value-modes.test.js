@@ -392,3 +392,31 @@ test('fail-safe snapshots come from L1 as values leave it, never from deletes', 
     }
   }
 });
+
+test('a full byte budget still admits new writes when fail-safe is on', async () => {
+  for (const valueMode of ['encoded', 'reference']) {
+    const memoryBudget = new MemoryBudget({ maxMemory: 64 * 1024, sampleIntervalMs: 0 });
+    const cache = new HybridCache({
+      memoryBudget,
+      logging: quiet,
+      levels: {
+        L1: { valueMode, freezeValues: false, maxEntries: 10_000, admission: { enabled: false } },
+      },
+      failSafe: { staleTtlMs: 60_000 },
+    });
+    try {
+      const value = (i) => ({ i, payload: 'x'.repeat(2_000) });
+      for (let i = 0; i < 200; i++) await cache.set(`k${i}`, value(i));
+      // Every recent write must be readable: evictions made to free bytes must
+      // actually free them, not turn them into fail-safe snapshots.
+      for (let i = 190; i < 200; i++) {
+        assert.deepEqual(await cache.get(`k${i}`), value(i), `${valueMode}: k${i} was rejected`);
+      }
+      const snapshot = memoryBudget.snapshot();
+      assert.ok(snapshot.accountedBytes <= snapshot.target, `${valueMode}: budget exceeded`);
+    } finally {
+      await cache.close();
+      memoryBudget.close();
+    }
+  }
+});

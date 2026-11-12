@@ -109,7 +109,17 @@ export const storeTrustedEncoded: unique symbol = Symbol('lazy-layers.storeTrust
 export const storeReference: unique symbol = Symbol('lazy-layers.storeReference');
 
 /** Why an entry left the store. */
-export type RemovalReason = 'expired' | 'evicted' | 'deleted' | 'replaced';
+/**
+ * Why an entry left the store.
+ *
+ * - `expired`: its TTL passed.
+ * - `evicted`: the policy chose it because the store held `maxEntries`.
+ * - `reclaimed`: it was removed to free bytes, for a write or under memory
+ *   pressure. Keeping a copy of it elsewhere would defeat the purpose.
+ * - `deleted`: removed on request (delete, invalidation, corrupt record).
+ * - `replaced`: overwritten by a new value for the same key.
+ */
+export type RemovalReason = 'expired' | 'evicted' | 'reclaimed' | 'deleted' | 'replaced';
 
 /**
  * Package-internal hook, called after an entry leaves for any reason except
@@ -208,7 +218,7 @@ export class MemoryStore<K extends CacheKey, V>
     if (this.admissionEnabled && this.memoryBudget.tryReserve(FREQUENCY_SKETCH_BYTES, 'metadata')) {
       this.sketch = new FrequencySketch();
     }
-    this.unregister = this.memoryBudget.register(() => this.evictOne());
+    this.unregister = this.memoryBudget.register(() => this.evictOne('reclaimed'));
   }
 
   /**
@@ -634,7 +644,7 @@ export class MemoryStore<K extends CacheKey, V>
 
     if (priorSlot !== 0) this.removeSlot(priorSlot, 'replaced');
     this.sweepExpired(EXPIRY_SWEEP_SLOTS_PER_WRITE);
-    if (table.size >= this.maxEntries && !this.evictOne()) {
+    if (table.size >= this.maxEntries && !this.evictOne('evicted')) {
       this.rejected += 1;
       return REJECTED;
     }
@@ -672,19 +682,20 @@ export class MemoryStore<K extends CacheKey, V>
     const budget = this.memoryBudget;
     if (budget.tryReserve(bytes, 'fresh')) return true;
     for (let evicted = 0; evicted < MAX_EVICTIONS_PER_WRITE; evicted++) {
-      if (!this.evictOne()) return false;
+      if (!this.evictOne('reclaimed')) return false;
       if (budget.tryReserve(bytes, 'fresh')) return true;
     }
     return false;
   }
 
   /** Remove one entry chosen by the policy. Registered as this store's budget client. */
-  private evictOne(): boolean {
+  private evictOne(reason: 'evicted' | 'reclaimed'): boolean {
     if (this.table.size === 0) return false;
     this.evictionClock = now();
     const victim = this.policy.selectVictim(this.isExpiredSlot);
     if (victim === 0 || !this.table.isOccupied(victim)) return false;
-    this.removeSlot(victim, this.isExpiredSlot(victim) ? 'expired' : 'evicted');
+    // Freeing bytes takes precedence: an entry reclaimed for space is not kept elsewhere.
+    this.removeSlot(victim, reason === 'evicted' && this.isExpiredSlot(victim) ? 'expired' : reason);
     return true;
   }
 

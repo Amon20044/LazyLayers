@@ -68,7 +68,7 @@ instead of copying them.
 
 | | 0.7 | 8.0 |
 | --- | --- | --- |
-| When a snapshot is made | Every write, promotion and L1 hit | When a value expires from or is evicted out of L1 (writes and promotions that L1 declined still snapshot immediately) |
+| When a snapshot is made | Every write, promotion and L1 hit | When a value expires from L1 or is evicted by the entry limit (writes and promotions that L1 declined still snapshot immediately). Values removed to free memory are not kept. |
 | Snapshot lifetime | `staleTtlMs` after the last read | `staleTtlMs` past the value's expiry, or after its eviction |
 | After `delete` or invalidation | No snapshot | No snapshot |
 | Memory | A second copy of every recently read value | Nothing while the value is in L1 |
