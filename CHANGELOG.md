@@ -18,8 +18,9 @@ before upgrading.
   auth needs both username and password.
 - Debug logging is opt-in (`logging.enabled`, `logging.env`, or `LAZY_LAYERS_DEBUG`) instead of on
   whenever `NODE_ENV` is not `production`.
-- With the built-in L1, fail-safe snapshots are taken when a value expires from or is evicted out of
-  L1, and last `staleTtlMs` past its expiry, instead of being refreshed on every hit.
+- With the built-in L1, fail-safe snapshots are taken when a value expires from L1 or is evicted by
+  the entry limit, and last `staleTtlMs` past its expiry, instead of being refreshed on every hit.
+  Values removed to free memory are not kept.
 
 ### Added
 

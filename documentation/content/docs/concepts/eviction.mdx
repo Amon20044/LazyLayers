@@ -89,4 +89,4 @@ Values that reach L1 from L2 or a peer are decoded once, on the way in, and stor
 
 Expired entries are removed when they are read, when the policy evicts them, and by a small sweep on each write, so they release their bytes even if nobody asks for them again.
 
-When an entry expires or is evicted, L1 hands it to the fail-safe store, which can serve it for `failSafe.staleTtlMs` if the origin then fails. A deleted or invalidated entry is never kept.
+When an entry expires, or is evicted because L1 holds `maxEntries`, L1 hands it to the fail-safe store, which can serve it for `failSafe.staleTtlMs` if the origin then fails. An entry removed to free memory (for a write that needs bytes, or under memory pressure) is not kept, because keeping it would not free anything. A deleted or invalidated entry is never kept.

@@ -2126,8 +2126,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   /**
    * A value left L1. Keep it as a fail-safe snapshot when it expired or was
-   * evicted, but never after a delete or invalidation, and never while memory
-   * is under pressure (the eviction may be making room).
+   * evicted by the entry limit. Never after a delete or invalidation, never
+   * when it was reclaimed to free bytes (keeping it would free nothing), and
+   * never while memory is under pressure.
    *
    * An expired value stays usable for `staleTtlMs` past its expiry; an evicted
    * one for `staleTtlMs` from now. Snapshots share the L1's immutable bytes or
