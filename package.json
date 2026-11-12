@@ -1,7 +1,7 @@
 {
   "name": "lazy-layers-cache",
-  "version": "0.7.0",
-  "description": "A TypeScript hybrid L1/L2 cache with lazy loading, inflight dedupe, event-bus invalidation, cross-instance L1 priming, and a live observability dashboard with Prometheus + OpenTelemetry.",
+  "version": "8.0.0",
+  "description": "A TypeScript L1/L2 cache for Node.js and Cloudflare Workers: pluggable eviction (LRU, SIEVE), stampede protection that coalesces loads and shared-tier reads, stale-while-revalidate, batch loads, namespaces, event-bus invalidation, and Prometheus metrics. One runtime dependency.",
   "type": "module",
   "sideEffects": false,
   "main": "./dist-cjs/index.js",
@@ -68,6 +68,7 @@
     "dist-cjs",
     "CHANGELOG.md",
     "README.md",
+    "MIGRATION.md",
     "LICENSE"
   ],
   "engines": {
@@ -172,7 +173,12 @@
     "msgpack",
     "stampede-protection",
     "getOrSet",
-    "lazy-loading"
+    "lazy-loading",
+    "sieve",
+    "eviction-policy",
+    "stale-while-revalidate",
+    "cache-namespace",
+    "batch-loading"
   ],
   "author": "Amon20044",
   "license": "MIT",

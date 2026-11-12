@@ -1,0 +1,38 @@
+name: Benchmark dispute
+description: A published number does not reproduce, or a comparison is unfair.
+labels: [benchmark]
+body:
+  - type: input
+    id: claim
+    attributes:
+      label: Which number or table?
+      description: Link to the README section, results file or docs page.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Your result
+      description: Paste the JSON or table output.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Machine
+      description: CPU, memory, OS, Node.js version, and whether anything else was running.
+    validations:
+      required: true
+  - type: textarea
+    id: fairness
+    attributes:
+      label: What is unfair, if anything?
+      description: For example, a competitor configured against its documentation.

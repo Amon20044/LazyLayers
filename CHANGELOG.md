@@ -1,5 +1,86 @@
 # Changelog
 
+## 8.0.0 (unreleased)
+
+A major release: a faster L1 engine with pluggable eviction, a light install, read-through features
+for scale, and observability that is secure by default. Wire formats are unchanged, so 0.7 and 8.0
+instances can share Redis and an event bus during a rolling deploy. Read [MIGRATION.md](MIGRATION.md)
+before upgrading.
+
+### Breaking
+
+- Redis (`ioredis`), RabbitMQ (`amqplib`), NATS (`@nats-io/transport-node`, `@nats-io/jetstream`)
+  and the native codecs (`lz4-napi`, `snappy`) are optional peer dependencies. Install the ones you
+  use. The package has one runtime dependency, `msgpackr`. A missing package raises
+  `MissingPeerDependencyError` with the install command.
+- The observability dashboard has no built-in credentials. Without configured credentials it
+  generates a token and prints its URL once. The `/observelazyily` alias route is removed. Basic
+  auth needs both username and password.
+- Debug logging is opt-in (`logging.enabled`, `logging.env`, or `LAZY_LAYERS_DEBUG`) instead of on
+  whenever `NODE_ENV` is not `production`.
+- With the built-in L1, fail-safe snapshots are taken when a value expires from or is evicted out of
+  L1, and last `staleTtlMs` past its expiry, instead of being refreshed on every hit.
+
+### Added
+
+- **Eviction policies.** `levels.L1.policy` selects `'lru'` (default), `'sieve'` (Zhang et al.,
+  NSDI 2024), `'fifo'`, a factory such as `sievePolicy({ maxVisits: 3 })`, or a name added with
+  `registerEvictionPolicy`. Each built-in policy is tested against a reference model; SIEVE matches
+  the published pseudocode eviction for eviction.
+- **Reference value mode.** `levels.L1.valueMode: 'reference'` keeps the stored object and returns
+  it without decoding. Values are charged at their encoded size (or `levels.L1.sizeOf`) and
+  deep-frozen outside production (`levels.L1.freezeValues`).
+- `cache.peekLocal(key)`: a synchronous L1 read that never touches L2.
+- Batch operations: `getMany`, `setMany`, `deleteMany`, and `getOrSetMany`, which loads every miss
+  with one loader call, joins keys already in flight, and never overwrites a newer write.
+- `cache.namespace(name)`: a prefixed view sharing layers, budget and connections, with its own
+  `clear()`. Namespaces nest.
+- `staleWhileRevalidate`: serve a fail-safe snapshot at once and refresh in the background.
+- `ttlJitter`: spread expiry so keys written together do not expire together.
+- `logger`: a pino-style logger per cache.
+- `ms('2.5h')` for readable durations.
+- `nativeCodecsReady` and `registerNativeCodecs()`.
+- Metrics: loader duration histogram, stale values served by reason, L1 bytes, admissions and
+  evictions by policy, memory budget and pressure state, loads and followers in flight, fail-safe
+  and negative entries, invalidation trust, and `l1_info`. A new `/api/gauges` endpoint.
+- `describe()` on stores (`StoreDescription`). The dashboard labels layers from it instead of
+  assuming Redis and LRU, and shows an Engine panel.
+- Benchmarks: `benchmarks/policies.mjs` (policy miss ratios next to the offline optimum) and
+  `benchmarks/competitors/` (pinned competitor versions, fresh process per measurement).
+- Contributor tooling: Biome formatting and linting, `npm run check` and `npm run fix`, and
+  `scripts/build-baseline.mjs` for paired comparisons against a released tag.
+
+### Changed
+
+- The L1 is a typed-array slot table instead of `lru-cache`: no object per entry, arrays that grow
+  with use, and a bounded expiry sweep on writes.
+- A warm L1 hit is synchronous: no mutation guard, no await, no buffer copy, and no event object
+  unless someone listens. Bytes this package encoded, or has validated once, skip structural
+  validation on later reads.
+- `getOrSet` registers a key's in-flight leader before its first await, so a stampede shares the
+  L2 read as well as the load. Followers share the leader's promise and are counted in bulk.
+- A cached 1 ms monotonic clock replaces two clock reads per hit.
+- MemoryBudget exposes `accountedBytes`, `targetBytes` and `pressureState` without building a
+  snapshot.
+
+### Performance
+
+Measured on an Apple M5, Node 24.21, against 0.7.0 built from its tag on the same machine. Raw
+results are under `benchmarks/results/`.
+
+- Warm L1 read through `get()` with fail-safe on: 4,372 ns to 1,141 ns (encoded mode) and 120 ns
+  (reference mode).
+- Paired micro benchmark (`benchmarks/audit.mjs`): warm read −53%, warm read with fail-safe −64%,
+  L2-to-L1 promotion −11%; no scenario flagged as a regression.
+- 10,000 concurrent callers on one cold key: 66 ms to 31 ms (20 ms loader), one loader call.
+- Read-through hit over 10,000 keys: 810 ns to 182 ns (reference mode).
+
+### Compatibility
+
+- HC1 and invalidation event wire formats are unchanged.
+- The full live-service suite (Docker Redis, RabbitMQ and NATS) passes, including the mixed-version
+  test against 0.7.0.
+
 ## 0.7.0 (2026-11-10)
 
 ### Added
