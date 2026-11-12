@@ -44,10 +44,13 @@ export interface CacheLevelOptions {
    */
   valueMode?: 'encoded' | 'reference';
   /**
-   * L1 `reference` mode only. Estimated bytes of a value, charged to the memory
-   * budget. Defaults to the value's encoded size, measured once when stored.
+   * L1 `reference` mode only. How a stored object is charged to the memory
+   * budget: `'estimate'` (default) walks it once, cheaply, approximating its
+   * heap footprint; `'encoded'` encodes it once and charges the exact encoded
+   * size (slower, and rejects values that cannot be encoded); or a function
+   * returning bytes.
    */
-  sizeOf?: (value: unknown) => number;
+  sizeOf?: 'estimate' | 'encoded' | ((value: unknown) => number);
   /**
    * L1 `reference` mode only. Deep-freeze stored values so an accidental
    * mutation fails loudly instead of changing what other callers read.

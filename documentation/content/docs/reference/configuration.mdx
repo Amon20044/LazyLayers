@@ -54,8 +54,8 @@ export const cache = await setupCache<string, User>(options)
   `encoded` keeps values in wire form: every read is a private copy and bytes are counted exactly. `reference` keeps the object itself and returns it without decoding, roughly ten times faster on a hit; callers must not modify returned values.
 </ParamField>
 
-<ParamField path="levels.L1.sizeOf" type="(value: unknown) => number">
-  `reference` mode only. Bytes to charge for a value. Defaults to its encoded size, measured once when stored.
+<ParamField path="levels.L1.sizeOf" type="'estimate' | 'encoded' | (value: unknown) => number" default="'estimate'">
+  `reference` mode only. How a stored object is charged to the memory budget. `'estimate'` walks it once, cheaply, approximating its heap footprint. `'encoded'` encodes it once and charges the exact encoded size; it is slower and rejects values that cannot be encoded. A function returns the bytes yourself.
 </ParamField>
 
 <ParamField path="levels.L1.freezeValues" type="boolean" default="true outside production">
