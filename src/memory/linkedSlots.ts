@@ -20,9 +20,15 @@ export class LinkedSlots {
   tail = 0;
   length = 0;
 
-  constructor(capacity: number) {
-    this.newer = new Uint32Array(capacity);
-    this.older = new Uint32Array(capacity);
+  /**
+   * @param shared Another list whose link arrays this one uses too. Valid when
+   *   no slot is ever in both lists at once, as with queues an entry moves
+   *   between; the pair then costs eight bytes per slot instead of sixteen.
+   *   Call {@link shareLinks} again after the other list grows.
+   */
+  constructor(capacity: number, shared?: LinkedSlots) {
+    this.newer = shared?.newer ?? new Uint32Array(capacity);
+    this.older = shared?.older ?? new Uint32Array(capacity);
   }
 
   /** Grow the link arrays. Existing links are kept. Shrinking is not supported. */
@@ -30,6 +36,12 @@ export class LinkedSlots {
     if (capacity <= this.newer.length) return;
     this.newer = growUint32(this.newer, capacity);
     this.older = growUint32(this.older, capacity);
+  }
+
+  /** Use `other`'s link arrays again, after it has grown them. */
+  shareLinks(other: LinkedSlots): void {
+    this.newer = other.newer;
+    this.older = other.older;
   }
 
   /** Link a slot that is not currently in the list as the new head. */

@@ -1,3 +1,4 @@
+import { GhostQueue } from '../ghostQueue.js';
 import { growUint8, growUint32, LinkedSlots } from '../linkedSlots.js';
 import type { EvictionPolicy, EvictionPolicyFactory } from './types.js';
 
@@ -21,68 +22,6 @@ export interface S3FifoPolicyOptions {
    * case, and its worst case against LRU was smaller.
    */
   promoteAfterHits?: number;
-}
-
-/** Consumed entries tolerated at the front of the ghost queue before it is compacted. */
-const GHOST_COMPACT_AFTER = 1024;
-
-/**
- * Recently evicted key hashes, in FIFO order, with no values. A key that
- * returns while still remembered skips probation and enters the main queue,
- * and is forgotten. Holds at most as many hashes as the main queue holds
- * entries; the oldest are forgotten first.
- */
-class GhostQueue {
-  private hashes: number[] = [];
-  private sequences: number[] = [];
-  private head = 0;
-  private nextSequence = 0;
-  /** Each remembered hash and the sequence number of its queue entry. */
-  private readonly live = new Map<number, number>();
-
-  /** Remember `hash`, forgetting the oldest hashes so at most `limit` remain. */
-  add(hash: number, limit: number): void {
-    const bound = Math.max(1, limit);
-    while (this.live.size >= bound) this.forgetOldest();
-    const sequence = this.nextSequence++;
-    this.live.set(hash, sequence);
-    this.hashes.push(hash);
-    this.sequences.push(sequence);
-  }
-
-  /** True, and forgotten, when `hash` was recently evicted. */
-  take(hash: number): boolean {
-    return this.live.delete(hash);
-  }
-
-  get size(): number {
-    return this.live.size;
-  }
-
-  clear(): void {
-    this.hashes = [];
-    this.sequences = [];
-    this.head = 0;
-    this.live.clear();
-  }
-
-  /** Forget the oldest remembered hash, skipping entries already taken or replaced. */
-  private forgetOldest(): void {
-    while (this.head < this.hashes.length) {
-      const hash = this.hashes[this.head] as number;
-      const sequence = this.sequences[this.head] as number;
-      this.head += 1;
-      if (this.live.get(hash) === sequence) {
-        this.live.delete(hash);
-        break;
-      }
-    }
-    if (this.head > GHOST_COMPACT_AFTER && this.head * 2 > this.hashes.length) {
-      this.hashes = this.hashes.slice(this.head);
-      this.sequences = this.sequences.slice(this.head);
-      this.head = 0;
-    }
-  }
 }
 
 /**
@@ -122,8 +61,9 @@ export class S3FifoPolicy implements EvictionPolicy {
     private readonly smallFraction: number,
     private readonly promoteAfterHits: number,
   ) {
+    // A slot is in at most one queue, so the two share their link arrays.
     this.small = new LinkedSlots(capacity);
-    this.main = new LinkedSlots(capacity);
+    this.main = new LinkedSlots(capacity, this.small);
     this.ghost = new GhostQueue();
     this.queue = new Uint8Array(capacity);
     this.frequency = new Uint8Array(capacity);
@@ -132,7 +72,7 @@ export class S3FifoPolicy implements EvictionPolicy {
 
   resize(capacity: number): void {
     this.small.resize(capacity);
-    this.main.resize(capacity);
+    this.main.shareLinks(this.small);
     if (capacity > this.queue.length) {
       this.queue = growUint8(this.queue, capacity);
       this.frequency = growUint8(this.frequency, capacity);

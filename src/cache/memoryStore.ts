@@ -46,6 +46,9 @@ import { matchesPattern } from './pattern.js';
  * Bytes charged per entry on top of the encoded value and the key. Covers the
  * owned Buffer object, the index map entry and the slot arrays.
  */
+/** Options for calls that pass none, shared so a call allocates nothing. */
+const NO_OPTIONS: CacheOptions = Object.freeze({});
+
 const ENTRY_OVERHEAD_BYTES = 160;
 
 /** Evictions one write may perform to make room, so a write never does unbounded work. */
@@ -246,13 +249,14 @@ export class MemoryStore<K extends CacheKey, V>
     this.table = new SlotTable<K, unknown>(this.maxEntries, (capacity) => this.growSlots(capacity));
     this.originalBytes = new Uint32Array(this.table.capacity);
     this.trusted = new Uint8Array(this.table.capacity);
-    this.sketchSlots = new Uint16Array(this.table.capacity);
     this.policy = createPolicy(this.table.capacity);
 
     // The sketch only informs admission; without admission it would be pure cost.
     if (this.admissionEnabled && this.memoryBudget.tryReserve(FREQUENCY_SKETCH_BYTES, 'metadata')) {
       this.sketch = new FrequencySketch();
     }
+    // Each entry's sketch index, kept only when there is a sketch to index.
+    this.sketchSlots = new Uint16Array(this.sketch === undefined ? 0 : this.table.capacity);
     this.unregister = this.memoryBudget.register(() => this.evictOne('reclaimed'));
   }
 
@@ -282,6 +286,8 @@ export class MemoryStore<K extends CacheKey, V>
    * or undefined when it has no tags. Package-internal, like
    * {@link lastReadBuffer}.
    */
+  /** The slot of the last insertion, so asking about it right after needs no lookup. */
+  private lastInsertedSlot = 0;
   lastReadTags: TagStamp | undefined;
 
   /** See {@link RemovalListener}. At most one; package-internal. */
@@ -305,7 +311,16 @@ export class MemoryStore<K extends CacheKey, V>
     };
   }
 
-  async set(key: K, value: V, options: CacheOptions = {}): Promise<void> {
+  async set(key: K, value: V, options: CacheOptions = NO_OPTIONS): Promise<void> {
+    this.setSync(key, value, options);
+  }
+
+  /**
+   * Synchronous {@link set}: stores the value before it returns, with no
+   * promise, for callers that use the store directly as an in-process cache.
+   * Throws where `set` would reject.
+   */
+  setSync(key: K, value: V, options: CacheOptions = NO_OPTIONS): void {
     if (this.closed) return;
     this.ttl(options);
     if (value === undefined) {
@@ -534,6 +549,15 @@ export class MemoryStore<K extends CacheKey, V>
 
   /** Synchronous {@link has}. Reclaims the queried key if it expired; does not count as a hit. */
   hasSync(key: K): boolean {
+    // The key written last, asked about right after its write, needs no lookup.
+    const recent = this.lastInsertedSlot;
+    if (
+      recent !== 0 &&
+      this.table.keys[recent] === key &&
+      (this.table.expiresAt[recent] as number) > now()
+    ) {
+      return true;
+    }
     return this.liveSlot(key, false) !== 0;
   }
 
@@ -744,6 +768,7 @@ export class MemoryStore<K extends CacheKey, V>
   ): void {
     const expiresAt = now() + ttlMs;
     const slot = this.table.insert(key, stored, expiresAt, bytes);
+    this.lastInsertedSlot = slot;
     if (expiresAt < this.earliestExpiry) this.earliestExpiry = expiresAt;
     if (expiresAt < this.passEarliestExpiry) this.passEarliestExpiry = expiresAt;
     this.originalBytes[slot] = originalBytes;
@@ -926,9 +951,11 @@ export class MemoryStore<K extends CacheKey, V>
     const trusted = new Uint8Array(capacity);
     trusted.set(this.trusted);
     this.trusted = trusted;
-    const sketchSlots = new Uint16Array(capacity);
-    sketchSlots.set(this.sketchSlots);
-    this.sketchSlots = sketchSlots;
+    if (this.sketch !== undefined) {
+      const sketchSlots = new Uint16Array(capacity);
+      sketchSlots.set(this.sketchSlots);
+      this.sketchSlots = sketchSlots;
+    }
     if (this.refreshAt !== undefined) {
       const refreshAt = new Float64Array(capacity);
       refreshAt.set(this.refreshAt);
@@ -964,8 +991,14 @@ export class MemoryStore<K extends CacheKey, V>
 }
 
 /** Bytes charged for an entry: its payload, the key (UTF-16 in memory) and fixed overhead. */
+/**
+ * Bytes charged for an entry: its payload, its key, and fixed overhead. V8
+ * stores a key with at most two bytes per character, so twice its length
+ * bounds the key's characters without the cost of measuring its encoding.
+ */
 function chargedBytes(key: CacheKey, payloadBytes: number): number {
-  return payloadBytes + Buffer.byteLength(String(key)) * 2 + ENTRY_OVERHEAD_BYTES;
+  const length = typeof key === 'string' ? key.length : String(key).length;
+  return payloadBytes + length * 2 + ENTRY_OVERHEAD_BYTES;
 }
 
 function validateSizeOf(
