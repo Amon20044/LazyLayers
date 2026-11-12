@@ -36,6 +36,8 @@ before upgrading.
   `levels.L1.sizeOf: 'encoded'`, or a function) and deep-frozen outside production
   (`levels.L1.freezeValues`).
 - `cache.peekLocal(key)`: a synchronous L1 read that never touches L2.
+- `MemoryStore.setSync(key, value, options?)`, beside `getSync` and `hasSync`, for using the store
+  directly as an in-process cache without a promise per write.
 - Batch operations: `getMany`, `setMany`, `deleteMany`, and `getOrSetMany`, which loads every miss
   with one loader call, joins keys already in flight, and never overwrites a newer write.
 - `cache.namespace(name)`: a prefixed view sharing layers, budget and connections, with its own
@@ -139,6 +141,16 @@ results are in `benchmarks/results/8.0.0-dev/`.
   (sequential misses on distinct keys, same machine and session). A miss looks up L1 once, hashes
   its key once, skips L2 calls when there is no L2, and arms no timeout timer for a loader that
   settles within a few microtasks.
+- A second optimization round, measured side by side against the previous commit
+  ([BENCHMARKS.md](BENCHMARKS.md#the-optimization-round-of-2026-11-12)): read-through over Zipf
+  traffic −55% per call and a miss into a full cache −58% (reference mode; −36% and −44% encoded),
+  in-memory inserts −34% to −35%, memory per entry −21% (LRU) and −12% (S3-FIFO). Against 0.7.0 in
+  the same harness: −69% per call over Zipf traffic, −59% per miss. Loader timeouts arm a timer only
+  for loads still running when the event loop turns; a miss goes through three async functions
+  instead of about fifteen; writes to the built-in L1 complete synchronously; work in flight notes a
+  counter in a fixed hashed table instead of a map entry; S3-FIFO's ghost queue and the fail-safe
+  store's eviction order are O(1) rings in typed arrays (the fail-safe store had been O(n) per
+  eviction); the free-slot list lives in freed slots, and S3-FIFO's queues share their links.
 - A caller waiting for another instance's load is woken within one bus hop of it finishing,
   instead of at its next 50 ms poll, and each poll it still makes is one Redis round trip instead
   of two.

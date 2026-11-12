@@ -4,6 +4,20 @@ Every result, the comparison with other caches and the feature table are collect
 [BENCHMARKS.md](../BENCHMARKS.md). Add new results there; this file describes how to run each
 benchmark.
 
+## Comparing two builds
+
+```bash
+npm run build
+node scripts/build-baseline.mjs 0.7.0   # or keep any other build to compare against
+node --expose-gc benchmarks/ab/read-through.mjs before=$PWD/.baseline/0.7.0/dist/index.js after=$PWD/dist/index.js
+node --expose-gc benchmarks/ab/insert.mjs before=... after=... [policy:lru] [mode:encoded]
+node --expose-gc benchmarks/ab/memory.mjs $PWD/dist/index.js s3fifo
+```
+
+The builds run side by side in one process, interleaved, so machine load affects both alike:
+compare them with each other, not with numbers from another session. `MODE=encoded` switches the
+read-through comparison to encoded L1s.
+
 ## Waiting for another server's load
 
 ```bash

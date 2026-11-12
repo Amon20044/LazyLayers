@@ -143,11 +143,9 @@ const SYNC_SCENARIOS = {
     for (let i = 0; i < entries; i++) cache.set(keys[i], values[i]);
     gc();
     const after = process.memoryUsage();
-    const retained =
-      after.heapUsed -
-      before.heapUsed +
-      (after.external - before.external) +
-      (after.arrayBuffers - before.arrayBuffers);
+    // `external` already includes `arrayBuffers` (typed arrays, Buffers):
+    // adding both would count that memory twice.
+    const retained = after.heapUsed - before.heapUsed + (after.external - before.external);
     if (cache.get(keys[entries - 1]) === undefined)
       throw new Error('memory scenario lost an entry');
     return { bytesPerEntry: retained / entries, entries };

@@ -10,6 +10,7 @@ section names the command that produced it.
 
 - [Summary](#summary)
 - [8.0.0 against 0.7.0](#800-against-070)
+- [The optimization round of 2026-11-12](#the-optimization-round-of-2026-11-12)
 - [Redis round trips](#redis-round-trips)
 - [Waiting for another server's load](#waiting-for-another-servers-load)
 - [Against other caches](#against-other-caches)
@@ -27,7 +28,8 @@ All measured on an Apple M5 (10 logical CPUs), Node 24.21, macOS (Darwin 27.0), 
 
 - A warm read-through hit costs 1,610 ns (encoded) or 180 ns (reference), down from 6,490 ns.
 - A miss costs 2 Redis round trips, down from 7.
-- An in-memory miss costs 5.0 µs (encoded) or 4.1 µs (reference), down from 10.0 µs.
+- Read-through over Zipf traffic costs 69% less per call, and a miss into a full cache 59% less
+  (encoded mode, the default, measured side by side in one session).
 - A server waiting for another server's load gets the value 0.8 ms after it finishes, down from
   36 ms, when an event bus is configured.
 - 10,000 callers on one cold key are all served in 30.8 ms, down from 72.9 ms, with one loader call.
@@ -36,24 +38,31 @@ All measured on an Apple M5 (10 logical CPUs), Node 24.21, macOS (Darwin 27.0), 
 **Against other caches:**
 
 - The fastest read-through hit of the libraries tested, in reference mode: 180 ns, against 220 ns
-  for layered-loader and 1,120 ns for bentocache.
+  for layered-loader and 1,120 ns for bentocache on a quiet machine; level with layered-loader
+  (235 against 232 ns) in a same-session rerun on a busy one.
 - The highest hit ratio on skewed traffic: 78.2% with S3-FIFO, the default, against 76.6% for the
-  best other library (quick-lru) and 73.6% for lru-cache, in the same cache size.
+  best other library (quick-lru, which holds up to twice its configured size) and 73.6% for
+  lru-cache.
 - The only library compared here that coordinates a load across processes, wakes waiting servers
   when it finishes, limits L1 by bytes, and gives memory back under process pressure.
 
 **Where it is slower, and why:**
 
-- Inserting into a full in-memory cache: 570 ns, against 182 ns for quick-lru. Every write charges
-  a shared memory budget and updates admission statistics.
+- Inserting into a full in-memory cache: 422 ns (LRU) to 573 ns (S3-FIFO), against 182–221 ns for
+  quick-lru and lru-cache. Every write measures the value, charges a shared memory budget, and
+  keeps an expiry time and an eviction order that quick-lru does not.
 - Encoded mode decodes a private copy on every hit (about 1.5 µs for a 1 KiB record). Use
   reference mode when callers do not modify values.
-- Memory per entry: 128 to 156 bytes in reference mode against 69 for lru-cache, for the policy
-  metadata, expiry and tag slots.
-- A thundering herd on one process: 30.8 ms, against 25.1 ms for async-cache-dedupe. The extra
-  time is bookkeeping for cross-process coordination that a single process does not use.
-- The read-through miss path on skewed traffic: layered-loader and async-cache-dedupe spend less
-  per call; Lazy Layers wins back part of it with a higher hit ratio.
+- Memory per entry: 74.5 bytes (LRU) to 96.8 (S3-FIFO) in reference mode, against 57.1 for
+  lru-cache, for the expiry time, charged bytes and payload size each entry keeps, and S3-FIFO's
+  queue state. That is less than quick-lru (76.8) and @isaacs/ttlcache (77.1). Encoded mode keeps
+  each value in its own Buffer: 276 to 298 bytes for a small value.
+- A thundering herd on one process: 28.2 ms, against 25.5 ms for async-cache-dedupe in the same
+  session.
+- Read-through over skewed traffic: level with async-cache-dedupe (1,063 against 1,068 ns per call
+  in the same session) and about twice layered-loader (454 ns). A Lazy Layers miss also arms a
+  timeout, takes an origin slot, keeps a fail-safe snapshot of what it evicts and accounts for its
+  memory; it misses 11% fewer keys, which matters more once the loader is a real query.
 
 ## 8.0.0 against 0.7.0
 
@@ -86,6 +95,49 @@ LAZY_LAYERS_MODULE=$PWD/../../.baseline/0.7.0/dist/index.js NODE_ENV=production 
   node --expose-gc scenario.mjs async:hit lazy-encoded
 NODE_ENV=production node --expose-gc scenario.mjs async:hit lazy-encoded
 ```
+
+## The optimization round of 2026-11-12
+
+Each build measured side by side in one session, interleaved, minimum of 7 rounds (9 for inserts),
+on a machine with a load average of 4–6, so compare rows, not absolute values. *Before* is the
+commit that added this file. Reference mode unless noted; L1 holds 10,000 entries with S3-FIFO, so
+every miss also evicts. Reproduce with `benchmarks/ab/read-through.mjs`,
+`benchmarks/ab/insert.mjs` and `benchmarks/ab/memory.mjs`, which take the builds to compare as
+arguments; what was learned from the faster libraries is in
+[research/competitors/README.md](research/competitors/README.md).
+
+| Path | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Read-through over Zipf traffic, per call | 1,752 ns | 787 ns | −55% |
+| Read-through miss into a full cache | 5,289 ns | 2,240 ns | −58% |
+| Read-through over Zipf traffic, encoded | 3,487 ns | 2,235 ns | −36% |
+| Read-through miss into a full cache, encoded | 6,779 ns | 3,791 ns | −44% |
+| In-memory insert into a full cache, S3-FIFO | 885 ns | 573 ns | −35% |
+| In-memory insert into a full cache, LRU | 641 ns | 422 ns | −34% |
+| Memory per entry, LRU (100,000 entries) | 104.7 B | 82.7 B | −21% |
+| Memory per entry, S3-FIFO | 118.9 B | 105.0 B | −12% |
+| Reference-mode sizing of a 200-object list | 15.2 µs, 0.25×–3× off | 11.4 µs, within 3% | −25% |
+
+Against 0.7.0 in the same harness (encoded, its only mode): read-through over Zipf traffic 8,615 →
+2,694 ns per call (−69%), a miss into a full cache 11,897 → 4,913 ns (−59%).
+
+What changed:
+
+- **Timeouts without timers.** A load is noted in an array; one shared `setImmediate` arms a timer
+  only for loads still running when the event loop turns. The earlier version waited up to 16
+  microtask turns per load first, which cost more than the timer it avoided.
+- **Fewer promises.** `getOrSet` returns the leader's promise instead of wrapping it; the leader's
+  cleanup runs inside the load; writes to the built-in L1 complete synchronously; with no L2, a key
+  just missed in L1 is not read again.
+- **No map entry per operation.** Work in flight notes a counter in a fixed table of 4,096,
+  indexed by a hash of the key, instead of creating, charging and deleting a map entry.
+- **O(1) queues.** S3-FIFO's ghost queue is a ring and an open-addressing table in typed arrays;
+  the fail-safe store finds its oldest snapshot through a ring instead of the map's own order,
+  which skipped deleted entries and grew to O(n) per eviction.
+- **Less per entry.** The free-slot list lives in a free slot's byte-count field, S3-FIFO's two
+  queues share one pair of link arrays, and the admission index is only kept when admission is on.
+- **`MemoryStore.setSync`**, so the store can be used synchronously, as other in-memory caches are,
+  without a promise per write.
 
 ## Redis round trips
 
@@ -233,6 +285,40 @@ Zipf α = 1.0 over 100,000 keys, capacity 10%; 300,000 awaited getOrSet calls wi
 | cache-manager | 7.2.9 | wrap, Keyv in-memory store | 10,635 | 10,376 – 10,708 | 72.85% | 81,442 |
 | cacheable | 2.5.0 | getOrSet, in-memory primary | 11,003 | 10,883 – 11,114 | 72.85% | 81,442 |
 
+### Same session, after the optimization round
+
+`node benchmarks/competitors/scenario.mjs`, three fresh processes per row, interleaved, median.
+Load average 4.5 on 10 logical CPUs, so every library is slower than on the quiet run above;
+compare rows within this table only.
+
+| Scenario | Library | Result |
+| --- | --- | ---: |
+| Read-through warm hit | **lazy-layers-cache** reference | 234.9 ns |
+| | layered-loader | 232.4 ns |
+| | lazy-layers-cache encoded | 2,108 ns |
+| Read-through over Zipf traffic | layered-loader | 453.6 ns, 72.85% hits |
+| | **lazy-layers-cache** reference | 1,063 ns, 75.89% hits |
+| | async-cache-dedupe | 1,068 ns, 72.85% hits |
+| | lazy-layers-cache encoded | 3,533 ns, 75.89% hits |
+| 10,000 callers on one cold key | async-cache-dedupe | 25.5 ms |
+| | layered-loader | 25.7 ms |
+| | **lazy-layers-cache** reference | 28.2 ms |
+| In-memory insert into a full cache | quick-lru | 188.1 ns |
+| | lru-cache | 221.4 ns |
+| | **lazy-layers-cache** LRU | 566.7 ns |
+| | lazy-layers-cache S3-FIFO | 673.0 ns |
+| In-memory warm hit | @isaacs/ttlcache | 61.1 ns |
+| | **lazy-layers-cache** S3-FIFO | 86.0 ns |
+| | lru-cache | 131.1 ns |
+| In-memory over Zipf traffic | quick-lru | 181.1 ns, 76.64% hits |
+| | lru-cache | 199.5 ns, 73.59% hits |
+| | **lazy-layers-cache** S3-FIFO | 445.2 ns, 78.23% hits |
+
+Each Zipf record carries an 800-character string built with `'x'.repeat()`, which V8 keeps as a
+rope; measuring it in reference mode makes V8 flatten it once, which a string from JSON, a
+database or the network does not need. Fresh processes also include JIT warm-up, which costs a
+larger library more: warmed up, the read-through over Zipf traffic is 787 ns, not 1,063.
+
 ### Hit ratio on skewed traffic, with S3-FIFO
 
 Zipf α = 1.0 over 100,000 keys, cache holds 10%. From the second run; hit ratios do not depend on
@@ -273,23 +359,28 @@ Read-through (`getOrSet` with an instant loader):
 
 ### In-memory: retained memory
 
-100,000 entries with a small object value; heap, external and array buffers after GC. From the second run; bytes per entry do not depend on machine load.
+100,000 entries with a small object value; heap and external memory after GC. Measured after the
+optimization round of 2026-11-12, two fresh processes per row; bytes do not depend on machine load.
 
-| Library | Version | Setting | bytes per entry (median) | min – max | 
-|---|---|---|---:|---:|
-| Map | v24.21.0 | no eviction, no TTL (ceiling) | 28.8 | 28.8 – 28.8 |
-| lru-cache | 11.5.3 | max | 69.2 | 69.1 – 69.3 |
-| @isaacs/ttlcache | 2.1.5 | max, ttl | 76.0 | 75.7 – 76.4 |
-| quick-lru | 7.3.0 | maxSize | 76.9 | 76.8 – 76.9 |
-| mnemonist | 0.40.8 | LRUCache | 95.0 | 95.0 – 95.0 |
-| tiny-lru | 13.1.1 | lru(max) | 127 | 127 – 127 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore reference, lru | 128 | 127 – 128 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore reference, sieve | 130 | 130 – 130 |
-| toad-cache | 3.7.4 | Lru | 143 | 143 – 143 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore reference, s3fifo | 156 | 156 – 156 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, lru | 329 | 329 – 329 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, sieve | 331 | 331 – 331 |
-| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, s3fifo | 357 | 357 – 357 |
+Earlier versions of this table, including the reports in `benchmarks/results/8.0.0-dev/`, added
+`arrayBuffers` to `external`, which already includes it, so typed arrays were counted twice. That
+inflated every library that keeps typed arrays, Lazy Layers most. The harness is fixed.
+
+| Library | Version | Setting | bytes per entry |
+|---|---|---|---:|
+| Map | v24.21.0 | no eviction, no TTL (ceiling) | 28.8 |
+| lru-cache | 11.5.3 | max | 57.1 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore reference, lru | 74.5 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore reference, sieve | 75.5 |
+| quick-lru | 7.3.0 | maxSize | 76.8 |
+| @isaacs/ttlcache | 2.1.5 | max, ttl | 77.1 |
+| mnemonist | 0.40.8 | LRUCache | 87.0 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore reference, s3fifo | 96.8 |
+| tiny-lru | 13.1.1 | lru(max) | 127.1 |
+| toad-cache | 3.7.4 | Lru | 143.0 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, lru | 276.0 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, sieve | 277.1 |
+| **lazy-layers-cache** | 8.0.0 | MemoryStore encoded, s3fifo | 298.3 |
 
 ## Eviction policies
 
@@ -490,7 +581,8 @@ welcome, with a link.
 - Many instances under load at once, and rolling deploys under traffic.
 - Production traces; every trace here is synthetic.
 - Throughput under many concurrent connections.
-- Competitor timings on an idle machine after S3-FIFO became the default.
+- Competitor timings on an idle machine after S3-FIFO became the default and after the
+  optimization round of 2026-11-12.
 
 ## Adding a result
 
