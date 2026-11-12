@@ -157,7 +157,7 @@ Stale fallback is also what makes a soft timeout meaningful, which is the next s
 
 ## L1 pressure does not turn an L2 hit into a miss
 
-The built-in L1 shares a byte budget with its stale snapshots. During memory pressure it evicts LRU entries and can reject a new L1 promotion. An L2 hit still returns to the caller. It simply does not consume more local heap, and emits `promotion:bypassed` with `pressure` or `budget`.
+The built-in L1 shares a byte budget with its stale snapshots. During memory pressure it evicts entries chosen by the eviction policy and can reject a new L1 promotion. An L2 hit still returns to the caller. It simply does not consume more local heap, and emits `promotion:bypassed` with `pressure` or `budget`.
 
 Peer priming follows the same rule. Under pressure, a received value removes an obsolete L1 entry before the replacement promotion is bypassed. The server then reads the shared value from L2 on demand instead of knowingly serving the old L1 copy.
 

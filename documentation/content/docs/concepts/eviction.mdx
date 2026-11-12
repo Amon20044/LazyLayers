@@ -1,0 +1,92 @@
+---
+title: "Eviction and value modes"
+description: "Choose how L1 decides what to evict (LRU, SIEVE, FIFO or your own policy) and whether it stores copies or objects."
+icon: "sliders"
+---
+
+The built-in L1 has two independent choices: which entry leaves when it needs room (the **eviction policy**), and whether it keeps values as encoded bytes or as the objects themselves (the **value mode**).
+
+## Eviction policies
+
+```js
+const cache = createCache({
+  levels: { L1: { maxEntries: 50_000, policy: 'sieve' } },
+})
+```
+
+| Policy | On a hit | Evicts | Best for |
+| --- | --- | --- | --- |
+| `lru` (default) | moves the key to the front | the least recently used key | traffic where the popular set changes abruptly |
+| `sieve` | sets one bit; nothing moves | the oldest key not hit since the hand last passed | skewed traffic (most web and API reads) |
+| `sievePolicy({ maxVisits: 3 })` | adds one visit, up to 3 | the oldest key whose visits ran out | skewed traffic mixed with long scans |
+| `fifo` | nothing | the oldest key | a baseline for comparison |
+
+SIEVE ([Zhang et al., NSDI 2024](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo)) keeps keys in insertion order. A hand walks from the oldest key toward the newest, clearing visited bits, and evicts the first key it finds unvisited. New keys that are never read again leave quickly, and popular keys stay without being moved.
+
+### Which to choose
+
+Measured with `benchmarks/policies.mjs` on synthetic traces; the full table, with the offline optimum for each case, is in the repository at `benchmarks/results/8.0.0-dev/policies.md`.
+
+- On Zipf-distributed traffic (α 0.6 to 1.2), with or without one-time keys and scans, SIEVE missed as often as LRU or less in every case, by up to 13.6 percentage points.
+- When the popular set was replaced abruptly every 10% of the trace, SIEVE missed up to 9.9 points more than LRU.
+- SIEVE's bookkeeping is 10–20% cheaper than LRU's. In encoded mode that is small next to decoding; in reference mode it is a visible share of a hit.
+
+LRU stays the default because of the abrupt-shift case. If your traffic is skewed and its popular keys change gradually, choose `sieve`.
+
+### Your own policy
+
+A policy works on slot numbers only. It never sees keys or values, which keeps it deterministic and testable.
+
+```ts
+import { registerEvictionPolicy, type EvictionPolicyFactory } from 'lazy-layers-cache'
+
+const myPolicy: EvictionPolicyFactory = (capacity) => ({
+  name: 'my-policy',
+  resize(capacity) { /* grow slot metadata */ },
+  onInsert(slot) {},
+  onHit(slot) {},
+  onRemove(slot) {},
+  selectVictim(isExpired) { return /* a resident slot, or 0 */ 0 },
+  peekVictims(limit, visit) {},
+  clear() {},
+  stats() { return {} },
+})
+
+registerEvictionPolicy('my-policy', myPolicy)
+// levels: { L1: { policy: 'my-policy' } }
+```
+
+Check it with the conformance kit:
+
+```js
+import { test } from 'node:test'
+import { evictionPolicyConformance } from 'lazy-layers-cache/testing'
+
+for (const check of evictionPolicyConformance(myPolicy)) test(check.name, check.run)
+```
+
+## Value modes
+
+| | `encoded` (default) | `reference` |
+| --- | --- | --- |
+| What L1 stores | the value's wire bytes | the object you stored |
+| What a hit returns | a new decoded copy | the same object, every time |
+| Hit cost (1 KiB record) | about 1.1 µs | about 0.1 µs |
+| Callers can affect each other | no | yes, if they modify the value |
+| Byte accounting | exact | the value's encoded size, measured once (or `sizeOf`) |
+
+```js
+const cache = createCache({
+  levels: { L1: { valueMode: 'reference' } },
+})
+```
+
+In `reference` mode, treat returned values as read-only. Outside production they are deep-frozen by default, so a modification throws where it happens instead of silently changing what every other caller reads. Set `freezeValues: true` to keep freezing in production, or `false` to turn it off.
+
+Values that reach L1 from L2 or a peer are decoded once, on the way in, and stored as objects.
+
+## Expiry and fail-safe
+
+Expired entries are removed when they are read, when the policy evicts them, and by a small sweep on each write, so they release their bytes even if nobody asks for them again.
+
+When an entry expires or is evicted, L1 hands it to the fail-safe store, which can serve it for `failSafe.staleTtlMs` if the origin then fails. A deleted or invalidated entry is never kept.

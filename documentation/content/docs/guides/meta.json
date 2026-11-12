@@ -2,6 +2,7 @@
   "title": "Guides",
   "pages": [
     "stampede-protection",
+    "batches-and-freshness",
     "failure-handling",
     "observability",
     "event-buses",

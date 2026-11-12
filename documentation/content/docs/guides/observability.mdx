@@ -113,16 +113,18 @@ export const cache = new LazyLayersCache<string, User>(options)
 ```
 </CodeGroup>
 
-That starts a standalone server bound to `127.0.0.1` on port `7077` and serves the dashboard at `/__lazylayers`, behind basic auth with the default credentials `lazydev` and `lazydev`. So the URL you open is:
+That starts a standalone server bound to `127.0.0.1` on port `7077` and serves the dashboard at `/__lazylayers`. There are no built-in credentials: with none configured, a random token is generated and the URL to open is printed once at startup:
 
 ```txt
-http://127.0.0.1:7077/__lazylayers
+http://127.0.0.1:7077/__lazylayers?token=<printed at startup>
 ```
+
+Opening that URL sets an HttpOnly cookie scoped to the dashboard route, so the page keeps working after the token leaves the address bar. Set `auth.token` (or `LAZY_OBS_TOKEN`) to choose the token, or `auth.username` and `auth.password` together for basic auth.
 
 Turning it on prints a one time warning to `console.warn`, deliberately outside the gated logger, because production is exactly where you do not want this left running.
 
 <Warning>
-  This is a development and staging tool. It exposes cache contents and live activity, it ships with well known default credentials, and it binds to localhost precisely so that forgetting about it is not immediately fatal. Do not expose it publicly. In production, prefer the event stream and Prometheus, and if you must have the dashboard, mount it behind your own authentication.
+  This is a development and staging tool. It exposes cache contents and live activity, and it binds to localhost precisely so that forgetting about it is not immediately fatal. Do not expose it publicly. In production, prefer the event stream and Prometheus, and if you must have the dashboard, mount it behind your own authentication.
 </Warning>
 
 ### Configuring it
@@ -193,7 +195,7 @@ LAZY_OBS_QUIET=1
 ```
 
 <Warning>
-  The username variable is **`LAZY_OBS_USER`**. It is not `LAZY_OBS_USERNAME`. The code option is `auth.username`, so the two names differ on purpose, and setting the wrong variable leaves you on the default `lazydev` account without any error to tell you so.
+  The username variable is **`LAZY_OBS_USER`**. It is not `LAZY_OBS_USERNAME`. The code option is `auth.username`. Basic auth needs both `LAZY_OBS_USER` and `LAZY_OBS_PASSWORD`; setting only one fails at startup.
 </Warning>
 
 The rest of the surface, including `LAZY_OBS_TOKEN`, `LAZY_OBS_NO_SERVER`, and `LAZY_OBS_MAX_VALUE_BYTES`, is in the [environment variables reference](/docs/reference/environment-variables#observability).
@@ -329,7 +331,24 @@ const unsubscribe = subscribeTelemetry((event: CacheEvent) => {
 
 The publish path is guarded by a `hasSubscribers` check, so with nothing attached it costs one boolean test on the hot path.
 
-The historical `/observelazyily` route remains an alias for the default dashboard.
+## Metrics
+
+With `prometheus: true`, `{route}/metrics` serves counters for hits, misses, loads and invalidations, plus:
+
+| Metric | Type | What it tells you |
+| --- | --- | --- |
+| `lazycache_loader_duration_seconds` | histogram | How long origin loads take |
+| `lazycache_stale_served_total{reason}` | counter | Stale values served: `loader-error`, `soft-timeout`, `hard-timeout`, `lock-timeout`, `revalidate` |
+| `lazycache_l1_bytes`, `lazycache_l1_entries` | gauge | What L1 holds |
+| `lazycache_l1_admissions_total{result}` | counter | L1 writes `admitted` or `rejected` |
+| `lazycache_l1_evictions_total{policy}` | counter | Evictions by the L1 policy |
+| `lazycache_memory_budget_bytes`, `lazycache_memory_target_bytes`, `lazycache_memory_accounted_bytes` | gauge | The shared memory budget |
+| `lazycache_memory_pressure{state}` | gauge | 1 for the current state: `normal`, `pressure`, `critical` |
+| `lazycache_inflight_keys`, `lazycache_inflight_followers` | gauge | Loads in progress and callers waiting on them |
+| `lazycache_invalidation_trusted` | gauge | 0 while the cache is reconciling after an event-bus gap |
+| `lazycache_l1_info{policy,value_mode}` | gauge | The L1 configuration |
+
+Gauges are read when Prometheus scrapes, so they add nothing to the request path. Keys never appear as labels. The dashboard's Engine panel shows the same values from `{route}/api/gauges`.
 
 ## Where to next
 
