@@ -4,14 +4,13 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 
-<title>LazyLayers — Layered caching for Node.js and Cloudflare Workers</title>
-<meta name="description" content="A TypeScript L1/L2 cache for Node.js and Cloudflare Workers. Use Redis or Cloudflare KV for shared storage, with lazy loading, scoped invalidation, and local miss deduplication." />
+<title>lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers</title>
+<meta name="description" content="Open-source L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 over Redis or Cloudflare KV, getOrSet, stampede protection and event-bus invalidation." />
 <link rel="canonical" href="https://lazy-layers-cache.vercel.app/" />
-<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
 <meta name="author" content="Amon20044" />
 <meta name="creator" content="Amon20044" />
-<meta name="publisher" content="LazyLayers" />
-<meta name="application-name" content="LazyLayers" />
+<meta name="application-name" content="lazy-layers-cache" />
 <meta name="referrer" content="strict-origin-when-cross-origin" />
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
@@ -19,23 +18,28 @@
 
 <!-- Open Graph -->
 <meta property="og:type" content="website" />
-<meta property="og:site_name" content="LazyLayers" />
+<meta property="og:site_name" content="lazy-layers-cache" />
 <meta property="og:url" content="https://lazy-layers-cache.vercel.app/" />
-<meta property="og:title" content="LazyLayers — Layered caching for Node.js and Cloudflare Workers" />
-<meta property="og:description" content="Cloudflare KV or Redis as L2, with lazy loading, scoped invalidation, and local miss deduplication." />
+<meta property="og:title" content="lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers" />
+<meta property="og:description" content="In-memory L1 in front of Redis, Cloudflare KV, Durable Objects or MongoDB. getOrSet, stampede protection across processes, event-bus invalidation. One runtime dependency." />
 <meta property="og:image" content="https://lazy-layers-cache.vercel.app/og.png" />
+<meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="LazyLayers — layered caching for Node.js and Cloudflare Workers" />
+<meta property="og:image:alt" content="lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers" />
 <meta property="og:locale" content="en_US" />
 
-<!-- Twitter -->
+<!-- Twitter / X -->
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="LazyLayers — Layered caching for Node.js and Cloudflare Workers" />
-<meta name="twitter:description" content="Cloudflare KV or Redis as L2, with lazy loading, scoped invalidation, and local miss deduplication." />
+<meta name="twitter:title" content="lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers" />
+<meta name="twitter:description" content="In-memory L1 in front of Redis, Cloudflare KV, Durable Objects or MongoDB. getOrSet, stampede protection across processes, event-bus invalidation." />
 <meta name="twitter:image" content="https://lazy-layers-cache.vercel.app/og.png" />
-<link rel="alternate" type="text/plain" href="/llms.txt" title="LazyLayers AI-readable overview" />
-<link rel="alternate" type="text/plain" href="/llms-full.txt" title="LazyLayers full AI-readable documentation" />
+<meta name="twitter:image:alt" content="lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers" />
+
+<!-- Machine-readable context for search engines and AI assistants -->
+<link rel="alternate" type="text/plain" href="/llms.txt" title="lazy-layers-cache summary for language models" />
+<link rel="alternate" type="text/plain" href="/llms-full.txt" title="lazy-layers-cache full documentation as text" />
+<link rel="sitemap" type="application/xml" href="/sitemap.xml" />
 
 <script>
   // Runs before first paint so the page never flashes the wrong theme.
@@ -68,49 +72,91 @@
       "@type": "WebSite",
       "@id": "https://lazy-layers-cache.vercel.app/#website",
       "url": "https://lazy-layers-cache.vercel.app/",
-      "name": "LazyLayers",
-      "description": "Layered caching for Node.js and Cloudflare Workers with Redis or Cloudflare KV L2.",
-      "inLanguage": "en-US"
+      "name": "lazy-layers-cache",
+      "alternateName": ["LazyLayers", "Lazy Layers"],
+      "description": "Website and documentation for lazy-layers-cache, an L1/L2 cache for Node.js and Cloudflare Workers.",
+      "inLanguage": "en",
+      "publisher": { "@id": "https://lazy-layers-cache.vercel.app/#author" },
+      "about": { "@id": "https://lazy-layers-cache.vercel.app/#software" }
     },
     {
-      "@type": "SoftwareSourceCode",
+      "@type": "WebPage",
+      "@id": "https://lazy-layers-cache.vercel.app/#webpage",
+      "url": "https://lazy-layers-cache.vercel.app/",
+      "name": "lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers",
+      "description": "Open-source L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 over Redis or Cloudflare KV, getOrSet, stampede protection and event-bus invalidation.",
+      "inLanguage": "en",
+      "isPartOf": { "@id": "https://lazy-layers-cache.vercel.app/#website" },
+      "about": { "@id": "https://lazy-layers-cache.vercel.app/#software" },
+      "mainEntity": { "@id": "https://lazy-layers-cache.vercel.app/#software" },
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://lazy-layers-cache.vercel.app/og.png",
+        "width": 1200,
+        "height": 630
+      },
+      "significantLink": [
+        "https://lazy-layers-cache.vercel.app/docs/quickstart",
+        "https://lazy-layers-cache.vercel.app/docs/guides/stampede-protection",
+        "https://lazy-layers-cache.vercel.app/docs/concepts/layers",
+        "https://lazy-layers-cache.vercel.app/docs/setups/cloudflare-kv",
+        "https://lazy-layers-cache.vercel.app/docs/comparison",
+        "https://lazy-layers-cache.vercel.app/docs/faq"
+      ]
+    },
+    {
+      "@type": ["SoftwareSourceCode", "SoftwareApplication"],
       "@id": "https://lazy-layers-cache.vercel.app/#software",
       "name": "lazy-layers-cache",
-      "alternateName": "LazyLayers",
-      "description": "A TypeScript L1/L2 cache for Node.js and Cloudflare Workers with Redis or Cloudflare KV, lazy loading, and scoped invalidation.",
+      "alternateName": ["LazyLayers", "Lazy Layers"],
+      "description": "lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of a shared L2 (Redis, Cloudflare KV, Durable Objects or MongoDB), read through with getOrSet, with stampede protection inside one process and across processes, and invalidation over an event bus.",
       "url": "https://lazy-layers-cache.vercel.app/",
       "codeRepository": "https://github.com/Amon20044/LazyLayers",
       "downloadUrl": "https://www.npmjs.com/package/lazy-layers-cache",
+      "installUrl": "https://www.npmjs.com/package/lazy-layers-cache",
       "documentation": "https://lazy-layers-cache.vercel.app/docs",
+      "releaseNotes": "https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md",
       "softwareVersion": "__LAZY_LAYERS_VERSION__",
-      "runtimePlatform": ["Node.js 20+", "Cloudflare Workers"],
       "programmingLanguage": ["TypeScript", "JavaScript"],
+      "runtimePlatform": ["Node.js 20", "Node.js 22+", "Cloudflare Workers"],
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "Caching library",
+      "operatingSystem": "Any platform that runs Node.js 20 or 22+, or Cloudflare Workers",
       "license": "https://opensource.org/licenses/MIT",
-      "keywords": "Node.js cache, Cloudflare Workers cache, Cloudflare KV cache, TypeScript cache, tiered cache, L1 L2 cache, Redis cache, cache stampede protection, cache invalidation",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "image": "https://lazy-layers-cache.vercel.app/og.png",
+      "keywords": "Node.js cache, L1/L2 cache, Redis cache, in-memory cache, read-through cache, cache stampede protection, cache invalidation, Cloudflare Workers cache, Cloudflare KV, stale-while-revalidate, S3-FIFO",
+      "featureList": [
+        "In-process L1 in front of a shared L2: Redis, Cloudflare KV, Durable Objects or MongoDB",
+        "getOrSet read-through loading",
+        "Stampede protection in one process and across processes with a Redis lease",
+        "Invalidation over Redis Pub/Sub, RabbitMQ, NATS Core, NATS JetStream, Durable Objects or MongoDB change streams",
+        "Invalidation by key, pattern or tag; nested namespaces",
+        "Fail-safe stale serving, stale-while-revalidate and early refresh",
+        "L1 limited by entries and bytes, shrinking under process memory pressure",
+        "S3-FIFO eviction by default; LRU, SIEVE and FIFO available",
+        "Prometheus metrics and a live dashboard",
+        "One runtime dependency (msgpackr)"
+      ],
       "author": { "@id": "https://lazy-layers-cache.vercel.app/#author" },
-      "publisher": { "@id": "https://lazy-layers-cache.vercel.app/#author" }
+      "publisher": { "@id": "https://lazy-layers-cache.vercel.app/#author" },
+      "sameAs": [
+        "https://github.com/Amon20044/LazyLayers",
+        "https://www.npmjs.com/package/lazy-layers-cache"
+      ]
     },
     {
       "@type": "Person",
       "@id": "https://lazy-layers-cache.vercel.app/#author",
       "name": "Amon20044",
       "url": "https://github.com/Amon20044",
-      "sameAs": ["https://github.com/Amon20044/LazyLayers", "https://www.npmjs.com/package/lazy-layers-cache"]
-    },
-    {
-      "@type": "WebPage",
-      "@id": "https://lazy-layers-cache.vercel.app/#webpage",
-      "url": "https://lazy-layers-cache.vercel.app/",
-      "name": "LazyLayers — Layered caching for Node.js and Cloudflare Workers",
-      "description": "A TypeScript L1/L2 cache for Node.js and Cloudflare Workers with Redis or Cloudflare KV, lazy loading, and scoped invalidation.",
-      "isPartOf": { "@id": "https://lazy-layers-cache.vercel.app/#website" },
-      "about": { "@id": "https://lazy-layers-cache.vercel.app/#software" },
-      "mainEntity": { "@id": "https://lazy-layers-cache.vercel.app/#software" },
-      "inLanguage": "en-US"
+      "sameAs": ["https://github.com/Amon20044"]
     }
   ]
 }
 </script>
+<!-- FAQPage JSON-LD, generated at build time from FAQS in src/lib/data.ts. -->
 <script type="application/ld+json"><!--@faq-jsonld--></script>
 </head>
 
