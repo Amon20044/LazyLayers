@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { pack, unpack, Unpackr } from 'msgpackr';
+import { pack, RESERVE_START_SPACE, unpack, Unpackr } from 'msgpackr';
 import {
   CACHE_NULL_SENTINEL,
   HC1_FAMILY,
@@ -213,6 +213,12 @@ export interface SerializedCacheValue {
   /** Saved fraction relative to the raw msgpack (or JSON) size, e.g. 0.75 = 75% saved. */
   compressionRatio: number;
   compressed: boolean;
+  /**
+   * Set by {@link encodeWithStats} when `buffer` is a view into msgpackr's
+   * shared output buffer; copy it before retaining it. Never set by
+   * {@link serializeWithStats}.
+   */
+  viewOfSharedBuffer?: boolean;
 }
 
 /** O(1) — compares only the first PREFIX_LEN bytes. */
@@ -242,8 +248,45 @@ export function shouldGzip(packedLength: number, compressedLength: number): bool
   return getCompressionSavings(packedLength, compressedLength) >= GZIP_SAVINGS_THRESHOLD;
 }
 
+/**
+ * `CACHE_FORMAT=json` or `CACHE_DEBUG_SERIALIZATION=true` select JSON for every
+ * write that does not choose a format. Read once at startup: `process.env` is
+ * a native lookup, and reading it on every write cost about 13% of a write.
+ */
+const DEBUG_JSON_MODE =
+  process.env.CACHE_FORMAT === 'json' || process.env.CACHE_DEBUG_SERIALIZATION === 'true';
+
 function isDebugJsonMode(): boolean {
-  return process.env.CACHE_FORMAT === 'json' || process.env.CACHE_DEBUG_SERIALIZATION === 'true';
+  return DEBUG_JSON_MODE;
+}
+
+/** msgpackr option: leave room for the 4-byte HC1 tag in front of the packed body. */
+const RESERVE_TAG_SPACE = RESERVE_START_SPACE | PREFIX_LEN;
+
+/** Tag bytes by wire tag, built once instead of per write. */
+const TAG_BYTES = new Map<string, Buffer>();
+function tagBytes(tag: string): Buffer {
+  let bytes = TAG_BYTES.get(tag);
+  if (bytes === undefined) {
+    bytes = Buffer.from(tag, 'ascii');
+    TAG_BYTES.set(tag, bytes);
+  }
+  return bytes;
+}
+
+/**
+ * Encoded (uncompressed MessagePack) size of a value, without keeping or
+ * copying the encoding. Used to charge reference-mode values to the budget.
+ *
+ * @throws CacheSerializationError when the value cannot be encoded.
+ */
+export function measureEncodedBytes(value: unknown): number {
+  if (value === null || value === undefined) return PACKED_SENTINEL.length;
+  try {
+    return pack(value).length;
+  } catch (error) {
+    throw new CacheSerializationError(value, error);
+  }
 }
 
 function withPrefix(prefix: Buffer, payload: Buffer | Uint8Array): Buffer {
@@ -255,6 +298,28 @@ function withPrefix(prefix: Buffer, payload: Buffer | Uint8Array): Buffer {
  * Serialize and return rich stats. `serialize` is just a convenience wrapper around `.buffer`.
  */
 export function serializeWithStats(
+  value: unknown,
+  options: SerializeOptions = {},
+): SerializedCacheValue {
+  const encoded = encodeWithStats(value, options);
+  // An uncompressed record is a view into msgpackr's shared output buffer.
+  // Callers of the public API get bytes of their own.
+  if (encoded.viewOfSharedBuffer) {
+    encoded.buffer = Buffer.from(encoded.buffer);
+    encoded.viewOfSharedBuffer = false;
+  }
+  return encoded;
+}
+
+/**
+ * {@link serializeWithStats} without the final copy. An uncompressed
+ * MessagePack record is then a view into msgpackr's shared output buffer
+ * (`viewOfSharedBuffer`). Those bytes are never overwritten, but holding the
+ * view keeps the larger buffer alive, so a caller that retains the result must
+ * copy it. For callers inside this package that copy into owned storage, or
+ * only send the bytes.
+ */
+export function encodeWithStats(
   value: unknown,
   options: SerializeOptions = {},
 ): SerializedCacheValue {
@@ -313,10 +378,12 @@ export function serializeWithStats(
     };
   }
 
-  // Production path: msgpack, optionally gzipped for large payloads.
-  let packed: Buffer;
+  // Production path: msgpack, compressed when that pays. The body is packed
+  // after four reserved bytes, so the uncompressed record needs no copy to
+  // gain its tag.
+  let framed: Buffer;
   try {
-    packed = Buffer.from(pack(value));
+    framed = pack(value, RESERVE_TAG_SPACE);
   } catch (error) {
     /*
      * Previously this fell back to pack(String(value)), which turned a circular
@@ -332,6 +399,7 @@ export function serializeWithStats(
     throw new CacheSerializationError(value, error);
   }
 
+  const packed = framed.subarray(PREFIX_LEN);
   const codec = selectCodec(resolveTiers(options.compression), packed.length);
 
   if (codec.tag !== null) {
@@ -340,7 +408,7 @@ export function serializeWithStats(
     // Compression still has to earn its CPU. A payload that barely shrinks is
     // stored raw so reads never pay to decompress for nothing.
     if (getCompressionSavings(packed.length, compressed.length) >= GZIP_SAVINGS_THRESHOLD) {
-      const buffer = withPrefix(Buffer.from(codec.tag, 'ascii'), compressed);
+      const buffer = withPrefix(tagBytes(codec.tag), compressed);
       return {
         buffer,
         encoding: `msgpack-${codec.name}` as CacheEncoding,
@@ -352,14 +420,15 @@ export function serializeWithStats(
     }
   }
 
-  const buffer = withPrefix(HC1M, packed);
+  HC1M.copy(framed, 0);
   return {
-    buffer,
+    buffer: framed,
     encoding: 'msgpack',
     originalBytes: packed.length,
-    storedBytes: buffer.length,
+    storedBytes: framed.length,
     compressionRatio: 0,
     compressed: false,
+    viewOfSharedBuffer: true,
   };
 }
 

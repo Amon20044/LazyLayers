@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { pack } from 'msgpackr';
 
@@ -134,30 +135,50 @@ test('large but incompressible payload falls back to msgpack', () => {
   }
 });
 
+/**
+ * The debug-format variables are read once at startup, so they are checked in
+ * a child process that starts with the variable set.
+ */
+function encodingInChild(env, value) {
+  const script = `
+    const { serializeWithStats, deserialize } = await import(${JSON.stringify(new URL('../dist/index.js', import.meta.url).href)});
+    const stats = serializeWithStats(${JSON.stringify(value)});
+    process.stdout.write(JSON.stringify({
+      encoding: stats.encoding,
+      tag: stats.buffer.subarray(0, 4).toString('ascii'),
+      roundTrip: deserialize(stats.buffer),
+    }));
+  `;
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    env: { ...process.env, CACHE_FORMAT: '', CACHE_DEBUG_SERIALIZATION: '', ...env },
+  });
+  return JSON.parse(output);
+}
+
 test('JSON debug mode uses HC1J encoding', () => {
-  const previous = process.env.CACHE_FORMAT;
-  process.env.CACHE_FORMAT = 'json';
-  try {
-    const value = { debug: true, ts: 1 };
-    const stats = serializeWithStats(value);
-    assert.equal(stats.encoding, 'json');
-    assert.ok(hasPrefix(stats.buffer, HC1J));
-    assert.deepEqual(deserialize(stats.buffer), value);
-  } finally {
-    if (previous === undefined) delete process.env.CACHE_FORMAT;
-    else process.env.CACHE_FORMAT = previous;
-  }
+  const value = { debug: true, ts: 1 };
+  const result = encodingInChild({ CACHE_FORMAT: 'json' }, value);
+  assert.equal(result.encoding, 'json');
+  assert.equal(result.tag, 'HC1J');
+  assert.deepEqual(result.roundTrip, value);
 });
 
 test('CACHE_DEBUG_SERIALIZATION=true also triggers JSON mode', () => {
-  const previous = process.env.CACHE_DEBUG_SERIALIZATION;
-  process.env.CACHE_DEBUG_SERIALIZATION = 'true';
+  assert.equal(
+    encodingInChild({ CACHE_DEBUG_SERIALIZATION: 'true' }, { ok: true }).encoding,
+    'json',
+  );
+});
+
+test('the debug-format variables are read once, at startup', () => {
+  const previous = process.env.CACHE_FORMAT;
+  process.env.CACHE_FORMAT = 'json';
   try {
-    const stats = serializeWithStats({ ok: true });
-    assert.equal(stats.encoding, 'json');
+    assert.equal(serializeWithStats({ late: true }).encoding, 'msgpack');
   } finally {
-    if (previous === undefined) delete process.env.CACHE_DEBUG_SERIALIZATION;
-    else process.env.CACHE_DEBUG_SERIALIZATION = previous;
+    if (previous === undefined) delete process.env.CACHE_FORMAT;
+    else process.env.CACHE_FORMAT = previous;
   }
 });
 
@@ -180,16 +201,10 @@ test('compressed values decode correctly', () => {
 });
 
 test('HC1J values decode correctly', () => {
-  const previous = process.env.CACHE_FORMAT;
-  process.env.CACHE_FORMAT = 'json';
-  try {
-    const stats = serializeWithStats({ a: 1 });
-    assert.ok(hasPrefix(stats.buffer, HC1J));
-    assert.deepEqual(deserialize(stats.buffer), { a: 1 });
-  } finally {
-    if (previous === undefined) delete process.env.CACHE_FORMAT;
-    else process.env.CACHE_FORMAT = previous;
-  }
+  const result = encodingInChild({ CACHE_FORMAT: 'json' }, { a: 1 });
+  assert.equal(result.tag, 'HC1J');
+  assert.deepEqual(result.roundTrip, { a: 1 });
+  assert.deepEqual(deserialize(serializeWithStats({ a: 1 }, { format: 'json' }).buffer), { a: 1 });
 });
 
 test('hasPrefix is O(1) and matches only on full 4-byte prefix', () => {
@@ -427,4 +442,18 @@ test('a tier naming an uninstalled codec falls back instead of throwing', async 
   } finally {
     configureCompression('gzip');
   }
+});
+
+test('public serialize results own their bytes; the internal encoder may share msgpackr output', async () => {
+  const { encodeWithStats } = await import('../dist/utils/serializer.js');
+  const value = { id: 1, name: 'owned' };
+  const owned = serializeWithStats(value).buffer;
+  assert.equal(owned.byteOffset === 0 || owned.buffer.byteLength >= owned.byteLength, true);
+  assert.notEqual(owned.buffer, encodeWithStats(value).buffer.buffer, 'public result is a copy');
+  const shared = encodeWithStats(value);
+  assert.equal(shared.viewOfSharedBuffer, true);
+  const before = Buffer.from(shared.buffer);
+  for (let i = 0; i < 2_000; i++) encodeWithStats({ i, filler: 'x'.repeat(50) });
+  assert.deepEqual(shared.buffer, before, 'msgpackr never overwrites bytes it returned');
+  assert.deepEqual(deserialize(shared.buffer), value);
 });

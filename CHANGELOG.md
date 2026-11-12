@@ -28,8 +28,9 @@ before upgrading.
   `registerEvictionPolicy`. Each built-in policy is tested against a reference model; SIEVE matches
   the published pseudocode eviction for eviction.
 - **Reference value mode.** `levels.L1.valueMode: 'reference'` keeps the stored object and returns
-  it without decoding. Values are charged at their encoded size (or `levels.L1.sizeOf`) and
-  deep-frozen outside production (`levels.L1.freezeValues`).
+  it without decoding. Values are charged by a fast size estimate (or their exact encoded size with
+  `levels.L1.sizeOf: 'encoded'`, or a function) and deep-frozen outside production
+  (`levels.L1.freezeValues`).
 - `cache.peekLocal(key)`: a synchronous L1 read that never touches L2.
 - Batch operations: `getMany`, `setMany`, `deleteMany`, and `getOrSetMany`, which loads every miss
   with one loader call, joins keys already in flight, and never overwrites a newer write.

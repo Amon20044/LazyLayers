@@ -1,5 +1,6 @@
 import { coarseNow } from '../memory/coarseClock.js';
 import { deepFreeze } from '../memory/deepFreeze.js';
+import { estimateHeapBytes } from '../memory/sizeEstimate.js';
 import {
   describeEncodedEntry,
   describeReferenceEntry,
@@ -22,6 +23,8 @@ import type {
 import {
   decodeCacheRecord,
   decodeTrustedRecord,
+  encodeWithStats,
+  measureEncodedBytes,
   type SerializedCacheValue,
   type SerializeOptions,
   serializeWithStats,
@@ -158,11 +161,19 @@ export class MemoryStore<K extends CacheKey, V>
   private readonly maxEntryBytes: number | undefined;
   private readonly admissionEnabled: boolean;
   private readonly decodeLimits: ResolvedDecodeLimits;
-  private readonly sizeOf: ((value: unknown) => number) | undefined;
+  private readonly sizeOf: 'estimate' | 'encoded' | ((value: unknown) => number);
   private readonly freezeValues: boolean;
   private readonly unregister: () => void;
   private sketch: FrequencySketch | undefined;
   private sweepCursor = 1;
+  /**
+   * No entry expires before this time, so the write-time sweep can skip work
+   * until the clock reaches it. Lowered on every insert; raised to the exact
+   * minimum each time a sweep completes a full pass over the slots.
+   */
+  private earliestExpiry = Number.POSITIVE_INFINITY;
+  /** Lowest expiry seen in the current sweep pass, and among entries inserted during it. */
+  private passEarliestExpiry = Number.POSITIVE_INFINITY;
   private evictionClock = 0;
   private bytes = 0;
   private rejected = 0;
@@ -181,7 +192,7 @@ export class MemoryStore<K extends CacheKey, V>
     this.maxEntryBytes = validateMaxEntryBytes(l1?.admission?.maxEntryBytes);
     this.admissionEnabled = l1?.admission?.enabled !== false;
     this.valueMode = validateValueMode(l1?.valueMode);
-    this.sizeOf = l1?.sizeOf;
+    this.sizeOf = validateSizeOf(l1?.sizeOf);
     this.freezeValues =
       this.valueMode === 'reference' && (l1?.freezeValues ?? process.env.NODE_ENV !== 'production');
     this.ttl({});
@@ -249,7 +260,7 @@ export class MemoryStore<K extends CacheKey, V>
 
     let encoded: SerializedCacheValue;
     try {
-      encoded = serializeWithStats(value, this.codecOptions(options));
+      encoded = encodeWithStats(value, this.codecOptions(options));
     } catch {
       this.removeKey(key);
       this.rejected += 1;
@@ -316,7 +327,7 @@ export class MemoryStore<K extends CacheKey, V>
     }
     let encoded: SerializedCacheValue;
     try {
-      encoded = serializeWithStats(value, this.codecOptions(options));
+      encoded = encodeWithStats(value, this.codecOptions(options));
     } catch {
       this.removeKey(key);
       this.rejected += 1;
@@ -573,17 +584,19 @@ export class MemoryStore<K extends CacheKey, V>
     this.insertEntry(key, value, ttlMs, bytes, size, true, outcome);
   }
 
-  /** Estimated bytes of a reference-mode value: `sizeOf`, else its encoded size. */
+  /** Bytes to charge for a reference-mode value; undefined when it cannot be measured. */
   private measure(value: unknown): number | undefined {
-    if (this.sizeOf) {
-      const size = this.sizeOf(value);
-      return Number.isFinite(size) && size >= 0 ? Math.ceil(size) : undefined;
+    const sizeOf = this.sizeOf;
+    if (sizeOf === 'estimate') return estimateHeapBytes(value);
+    if (sizeOf === 'encoded') {
+      try {
+        return measureEncodedBytes(value);
+      } catch {
+        return undefined;
+      }
     }
-    try {
-      return serializeWithStats(value, UNCOMPRESSED).originalBytes;
-    } catch {
-      return undefined;
-    }
+    const size = sizeOf(value);
+    return Number.isFinite(size) && size >= 0 ? Math.ceil(size) : undefined;
   }
 
   /**
@@ -641,7 +654,10 @@ export class MemoryStore<K extends CacheKey, V>
     trusted: boolean,
     outcome: RoomOutcome,
   ): void {
-    const slot = this.table.insert(key, stored, now() + ttlMs, bytes);
+    const expiresAt = now() + ttlMs;
+    const slot = this.table.insert(key, stored, expiresAt, bytes);
+    if (expiresAt < this.earliestExpiry) this.earliestExpiry = expiresAt;
+    if (expiresAt < this.passEarliestExpiry) this.passEarliestExpiry = expiresAt;
     this.originalBytes[slot] = originalBytes;
     this.trusted[slot] = trusted ? 1 : 0;
     if (this.sketch) this.sketchSlots[slot] = sketchIndex(key);
@@ -762,15 +778,26 @@ export class MemoryStore<K extends CacheKey, V>
     const limit = table.slotLimit;
     if (table.size === 0 || limit <= 1) return;
     const clock = now();
+    // Nothing can have expired yet: skip the scan.
+    if (clock < this.earliestExpiry) return;
     let cursor = this.sweepCursor;
+    let passEarliest = this.passEarliestExpiry;
     for (let visited = 0; visited < slots; visited++) {
-      if (cursor >= limit) cursor = 1;
-      if (table.isOccupied(cursor) && (table.expiresAt[cursor] as number) <= clock) {
-        this.removeSlot(cursor, 'expired');
+      if (cursor >= limit) {
+        // A full pass is complete: its minimum is now an exact lower bound.
+        this.earliestExpiry = passEarliest;
+        passEarliest = Number.POSITIVE_INFINITY;
+        cursor = 1;
+      }
+      if (table.isOccupied(cursor)) {
+        const expiresAt = table.expiresAt[cursor] as number;
+        if (expiresAt <= clock) this.removeSlot(cursor, 'expired');
+        else if (expiresAt < passEarliest) passEarliest = expiresAt;
       }
       cursor += 1;
     }
     this.sweepCursor = cursor;
+    this.passEarliestExpiry = passEarliest;
   }
 
   private clearEntries(): void {
@@ -782,6 +809,8 @@ export class MemoryStore<K extends CacheKey, V>
     this.policy.clear();
     this.bytes = 0;
     this.sweepCursor = 1;
+    this.earliestExpiry = Number.POSITIVE_INFINITY;
+    this.passEarliestExpiry = Number.POSITIVE_INFINITY;
     if (released > 0) this.memoryBudget.release(released, 'fresh');
   }
 
@@ -825,12 +854,17 @@ export class MemoryStore<K extends CacheKey, V>
   }
 }
 
-/** Measures a reference-mode value at its plain encoded size; compression would understate memory. */
-const UNCOMPRESSED: SerializeOptions = { compression: 'none' };
-
 /** Bytes charged for an entry: its payload, the key (UTF-16 in memory) and fixed overhead. */
 function chargedBytes(key: CacheKey, payloadBytes: number): number {
   return payloadBytes + Buffer.byteLength(String(key)) * 2 + ENTRY_OVERHEAD_BYTES;
+}
+
+function validateSizeOf(
+  sizeOf: 'estimate' | 'encoded' | ((value: unknown) => number) | undefined,
+): 'estimate' | 'encoded' | ((value: unknown) => number) {
+  if (sizeOf === undefined) return 'estimate';
+  if (sizeOf === 'estimate' || sizeOf === 'encoded' || typeof sizeOf === 'function') return sizeOf;
+  throw new RangeError("L1 sizeOf must be 'estimate', 'encoded' or a function");
 }
 
 function validateValueMode(mode: L1ValueMode | undefined): L1ValueMode {

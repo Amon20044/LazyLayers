@@ -100,7 +100,20 @@ test('reference mode does not freeze in production unless asked', async () => {
   }
 });
 
-test('reference mode charges the encoded size, or a custom sizeOf', async () => {
+test('reference mode charges an estimate, the encoded size, or a custom sizeOf', async () => {
+  const encodedSize = new MemoryStore({
+    memoryBudget: budget(),
+    levels: { L1: { valueMode: 'reference', freezeValues: false, sizeOf: 'encoded' } },
+  });
+  await encodedSize.set('k', { text: 'x'.repeat(5_000) });
+  assert.ok(encodedSize.payloadBytesOf('k') > 5_000 && encodedSize.payloadBytesOf('k') < 5_100);
+  encodedSize.close();
+  encodedSize.memoryBudget.close();
+  assert.throws(
+    () => new MemoryStore({ levels: { L1: { valueMode: 'reference', sizeOf: 'exact' } } }),
+    /sizeOf must be/,
+  );
+
   const measured = new MemoryStore({
     memoryBudget: budget(),
     levels: { L1: { valueMode: 'reference', freezeValues: false } },
@@ -127,22 +140,61 @@ test('reference mode charges the encoded size, or a custom sizeOf', async () => 
   }
 });
 
-test('reference mode rejects a value it cannot measure instead of storing it unaccounted', async () => {
-  const store = new MemoryStore({
+test('reference mode keeps values encoding cannot represent, unless sizeOf is encoded', async () => {
+  const circular = { name: 'loop' };
+  circular.self = circular;
+
+  const estimated = new MemoryStore({
     memoryBudget: budget(),
     levels: { L1: { valueMode: 'reference', freezeValues: false } },
   });
+  const encoded = new MemoryStore({
+    memoryBudget: budget(),
+    levels: { L1: { valueMode: 'reference', freezeValues: false, sizeOf: 'encoded' } },
+  });
   try {
-    const circular = { name: 'loop' };
-    circular.self = circular;
-    await store.set('k', circular);
-    assert.equal(await store.get('k'), undefined);
-    assert.equal(store.stats().rejected, 1);
+    await estimated.set('k', circular);
+    assert.equal(await estimated.get('k'), circular, 'the bounded estimate handles cycles');
+    assert.ok(estimated.payloadBytesOf('k') > 0);
+
+    await encoded.set('k', circular);
+    assert.equal(
+      await encoded.get('k'),
+      undefined,
+      'an unmeasurable value is rejected, not stored unaccounted',
+    );
+    assert.equal(encoded.stats().rejected, 1);
   } finally {
-    const memoryBudget = store.memoryBudget;
-    store.close();
-    memoryBudget.close();
+    for (const store of [estimated, encoded]) {
+      const memoryBudget = store.memoryBudget;
+      store.close();
+      memoryBudget.close();
+    }
   }
+});
+
+test('the size estimate is close to the encoded size for typical records', async () => {
+  const { estimateHeapBytes } = await import('../dist/memory/sizeEstimate.js');
+  const { measureEncodedBytes } = await import('../dist/utils/serializer.js');
+  const record = {
+    id: 42,
+    email: 'user42@example.com',
+    roles: ['reader', 'writer'],
+    settings: { theme: 'dark', notifications: true },
+    bio: 'x'.repeat(800),
+    tags: new Set(['a', 'b']),
+    bytes: Buffer.alloc(100),
+  };
+  const estimate = estimateHeapBytes(record);
+  const encoded = measureEncodedBytes({ ...record, tags: [...record.tags] });
+  assert.ok(
+    estimate > encoded * 0.8 && estimate < encoded * 2,
+    `estimate ${estimate}, encoded ${encoded}`,
+  );
+  const deep = {};
+  let cursor = deep;
+  for (let i = 0; i < 10_000; i++) cursor = cursor.next = {};
+  assert.ok(Number.isFinite(estimateHeapBytes(deep)), 'deep structures stop at the depth bound');
 });
 
 test('reference mode keeps byte accounting exact through replace, delete and clear', async () => {

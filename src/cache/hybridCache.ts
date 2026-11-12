@@ -15,7 +15,7 @@ import type {
   EncodedCacheStore,
   InflightEntry,
 } from '../types/index.js';
-import { decodeCacheRecord, serializeWithStats } from '../utils/serializer.js';
+import { decodeCacheRecord, encodeWithStats } from '../utils/serializer.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
 import { CacheLog, type CacheLogger } from '../utils/logger.js';
 import {
@@ -613,7 +613,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     let encodedL2: Buffer | undefined;
     if (samePolicy) {
       try {
-        sharedEncoded = serializeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
+        sharedEncoded = encodeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
       } catch {
         /* value remains available to the caller */
       }
@@ -622,14 +622,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     } else {
       if (l1EncodedStore) {
         try {
-          encodedL1 = serializeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
+          encodedL1 = encodeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
         } catch {
           /* value remains available to the caller */
         }
       }
       if (l2EncodedStore) {
         try {
-          encodedL2 = serializeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer;
+          encodedL2 = encodeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer;
         } catch {
           /* value remains available to the caller */
         }
@@ -1357,7 +1357,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       const ownerToken = leaseToken;
       let encodedL2: Buffer | undefined;
       try {
-        encodedL2 = serializeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer;
+        encodedL2 = encodeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer;
       } catch {
         /* Keep the established fail-open behavior for values that cannot be
          * represented on the L2 wire. They are still useful to this caller,
@@ -2048,7 +2048,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     let encoded: Uint8Array;
     try {
-      encoded = reusable ?? serializeWithStats(value).buffer;
+      encoded = reusable ?? encodeWithStats(value).buffer;
     } catch {
       this.stale.remove(key);
       return;
@@ -2232,7 +2232,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     level: CacheLevel,
   ): Buffer | undefined {
     try {
-      return serializeWithStats(value, this.layerCodecOptions(options, level)).buffer;
+      return encodeWithStats(value, this.layerCodecOptions(options, level)).buffer;
     } catch {
       return undefined;
     }

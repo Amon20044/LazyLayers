@@ -73,7 +73,7 @@ for (const check of evictionPolicyConformance(myPolicy)) test(check.name, check.
 | What a hit returns | a new decoded copy | the same object, every time |
 | Hit cost (1 KiB record) | about 1.1 µs | about 0.1 µs |
 | Callers can affect each other | no | yes, if they modify the value |
-| Byte accounting | exact | the value's encoded size, measured once (or `sizeOf`) |
+| Byte accounting | exact | a fast estimate of the object's size (`sizeOf: 'encoded'` for the exact encoded size) |
 
 ```js
 const cache = createCache({
