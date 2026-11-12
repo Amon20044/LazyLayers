@@ -80,7 +80,7 @@ for (const check of evictionPolicyConformance(myPolicy)) test(check.name, check.
 
 | | `encoded` (default) | `reference` |
 | --- | --- | --- |
-| What L1 stores | the value's wire bytes | the object you stored |
+| What L1 stores | the value's wire bytes (up to 2 KiB as a compact one-byte string, larger as a Buffer) | the object you stored |
 | What a hit returns | a new decoded copy | the same object, every time |
 | Hit cost (1 KiB record) | about 1.1 µs | about 0.1 µs |
 | Callers can affect each other | no | yes, if they modify the value |

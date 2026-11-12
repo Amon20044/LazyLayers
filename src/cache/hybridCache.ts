@@ -876,7 +876,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       if (value !== undefined) {
         const state = this.l1TagState(local, storageKey, tags);
         if (state === true) {
-          this.recordL1Hit(key, value, local.lastReadBuffer);
+          this.recordL1Hit(key, value, local.lastReadStored);
           return value;
         }
         if (state === undefined) {
@@ -904,7 +904,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (!(await this.tagStampCurrent(stamp)) || !this.invalidationTrusted) return undefined;
     const value = local.getSync(storageKey);
     if (value === undefined || local.lastReadTags !== stamp) return undefined;
-    this.recordL1Hit(key, value, local.lastReadBuffer);
+    this.recordL1Hit(key, value, local.lastReadStored);
     return value;
   }
 
@@ -926,7 +926,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const storageKey = this.toStorageKey(key);
     const value = local.getSync(storageKey);
     if (value === undefined || this.l1TagState(local, storageKey) !== true) return undefined;
-    this.recordL1Hit(key, value, local.lastReadBuffer);
+    this.recordL1Hit(key, value, local.lastReadStored);
     return value;
   }
 
@@ -944,13 +944,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   /** Bookkeeping for an L1 hit: refresh the fail-safe snapshot, then report the hit. */
-  private recordL1Hit(key: K, value: V, storedBytes: Buffer | undefined): void {
+  private recordL1Hit(key: K, value: V, stored: Buffer | string | undefined): void {
     // A tagged value is never kept as a fail-safe snapshot: one served after
     // its tag was invalidated would be exactly what invalidating it prevents.
     if (!this.l1RetainsFailSafe && this.syncL1?.lastReadTags === undefined) {
       if (this.referenceL1)
         this.rememberStaleReference(key, value, this.syncL1?.lastReadBytes ?? 0);
-      else this.rememberStale(key, value, this.options, storedBytes, true);
+      else this.rememberStale(key, value, this.options, stored, true);
     }
     if (this.hasEventListeners()) this.emit({ type: 'hit', key, level: 'L1' });
     if (this.log.debugEnabled) this.log.debug('cache hit', { key, level: 'L1' });
@@ -1128,7 +1128,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       const state = value === undefined ? false : this.l1TagState(local, storageKey, options.tags);
       if (state === true) {
         const refreshAt = local.lastReadRefreshAt;
-        this.recordL1Hit(key, value as V, local.lastReadBuffer);
+        this.recordL1Hit(key, value as V, local.lastReadStored);
         if (refreshAt !== 0 && coalesce && refreshAt <= coarseNow()) {
           this.refreshEarly(key, loader, options);
         }
@@ -2876,11 +2876,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
    *   L1. The snapshot then references those bytes instead of copying them, and
    *   refreshing an unchanged snapshot is a single timestamp update.
    */
+  /**
+   * @param reusable The value's record, to avoid encoding it again: bytes, or
+   *   a one-byte string holding them, as the built-in L1 keeps small records.
+   * @param shared True when `reusable` is the built-in L1's own record, which
+   *   is never modified, so the snapshot may refer to it instead of a copy.
+   */
   private rememberStale(
     key: K,
     value: V,
     options: CacheOptions,
-    reusable?: Uint8Array,
+    reusable?: Uint8Array | string,
     shared = false,
   ): void {
     if (this.closed || !this.versionedCacheSafe() || !this.failSafeEnabled(options)) {
@@ -2893,22 +2899,24 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     const shareable = shared && reusable !== undefined;
     if (shareable && this.stale.refresh(key, reusable, expiresAt)) return;
 
-    let encoded: Uint8Array;
+    let encoded: Uint8Array | string;
     try {
       encoded = reusable ?? encodeWithStats(value).buffer;
     } catch {
       this.stale.remove(key);
       return;
     }
-    // Bytes from the built-in L1 are exact-size, unpooled and never written
-    // again, so they can be shared. Anything else gets an owned copy so a small
-    // view cannot keep a larger allocation alive or be changed by its owner.
-    const owned = shareable ? (encoded as Buffer) : ownedCopy(encoded);
+    // A string is immutable, and bytes from the built-in L1 are exact-size,
+    // unpooled and never written again, so both can be shared. Anything else
+    // gets an owned copy so a small view cannot keep a larger allocation
+    // alive or be changed by its owner.
+    const owned =
+      typeof encoded === 'string' ? encoded : shareable ? (encoded as Buffer) : ownedCopy(encoded);
     this.stale.store(
       key,
       owned,
       undefined,
-      encoded.byteLength,
+      typeof encoded === 'string' ? encoded.length : encoded.byteLength,
       expiresAt,
       this.failSafeLimits(options),
     );
@@ -3004,7 +3012,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
     this.stale.store(
       key,
-      this.referenceL1 ? undefined : (stored as Buffer),
+      this.referenceL1 ? undefined : (stored as Buffer | string),
       stored,
       payloadBytes,
       usableUntil,
@@ -3045,7 +3053,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.closed || !this.versionedCacheSafe() || !this.invalidationTrusted) return undefined;
     const entry = this.stale.get(key, coarseNow());
     if (entry === undefined) return undefined;
-    return entry.encoded === undefined ? (entry.value as V) : this.decodeValue(entry.encoded);
+    if (entry.encoded === undefined) return entry.value as V;
+    return this.decodeValue(
+      typeof entry.encoded === 'string' ? Buffer.from(entry.encoded, 'latin1') : entry.encoded,
+    );
   }
 
   private decodeValue(encoded: Uint8Array): V | undefined {

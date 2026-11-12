@@ -42,14 +42,42 @@ import type { TagStamp } from './tags.js';
 import { getDefaultMemoryBudget, type MemoryBudget } from './memoryBudget.js';
 import { matchesPattern } from './pattern.js';
 
+/** Options for calls that pass none, shared so a call allocates nothing. */
+const NO_OPTIONS: CacheOptions = Object.freeze({});
+
 /**
  * Bytes charged per entry on top of the encoded value and the key. Covers the
  * owned Buffer object, the index map entry and the slot arrays.
  */
-/** Options for calls that pass none, shared so a call allocates nothing. */
-const NO_OPTIONS: CacheOptions = Object.freeze({});
-
 const ENTRY_OVERHEAD_BYTES = 160;
+
+/**
+ * Encoded records up to this size are kept as one-byte strings, one
+ * character per byte. V8 holds such a string inline on the heap behind a
+ * 16-byte header; a Buffer costs about 200 bytes of objects and a separate
+ * native allocation. Strings are immutable, so a stored record can still be
+ * shared without copying. Larger records keep a Buffer, whose overhead is
+ * then a small share of the entry.
+ */
+const COMPACT_RECORD_BYTES = 2048;
+
+/**
+ * Bytes charged per compact entry on top of its record and key: the string
+ * header, the index map entry and the slot arrays.
+ */
+const COMPACT_ENTRY_OVERHEAD_BYTES = 96;
+
+/**
+ * Where a compact record is decoded from. Decoding is synchronous and copies
+ * binary fields, so one buffer serves every read of every store, and msgpackr
+ * keeps a single DataView over it instead of one per stored record.
+ */
+const SCRATCH = Buffer.allocUnsafeSlow(COMPACT_RECORD_BYTES);
+
+/** The bytes of a stored record: a compact string is copied into a new Buffer. */
+function recordBytes(stored: Buffer | string): Buffer {
+  return typeof stored === 'string' ? Buffer.from(stored, 'latin1') : stored;
+}
 
 /** Evictions one write may perform to make room, so a write never does unbounded work. */
 const MAX_EVICTIONS_PER_WRITE = 16;
@@ -261,30 +289,31 @@ export class MemoryStore<K extends CacheKey, V>
   }
 
   /**
-   * The stored bytes of the entry returned by the last successful
-   * {@link getSync}, or undefined. Package-internal: the buffer belongs to the
-   * store and is never modified, so it may be shared but must not be written.
-   * Valid until the next call into the store.
+   * The stored record of the entry returned by the last successful
+   * {@link getSync}, or undefined: a Buffer, or for a small record a one-byte
+   * string holding its bytes. Package-internal. The store never modifies it,
+   * so it may be shared, but a Buffer must not be written. Valid until the
+   * next call into the store.
    */
-  lastReadBuffer: Buffer | undefined;
+  lastReadStored: Buffer | string | undefined;
 
   /**
    * Encoded (uncompressed) size of the entry returned by the last successful
-   * {@link getSync}, or 0 when unknown. Package-internal, like {@link lastReadBuffer}.
+   * {@link getSync}, or 0 when unknown. Package-internal, like {@link lastReadStored}.
    */
   lastReadBytes = 0;
 
   /**
    * Early-refresh time of the entry returned by the last successful
    * {@link getSync}, on the `coarseNow()` clock, or 0 when none was set.
-   * Package-internal, like {@link lastReadBuffer}.
+   * Package-internal, like {@link lastReadStored}.
    */
   lastReadRefreshAt = 0;
 
   /**
    * Tag stamp of the entry returned by the last successful {@link getSync},
    * or undefined when it has no tags. Package-internal, like
-   * {@link lastReadBuffer}.
+   * {@link lastReadStored}.
    */
   /** The slot of the last insertion, so asking about it right after needs no lookup. */
   private lastInsertedSlot = 0;
@@ -449,34 +478,35 @@ export class MemoryStore<K extends CacheKey, V>
   getSync(key: K): V | undefined {
     const slot = this.liveSlot(key, true);
     if (slot === 0) {
-      this.lastReadBuffer = undefined;
+      this.lastReadStored = undefined;
       return undefined;
     }
     this.lastReadBytes = this.originalBytes[slot] as number;
     this.lastReadRefreshAt = this.refreshAt === undefined ? 0 : (this.refreshAt[slot] as number);
     this.lastReadTags = this.tagStamps === undefined ? undefined : this.tagStamps[slot];
     if (this.valueMode === 'reference') {
-      this.lastReadBuffer = undefined;
+      this.lastReadStored = undefined;
       return this.table.values[slot] as V;
     }
-    this.lastReadBuffer = undefined;
-    const buffer = this.table.values[slot] as Buffer;
+    this.lastReadStored = undefined;
+    const stored = this.table.values[slot] as Buffer | string;
 
     if (this.trusted[slot] === 1) {
       const known = this.originalBytes[slot] as number;
-      const value = decodeTrustedRecord(
-        buffer,
-        known > 0 ? known : this.decodeLimits.maxDecodedBytes,
-      );
+      const limit = known > 0 ? known : this.decodeLimits.maxDecodedBytes;
+      const value =
+        typeof stored === 'string'
+          ? decodeTrustedRecord(SCRATCH, limit, SCRATCH.write(stored, 0, 'latin1'))
+          : decodeTrustedRecord(stored, limit);
       if (value !== UNDECODABLE) {
-        this.lastReadBuffer = buffer;
+        this.lastReadStored = stored;
         return value as V;
       }
     } else {
-      const decoded = decodeCacheRecord(buffer, this.decodeLimits);
+      const decoded = decodeCacheRecord(recordBytes(stored), this.decodeLimits);
       if (decoded.hit) {
         this.trusted[slot] = 1;
-        this.lastReadBuffer = buffer;
+        this.lastReadStored = stored;
         return decoded.value as V;
       }
     }
@@ -504,23 +534,12 @@ export class MemoryStore<K extends CacheKey, V>
         originalBytes: encoded.originalBytes,
       };
     }
+    const stored = table.values[slot] as Buffer | string;
     return {
-      buffer: Buffer.from(table.values[slot] as Buffer),
+      buffer: typeof stored === 'string' ? Buffer.from(stored, 'latin1') : Buffer.from(stored),
       ttlRemainingMs: remainingMs(table.expiresAt[slot] as number),
       originalBytes: original > 0 ? original : undefined,
     };
-  }
-
-  /**
-   * The stored encoding of a live entry, counted as a hit, without copying.
-   *
-   * For callers inside this package that decode immediately. The returned
-   * buffer belongs to the store: it must not be modified or retained.
-   */
-  readBufferSync(key: K): Buffer | undefined {
-    if (this.valueMode === 'reference') return undefined;
-    const slot = this.liveSlot(key, true);
-    return slot === 0 ? undefined : (this.table.values[slot] as Buffer);
   }
 
   /** Encoded (uncompressed) size of a live entry, or 0 when absent or unknown. Not a hit. */
@@ -629,7 +648,7 @@ export class MemoryStore<K extends CacheKey, V>
             )
           : describeEncodedEntry(
               key,
-              table.values[slot] as Buffer,
+              recordBytes(table.values[slot] as Buffer | string),
               this.originalBytes[slot] as number,
               remainingMs,
               page,
@@ -656,21 +675,43 @@ export class MemoryStore<K extends CacheKey, V>
   ): void {
     if (this.closed) return;
     const ttlMs = this.ttl(options);
-    const bytes = chargedBytes(key, buffer.byteLength);
+    const compact = buffer.byteLength <= COMPACT_RECORD_BYTES;
+    const bytes = chargedBytes(
+      key,
+      buffer.byteLength,
+      compact ? COMPACT_ENTRY_OVERHEAD_BYTES : ENTRY_OVERHEAD_BYTES,
+    );
     const outcome = this.makeRoom(key, bytes);
     if (outcome === REJECTED) return;
 
-    let owned: Buffer;
+    let stored: Buffer | string;
     try {
-      // An unpooled, exact-size copy: a small view must not keep a larger
-      // backing allocation alive, and callers keep ownership of their buffer.
-      owned = Buffer.allocUnsafeSlow(buffer.byteLength);
-      owned.set(buffer);
+      if (compact) {
+        stored = (
+          Buffer.isBuffer(buffer)
+            ? buffer
+            : Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+        ).toString('latin1');
+      } else {
+        // An unpooled, exact-size copy: a small view must not keep a larger
+        // backing allocation alive, and callers keep ownership of their buffer.
+        const owned = Buffer.allocUnsafeSlow(buffer.byteLength);
+        owned.set(buffer);
+        stored = owned;
+      }
     } catch (error) {
       this.memoryBudget.release(bytes, 'fresh');
       throw error;
     }
-    this.insertEntry(key, owned, ttlMs, bytes, validOriginalBytes(originalBytes), trusted, outcome);
+    this.insertEntry(
+      key,
+      stored,
+      ttlMs,
+      bytes,
+      validOriginalBytes(originalBytes),
+      trusted,
+      outcome,
+    );
   }
 
   private storeValue(
@@ -890,7 +931,9 @@ export class MemoryStore<K extends CacheKey, V>
         listener(
           key as K,
           stored,
-          payloadBytes || (stored as Buffer).byteLength || 0,
+          payloadBytes ||
+            (typeof stored === 'string' ? stored.length : (stored as Buffer).byteLength) ||
+            0,
           expiresAt,
           reason,
           tagged,
@@ -934,7 +977,7 @@ export class MemoryStore<K extends CacheKey, V>
     this.table.clear();
     this.originalBytes.fill(0);
     this.trusted.fill(0);
-    this.lastReadBuffer = undefined;
+    this.lastReadStored = undefined;
     this.policy.clear();
     this.bytes = 0;
     this.sweepCursor = 1;
@@ -996,9 +1039,13 @@ export class MemoryStore<K extends CacheKey, V>
  * stores a key with at most two bytes per character, so twice its length
  * bounds the key's characters without the cost of measuring its encoding.
  */
-function chargedBytes(key: CacheKey, payloadBytes: number): number {
+function chargedBytes(
+  key: CacheKey,
+  payloadBytes: number,
+  overhead: number = ENTRY_OVERHEAD_BYTES,
+): number {
   const length = typeof key === 'string' ? key.length : String(key).length;
-  return payloadBytes + length * 2 + ENTRY_OVERHEAD_BYTES;
+  return payloadBytes + length * 2 + overhead;
 }
 
 function validateSizeOf(
