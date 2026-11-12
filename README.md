@@ -17,6 +17,15 @@ Requires Node.js 20 or 22+. Use Node.js 22+ for the NATS integration because its
 npm install lazy-layers-cache
 ```
 
+The package has one runtime dependency. Install the integrations you use alongside it; importing the package never loads them:
+
+| You use | Also install |
+| --- | --- |
+| Redis L2 or Redis Pub/Sub (`setupCache({ redis })`) | `ioredis` |
+| RabbitMQ event bus | `amqplib` |
+| NATS event bus | `@nats-io/transport-node @nats-io/jetstream` |
+| LZ4 or Snappy compression (recommended with Redis) | `lz4-napi snappy` |
+
 Save this as `cache-demo.mjs` and run `node cache-demo.mjs`:
 
 ```js
@@ -87,6 +96,9 @@ Every operation is atomic. The entry point loads no Redis, NATS, RabbitMQ or nat
 | Refresh after a committed database write | `invalidate(key)` | [Invalidation](https://lazy-layers-cache.vercel.app/docs/concepts/invalidation) |
 | Invalidate a key family | `invalidateByPattern('tenant:42:*')` | [Pattern API](https://lazy-layers-cache.vercel.app/docs/reference/api#invalidatebypattern) |
 | Warm a key before traffic needs it | `prewarm(key, loader)` | [Warm-up API](https://lazy-layers-cache.vercel.app/docs/reference/api#prewarm) |
+| Read or load many keys at once | `getMany(keys)`, `getOrSetMany(keys, loadMissing)` | One loader call for every miss |
+| Group keys you can clear together | `namespace('tenant:42')` | `clear()` invalidates only that namespace |
+| Read L1 without awaiting | `peekLocal(key)` | Synchronous; never touches L2 |
 | Release managed resources | `close()` | [Shutdown](https://lazy-layers-cache.vercel.app/docs/reference/api#lifecycle-methods) |
 
 Commit database writes before invalidating. Keep cache loaders read-only. A cache lease reduces duplicate loads but does not authorize a business operation or guarantee exactly-once execution.
@@ -98,21 +110,39 @@ Commit database writes before invalidating. Keep cache loaders read-only. A cach
 3. A successful load fills the cache when its publication guard remains valid. Scoped event hints can warm peer L1 caches; shared-L2 peers verify current data before promotion.
 4. Redis or bus failures degrade the cache path. Eligible stale data can cover a loader failure, but loader errors, overload, or lock deadlines can still reach the caller.
 
-Built-in L1 retains encoded values with LRU eviction, entry limits, and a shared memory budget. `setupCache` defaults to a 10 second L1 TTL and a 32 KiB peer-broadcast ceiling. Values above that ceiling skip peer priming. L1 admission can also decline a value under memory pressure.
+Built-in L1 keeps values in a typed-array slot table bounded by entry count and a shared memory budget. Eviction is pluggable: LRU by default, or SIEVE, FIFO or your own policy. Values are stored encoded (every read is a private copy) or, with `valueMode: 'reference'`, as the object itself (no decode on a hit). `setupCache` defaults to a 10 second L1 TTL and a 32 KiB peer-broadcast ceiling. Values above that ceiling skip peer priming. L1 admission can also decline a value under memory pressure.
+
+```js
+const cache = await setupCache({
+  namespace: 'users-api',
+  redis: { required: true },
+  levels: { L1: { policy: 'sieve', valueMode: 'reference' } },
+  staleWhileRevalidate: true,
+  ttlJitter: 0.1,
+})
+```
+
+Choose SIEVE when key popularity is skewed and changes gradually, which describes most read caches: on the [policy matrix](benchmarks/results/8.0.0-dev/policies.md) it misses up to 13.6 percentage points less than LRU on every skewed workload, and up to 9.9 points more when the popular set is replaced abruptly. LRU stays the default for that reason.
 
 Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/production) for deployment decisions and [configuration](https://lazy-layers-cache.vercel.app/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://lazy-layers-cache.vercel.app/docs/guides/event-buses).
 
-## Latest release: v0.7.0
+## Latest release: v8.0.0 (unreleased)
 
-This release adds the `lazy-layers-cache/coordination` entry point: shared keys with expiry, locks, atomic counters, fixed-window rate limits, a shared cache tier (`RemoteCacheStore`), and two event buses (`BroadcastEventBus` for Durable Object RPC, `MongoChangeStreamEventBus` for MongoDB), on Cloudflare Durable Objects, MongoDB or in process.
+8.0 adds pluggable eviction with SIEVE, a reference value mode, batch loads, namespaces, stale-while-revalidate, TTL jitter, a per-cache logger, and new metrics. The install has one runtime dependency, and the dashboard is secure by default. Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy.
 
-It is additive: no existing export, option, default or dependency changed, and every 0.6.3 test passes unchanged. The new code has its own tests, including real MongoDB (locks and counters under concurrency, replica-set change streams) and a run in the Workers runtime with Durable Object SQLite storage (rate limit, lock contention, lost-increment check, persistence across a restart).
+Measured on one machine against 0.7.0 built from its tag:
 
-Read the [changelog](CHANGELOG.md#070-2026-11-10). Install this release with `npm install lazy-layers-cache@0.7.0`.
+| | 0.7.0 | 8.0.0 |
+| --- | ---: | ---: |
+| Warm L1 read, `get()`, fail-safe on | 4,372 ns | 1,141 ns encoded · 120 ns reference |
+| 10,000 concurrent callers on one cold key (20 ms loader) | 66 ms | 31 ms |
+| Runtime dependencies | 8 | 1 |
 
-## Previous release: v0.6.3
+Read the [changelog](CHANGELOG.md) and the [migration guide](MIGRATION.md) before upgrading.
 
-0.6.3 added bounded followers and internal decoding, scoped invalidation, safer Redis publication during outages, and fixes for binary ownership, TTL propagation and shutdown. Read its [changelog](CHANGELOG.md#063-2026-10-08), [before/after comparison](audit/10-before-after-comparison.md), [migration notes](audit/migration.md), and [production-readiness report](audit/12-production-readiness.md).
+## Previous release: v0.7.0
+
+0.7.0 added the `lazy-layers-cache/coordination` entry point: locks, counters, rate limits, a shared cache tier and two event buses on Cloudflare Durable Objects or MongoDB. Read its [changelog](CHANGELOG.md#070-2026-11-10).
 
 ## Find the next answer
 
@@ -129,11 +159,12 @@ Read the [changelog](CHANGELOG.md#070-2026-11-10). Install this release with `np
 
 ```bash
 npm ci
-npm run ci
-npm run docs:build
+npm run check     # format, lint, types
+npm test          # build first with npm run build; live-service tests skip without services
+npm run ci        # everything CI runs on a pull request
 ```
 
-`npm run ci` builds and checks the ESM/CommonJS package and runs the test suite. See the [benchmark guide](https://github.com/Amon20044/LazyLayers/tree/main/benchmarks) for reproducible performance and memory workloads, and the [examples](https://github.com/Amon20044/LazyLayers/tree/main/examples) for runnable integrations.
+`npm run ci` formats-checks, lints, typechecks, builds the ESM and CommonJS packages, runs the test suite and verifies the published package. See [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md). See the [benchmark guide](https://github.com/Amon20044/LazyLayers/tree/main/benchmarks) for reproducible performance and memory workloads, and the [examples](https://github.com/Amon20044/LazyLayers/tree/main/examples) for runnable integrations.
 
 The [cache engineering audit](audit/README.md) includes isolated Docker correctness/load/fault scripts, source-backed findings, raw before/after measurements, and explicit release gates. Review its [compatibility and rollout notes](audit/migration.md) before adopting the audited changes.
 
