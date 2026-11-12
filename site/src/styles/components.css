@@ -123,7 +123,7 @@
   .nav__link.is-active::after { display: none; }
   .nav__toggle { display: flex; }
   .nav__cta { margin-left: auto; }
-  .nav__cta .btn--ghost { display: none; }
+  .nav__cta .btn--secondary { display: none; }
   .nav__metrics {
     width: 100%; margin: 0.75rem 0 0; padding-top: 0.75rem;
     border-top: 1px solid var(--line); gap: 0.5rem;
@@ -150,17 +150,33 @@
 }
 .btn:active { transform: scale(0.975); }
 
+/* The two buttons used everywhere: lime primary, bordered secondary. Sizes
+   change padding and type only, so a small one reads as the same button. */
 .btn--primary {
-  background: var(--btn-solid-bg); color: var(--btn-solid-fg); font-weight: 600;
-  box-shadow: 0 8px 26px -12px color-mix(in srgb, var(--btn-solid-bg) 60%, transparent);
+  background: var(--btn-primary-bg); border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-fg); font-weight: 600;
+  box-shadow: 0 10px 30px -14px var(--btn-primary-glow);
 }
-.btn--primary:hover { box-shadow: 0 12px 34px -10px color-mix(in srgb, var(--btn-solid-bg) 75%, transparent); }
+.btn--primary:hover {
+  background: var(--btn-primary-hover); border-color: var(--btn-primary-hover);
+  box-shadow: 0 14px 36px -12px var(--btn-primary-glow);
+}
 
-.btn--ghost { border-color: var(--line-strong); color: var(--text); background: color-mix(in srgb, var(--text) 3%, transparent); }
-.btn--ghost:hover { background: color-mix(in srgb, var(--text) 8%, transparent); border-color: color-mix(in srgb, var(--text) 26%, transparent); }
+.btn--secondary {
+  border-color: var(--line-strong); color: var(--text);
+  background: color-mix(in srgb, var(--text) 3%, var(--bg));
+}
+.btn--secondary:hover { background: color-mix(in srgb, var(--text) 8%, var(--bg)); border-color: color-mix(in srgb, var(--text) 28%, transparent); }
 
-.btn--lg { padding: 0.875rem 1.625rem; font-size: 0.9375rem; }
-.btn--sm { padding: 0.4375rem 0.8125rem; font-size: var(--fs-xs); }
+.btn:focus-visible { outline: 2px solid var(--hero-accent); outline-offset: 3px; }
+
+.btn--lg { min-height: 52px; padding: 0.875rem 1.625rem; font-size: 0.9375rem; }
+.btn--sm { min-height: 36px; padding: 0.4375rem 0.875rem; font-size: var(--fs-xs); }
+
+/* When a pair of buttons has to stack, it stacks as two equal rows. */
+@media (max-width: 480px) {
+  .cta__actions .btn, .cf-actions .btn { flex: 1 1 100%; }
+}
 
 /* Arrow nudges on hover — tiny, but it makes the button feel alive. */
 .btn__arrow { transition: transform 0.3s var(--ease); }
