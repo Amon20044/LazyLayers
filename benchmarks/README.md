@@ -11,6 +11,28 @@ They compare `lazy-layers-cache`'s serializer (MessagePack + size-tiered LZ4/Zst
 
 > **Note on metadata envelopes**: BentoCache's measurement includes its `CacheEntry` envelope because that metadata is part of what it writes to Redis. LazyLayers manages cache metadata and generation counters differently and does not include an equivalent envelope in the serialized payload.
 
+## Eviction policies
+
+```bash
+npm run build
+node --expose-gc benchmarks/policies.mjs [--quick] [--output=path.json]
+```
+
+Replays nine synthetic workloads (Zipf at four skews, uniform, one-time keys, scans, a loop, a shifting hot set) at five cache sizes through LRU, SIEVE, SIEVE with three visits, and FIFO, next to Bélády's offline optimum, and measures CPU per request for the policy alone and through `MemoryStore`. Results and the default-policy decision: [`results/8.0.0-dev/policies.md`](results/8.0.0-dev/policies.md).
+
+## Competitors
+
+```bash
+npm run build
+cd benchmarks/competitors && npm ci
+node run.mjs [--repeats=5] [--only=sync:hit,async:herd]
+node report.mjs ../results/8.0.0-dev/competitors.json > ../results/8.0.0-dev/competitors.md
+```
+
+Every library is pinned in [`competitors/package.json`](competitors/package.json) and configured as its documentation shows; faster non-default settings appear as separate rows. Each measurement runs in a fresh process, libraries are interleaved within every round, and the machine's load average is recorded with the results. Scenarios: in-memory hit, insert with eviction, skewed traffic and memory per entry; read-through hit, a 10,000-caller herd, and skewed traffic with a loader. Set `LAZY_LAYERS_MODULE` to measure another build of this package, for example a release from `scripts/build-baseline.mjs`.
+
+If a number does not reproduce, open a [benchmark dispute](https://github.com/Amon20044/LazyLayers/issues/new?template=benchmark_dispute.yml).
+
 ## Running them
 
 ```bash
