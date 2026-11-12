@@ -1979,11 +1979,6 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return entry.expiresAt !== undefined && entry.expiresAt <= Date.now();
   }
 
-  private pruneInflightKey(key: K): void {
-    const entry = this.inflight.get(key);
-    if (entry && this.isInflightExpired(entry)) this.removeInflight(key);
-  }
-
   private async runLoaderWithTimeouts(
     key: K,
     loader: CacheLoader<V>,
@@ -2110,7 +2105,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   ): void {
     const local = this.syncL1;
     // The L1 holds the value and will hand over a snapshot when it leaves.
-    if (this.l1RetainsFailSafe && local !== undefined && local.hasSync(storageKey)) {
+    if (this.l1RetainsFailSafe && local?.hasSync(storageKey)) {
       this.removeStale(key);
       return;
     }
