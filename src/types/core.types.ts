@@ -39,9 +39,9 @@ export interface CacheLevelOptions {
   /** Independent L1/L2 write representation; omitted means the package default. */
   codec?: CacheCodecOptions;
   /**
-   * L1 only. Which resident entry leaves when the store needs room: `'lru'`
-   * (default), `'sieve'`, `'fifo'`, a name added with `registerEvictionPolicy`,
-   * or a factory such as `sievePolicy({ maxVisits: 3 })`.
+   * L1 only. Which resident entry leaves when the store needs room: `'s3fifo'`
+   * (default), `'lru'`, `'sieve'`, `'fifo'`, a name added with
+   * `registerEvictionPolicy`, or a factory such as `sievePolicy({ maxVisits: 3 })`.
    */
   policy?: EvictionPolicyOption;
   /**

@@ -100,6 +100,7 @@ export type {
   EvictionPolicyFactory,
   EvictionPolicyOption,
   SievePolicyOptions,
+  S3FifoPolicyOptions,
 } from './cache/index.js';
 export {
   CircuitBreaker,
@@ -127,6 +128,8 @@ export {
   MAX_SIEVE_VISITS,
   SievePolicy,
   sievePolicy,
+  S3FifoPolicy,
+  s3fifoPolicy,
   evictionPolicyNames,
   registerEvictionPolicy,
   resolveEvictionPolicy,

@@ -1,5 +1,6 @@
 import { coarseNow } from '../memory/coarseClock.js';
 import { deepFreeze } from '../memory/deepFreeze.js';
+import { keyHash32 } from '../memory/keyHash.js';
 import { estimateHeapBytes } from '../memory/sizeEstimate.js';
 import {
   describeEncodedEntry,
@@ -144,7 +145,7 @@ export const removalListener: unique symbol = Symbol('lazy-layers.removalListene
  *
  * Values are kept in their HC1 wire encoding, so each caller gets its own
  * decoded copy and byte accounting is exact. The eviction order comes from a
- * pluggable {@link EvictionPolicy} (`levels.L1.policy`, LRU by default).
+ * pluggable {@link EvictionPolicy} (`levels.L1.policy`, S3-FIFO by default).
  *
  * The byte ledger is an accounting of what the cache stores. It is not a
  * process memory limit.
@@ -671,7 +672,7 @@ export class MemoryStore<K extends CacheKey, V>
     this.originalBytes[slot] = originalBytes;
     this.trusted[slot] = trusted ? 1 : 0;
     if (this.sketch) this.sketchSlots[slot] = sketchIndex(key);
-    this.policy.onInsert(slot);
+    this.policy.onInsert(slot, this.policy.usesKeyHash === true ? keyHash32(key) : 0);
     // An overwrite is a use of the key: it keeps the popularity it had.
     if (outcome === REPLACED) this.policy.onHit(slot);
     this.bytes += bytes;

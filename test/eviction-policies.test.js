@@ -17,6 +17,7 @@ const {
   fifoPolicy,
   lruPolicy,
   registerEvictionPolicy,
+  s3fifoPolicy,
   resolveEvictionPolicy,
   sievePolicy,
 } = await import('../dist/index.js');
@@ -109,6 +110,73 @@ class ReferenceSieve {
   }
 }
 
+/**
+ * S3-FIFO, from the authors' description: a small FIFO (10% of entries), a
+ * main FIFO with reinsertion, and a ghost FIFO of recently evicted keys as
+ * long as main. Counters cap at 3; hits move nothing.
+ */
+class ReferenceS3Fifo {
+  small = [];
+  main = [];
+  ghost = [];
+  constructor(promoteAfterHits = 1, smallFraction = 0.1) {
+    this.promoteAfterHits = promoteAfterHits;
+    this.smallFraction = smallFraction;
+  }
+  find(key) {
+    return (
+      this.small.find((node) => node.key === key) ?? this.main.find((node) => node.key === key)
+    );
+  }
+  has(key) {
+    return this.find(key) !== undefined;
+  }
+  hit(key) {
+    const node = this.find(key);
+    node.freq = Math.min(3, node.freq + 1);
+  }
+  insert(key) {
+    const ghostIndex = this.ghost.indexOf(key);
+    if (ghostIndex >= 0) {
+      this.ghost.splice(ghostIndex, 1);
+      this.main.push({ key, freq: 0 });
+    } else {
+      this.small.push({ key, freq: 0 });
+    }
+  }
+  remove(key) {
+    for (const queue of [this.small, this.main]) {
+      const index = queue.findIndex((node) => node.key === key);
+      if (index >= 0) queue.splice(index, 1);
+    }
+  }
+  evict() {
+    for (;;) {
+      const resident = this.small.length + this.main.length;
+      const smallTarget = Math.max(1, Math.ceil(resident * this.smallFraction));
+      if (this.small.length > 0 && (this.main.length === 0 || this.small.length >= smallTarget)) {
+        const tail = this.small.shift();
+        if (tail.freq >= this.promoteAfterHits) {
+          tail.freq = 0;
+          this.main.push(tail);
+          continue;
+        }
+        const limit = Math.max(1, this.main.length);
+        while (this.ghost.length >= limit) this.ghost.shift();
+        this.ghost.push(tail.key);
+        return tail.key;
+      }
+      const tail = this.main.shift();
+      if (tail.freq > 0) {
+        tail.freq -= 1;
+        this.main.push(tail);
+        continue;
+      }
+      return tail.key;
+    }
+  }
+}
+
 // ── Harness: a minimal cache driving a real policy ──────────────────────────
 
 /** Fixed-capacity cache around a real policy, with its own slot bookkeeping. */
@@ -130,7 +198,7 @@ class PolicyHarness {
     const slot = this.freeSlots.pop();
     this.slotByKey.set(key, slot);
     this.keyBySlot.set(slot, key);
-    this.policy.onInsert(slot);
+    this.policy.onInsert(slot, typeof key === 'number' ? key >>> 0 : key.length);
   }
   remove(key) {
     const slot = this.slotByKey.get(key);
@@ -230,6 +298,24 @@ test('SIEVE with a visit counter evicts in the same order as the reference model
   }
 });
 
+test('S3-FIFO evicts in the same order as the reference model', () => {
+  assertMatchesReference('s3fifo', () => new ReferenceS3Fifo(1), s3fifoPolicy());
+  assertMatchesReference(
+    's3fifo-promote-2',
+    () => new ReferenceS3Fifo(2),
+    s3fifoPolicy({ promoteAfterHits: 2 }),
+  );
+});
+
+test('S3-FIFO admits a returning key straight into its main queue', () => {
+  const harness = new PolicyHarness(s3fifoPolicy(), 10);
+  for (let key = 0; key < 10; key++) harness.insert(key);
+  const evicted = harness.evict();
+  harness.insert(evicted);
+  assert.equal(harness.policy.stats().ghostHits, 1);
+  assert.equal(harness.policy.stats().mainEntries, 1);
+});
+
 test('SIEVE keeps a hot key that LRU would lose to a one-time burst', () => {
   // Classic case: one popular key, then a burst of keys seen once.
   const capacity = 4;
@@ -269,7 +355,13 @@ test('SIEVE reports hand walk statistics', () => {
 });
 
 test('peekVictims is bounded and does not change eviction order', () => {
-  for (const factory of [lruPolicy(), fifoPolicy(), sievePolicy(), sievePolicy({ maxVisits: 3 })]) {
+  for (const factory of [
+    lruPolicy(),
+    fifoPolicy(),
+    sievePolicy(),
+    sievePolicy({ maxVisits: 3 }),
+    s3fifoPolicy(),
+  ]) {
     const peeked = new PolicyHarness(factory, 64);
     const untouched = new PolicyHarness(factory, 64);
     for (const harness of [peeked, untouched]) {
@@ -300,8 +392,8 @@ test('sievePolicy rejects an invalid visit limit', () => {
 // ── Registry ────────────────────────────────────────────────────────────────
 
 test('policies resolve by name and unknown names fail at configuration time', () => {
-  assert.deepEqual(evictionPolicyNames().slice(0, 3), ['lru', 'sieve', 'fifo']);
-  assert.equal(resolveEvictionPolicy(undefined)(8).name, 'lru');
+  assert.deepEqual(evictionPolicyNames().slice(0, 4), ['lru', 'sieve', 's3fifo', 'fifo']);
+  assert.equal(resolveEvictionPolicy(undefined)(8).name, 's3fifo');
   assert.equal(resolveEvictionPolicy('sieve')(8).name, 'sieve');
   assert.throws(() => resolveEvictionPolicy('no-such-policy'), /Unknown eviction policy/);
   assert.throws(

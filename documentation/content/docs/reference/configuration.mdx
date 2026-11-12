@@ -46,8 +46,8 @@ export const cache = await setupCache<string, User>(options)
   The L1 enforces a shared byte budget as well as an entry count.
 </ParamField>
 
-<ParamField path="levels.L1.policy" type="'lru' | 'sieve' | 'fifo' | string | EvictionPolicyFactory" default="'lru'">
-  Which resident entry leaves when L1 needs room. `sieve` misses less than LRU on skewed traffic and more when the popular set is replaced abruptly. Pass `sievePolicy({ maxVisits: 3 })` for a SIEVE that tolerates scans better, or a name added with `registerEvictionPolicy`. See [eviction and value modes](/docs/concepts/eviction).
+<ParamField path="levels.L1.policy" type="'s3fifo' | 'lru' | 'sieve' | 'fifo' | string | EvictionPolicyFactory" default="'s3fifo'">
+  Which resident entry leaves when L1 needs room. Eviction is always automatic; the policy decides which entry is least valuable. `s3fifo` had the lowest miss ratio across the policy matrix; `lru` is better only when the whole popular set is replaced at once and fits in the cache. Pass a factory such as `s3fifoPolicy({ promoteAfterHits: 2 })` or `sievePolicy({ maxVisits: 3 })`, or a name added with `registerEvictionPolicy`. See [eviction and value modes](/docs/concepts/eviction).
 </ParamField>
 
 <ParamField path="levels.L1.valueMode" type="'encoded' | 'reference'" default="'encoded'">

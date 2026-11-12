@@ -110,19 +110,19 @@ Commit database writes before invalidating. Keep cache loaders read-only. A cach
 3. A successful load fills the cache when its publication guard remains valid. Scoped event hints can warm peer L1 caches; shared-L2 peers verify current data before promotion.
 4. Redis or bus failures degrade the cache path. Eligible stale data can cover a loader failure, but loader errors, overload, or lock deadlines can still reach the caller.
 
-Built-in L1 keeps values in a typed-array slot table bounded by entry count and a shared memory budget. Eviction is pluggable: LRU by default, or SIEVE, FIFO or your own policy. Values are stored encoded (every read is a private copy) or, with `valueMode: 'reference'`, as the object itself (no decode on a hit). `setupCache` defaults to a 10 second L1 TTL and a 32 KiB peer-broadcast ceiling. Values above that ceiling skip peer priming. L1 admission can also decline a value under memory pressure.
+Built-in L1 keeps values in a typed-array slot table bounded by entry count and a shared memory budget. Eviction always removes the least valuable entries first and is pluggable: S3-FIFO by default, or LRU, SIEVE, FIFO or your own policy. Values are stored encoded (every read is a private copy) or, with `valueMode: 'reference'`, as the object itself (no decode on a hit). `setupCache` defaults to a 10 second L1 TTL and a 32 KiB peer-broadcast ceiling. Values above that ceiling skip peer priming. L1 admission can also decline a value under memory pressure.
 
 ```js
 const cache = await setupCache({
   namespace: 'users-api',
   redis: { required: true },
-  levels: { L1: { policy: 'sieve', valueMode: 'reference' } },
+  levels: { L1: { valueMode: 'reference' } }, // eviction: S3-FIFO by default
   staleWhileRevalidate: true,
   ttlJitter: 0.1,
 })
 ```
 
-Choose SIEVE when key popularity is skewed and changes gradually, which describes most read caches: on the [policy matrix](benchmarks/results/8.0.0-dev/policies.md) it misses up to 13.6 percentage points less than LRU on every skewed workload, and up to 9.9 points more when the popular set is replaced abruptly. LRU stays the default for that reason.
+S3-FIFO is the default because it was the best all-round policy on the [policy matrix](benchmarks/results/8.0.0-dev/policies.md): the lowest average miss ratio, up to 14.2 percentage points fewer misses than LRU on skewed traffic, and never more than 4.5 points behind LRU, even when the popular set is replaced abruptly. Use `policy: 'lru'` if your popular set is replaced wholesale and fits in the cache.
 
 Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/production) for deployment decisions and [configuration](https://lazy-layers-cache.vercel.app/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://lazy-layers-cache.vercel.app/docs/guides/event-buses).
 

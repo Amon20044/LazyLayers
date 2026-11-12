@@ -25,8 +25,19 @@ export interface EvictionPolicy {
   /** Prepare metadata for slot numbers below `capacity`. Called before such slots are used. */
   resize(capacity: number): void;
 
-  /** A new entry now occupies `slot`. */
-  onInsert(slot: number): void;
+  /**
+   * Set when the policy needs to recognise keys it has seen before, for
+   * example to remember recently evicted keys. The store then passes a 32-bit
+   * hash of each key to {@link onInsert}. Hashes can collide; a policy must
+   * treat them as approximate.
+   */
+  readonly usesKeyHash?: boolean;
+
+  /**
+   * A new entry now occupies `slot`. `keyHash` is a 32-bit hash of its key when
+   * {@link usesKeyHash} is set, otherwise 0.
+   */
+  onInsert(slot: number, keyHash?: number): void;
 
   /** The entry in `slot` was read. */
   onHit(slot: number): void;
@@ -65,7 +76,7 @@ export interface EvictionPolicy {
 export type EvictionPolicyFactory = (capacity: number) => EvictionPolicy;
 
 /** Names of the policies that ship with the package. */
-export type BuiltInEvictionPolicyName = 'lru' | 'sieve' | 'fifo';
+export type BuiltInEvictionPolicyName = 'lru' | 'sieve' | 's3fifo' | 'fifo';
 
 /**
  * How a store chooses its policy: a registered name, or a factory.
