@@ -68,6 +68,11 @@ export class OriginLoadGate<K extends CacheKey = string> {
     }
   }
 
+  /** True when every origin slot is taken, so `acquire` would queue. */
+  get saturated(): boolean {
+    return this.active >= this.options.maxConcurrent;
+  }
+
   async acquire(key: K, signal?: AbortSignal): Promise<() => void> {
     if (this.closed) throw new OriginLoadClosedError();
     signal?.throwIfAborted();

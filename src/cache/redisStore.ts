@@ -41,6 +41,7 @@ const VERSIONED_KEY_PREFIX = 'lazy-layers:v2:';
 const RELEASE_LOCK_SCRIPT_NAME = 'lazyLayersReleaseLockV1';
 const RENEW_LOCK_SCRIPT_NAME = 'lazyLayersRenewLockV1';
 const PUBLISH_IF_OWNER_SCRIPT_NAME = 'lazyLayersPublishIfOwnerV1';
+const PUBLISH_AND_RELEASE_SCRIPT_NAME = 'lazyLayersPublishAndReleaseV1';
 const SNAPSHOT_SCRIPT_NAME = 'lazyLayersGetSnapshotV1';
 const SET_AND_FENCE_SCRIPT_NAME = 'lazyLayersSetAndFenceV1';
 const DELETE_AND_FENCE_SCRIPT_NAME = 'lazyLayersDeleteAndFenceV1';
@@ -62,6 +63,15 @@ const PUBLISH_IF_OWNER_LUA = `
 local current = redis.call("get", KEYS[2])
 if current == false or current ~= ARGV[1] then return 0 end
 redis.call("set", KEYS[1], ARGV[2], "PX", ARGV[3])
+return 1
+`;
+
+/** PUBLISH_IF_OWNER_LUA, then the lease is released in the same execution. */
+const PUBLISH_AND_RELEASE_LUA = `
+local current = redis.call("get", KEYS[2])
+if current == false or current ~= ARGV[1] then return 0 end
+redis.call("set", KEYS[1], ARGV[2], "PX", ARGV[3])
+redis.call("del", KEYS[2])
 return 1
 `;
 
@@ -189,6 +199,7 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     releaseLock: boolean;
     renewLock: boolean;
     publishIfOwner: boolean;
+    publishAndRelease: boolean;
     snapshot: boolean;
     setAndFence: boolean;
     deleteAndFence: boolean;
@@ -236,6 +247,11 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       publishIfOwner: registerRedisScript(redis, {
         name: PUBLISH_IF_OWNER_SCRIPT_NAME,
         lua: PUBLISH_IF_OWNER_LUA,
+        numberOfKeys: 2,
+      }),
+      publishAndRelease: registerRedisScript(redis, {
+        name: PUBLISH_AND_RELEASE_SCRIPT_NAME,
+        lua: PUBLISH_AND_RELEASE_LUA,
         numberOfKeys: 2,
       }),
       snapshot: registerRedisScript(redis, {
@@ -756,6 +772,29 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     payload: Uint8Array,
     ttlOrOptions: CacheOptions | number = {},
   ): Promise<AtomicPublicationResult> {
+    return this.publishOwned(key, token, payload, ttlOrOptions, false);
+  }
+
+  /**
+   * {@link publishIfOwner}, releasing the lease in the same Redis operation,
+   * so a load costs one round trip fewer. A rejected owner releases nothing.
+   */
+  async publishAndRelease(
+    key: CacheKey,
+    token: string,
+    payload: Uint8Array,
+    ttlOrOptions: CacheOptions | number = {},
+  ): Promise<AtomicPublicationResult> {
+    return this.publishOwned(key, token, payload, ttlOrOptions, true);
+  }
+
+  private async publishOwned(
+    key: CacheKey,
+    token: string,
+    payload: Uint8Array,
+    ttlOrOptions: CacheOptions | number,
+    release: boolean,
+  ): Promise<AtomicPublicationResult> {
     this.assertDataKey(key);
     const ttlMs = this.resolveTtl(ttlOrOptions);
     this.resolveMaxEntries(ttlOrOptions);
@@ -770,12 +809,12 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     const redisKey = this.toRedisKey(key);
     const lockKey = this.toLockKey(key);
     const result = await this.executeScript(
-      PUBLISH_IF_OWNER_SCRIPT_NAME,
-      PUBLISH_IF_OWNER_LUA,
+      release ? PUBLISH_AND_RELEASE_SCRIPT_NAME : PUBLISH_IF_OWNER_SCRIPT_NAME,
+      release ? PUBLISH_AND_RELEASE_LUA : PUBLISH_IF_OWNER_LUA,
       [redisKey, lockKey],
       [token, encoded, ttlMs],
       false,
-      this.registeredScripts.publishIfOwner,
+      release ? this.registeredScripts.publishAndRelease : this.registeredScripts.publishIfOwner,
     );
 
     if (normalizeIntegerReply(result) !== 1) {

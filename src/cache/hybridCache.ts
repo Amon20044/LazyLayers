@@ -117,6 +117,8 @@ interface MutationGuard<K extends CacheKey> {
   storageKey: K;
   signal?: AbortSignal;
   publicationAllowed?: boolean;
+  /** Set when the store released the lease while publishing, so it is not released again. */
+  leaseReleased?: boolean;
 }
 
 /** Closing is terminal; statistics remain available for shutdown diagnostics. */
@@ -1662,24 +1664,25 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       controller.signal.throwIfAborted();
       lease?.assertOwned();
       if (tags !== undefined) stamp = await this.captureTagStamp(tags);
-      // Recheck both before and after queueing: another writer may fill the key.
-      // An early refresh does not: the cached entry is the one it replaces.
+      // Every caller has just read the key: the read-through, the lock's
+      // double-check, or the wait for another owner. Read it again only after
+      // waiting for an origin slot, when another writer may have filled it,
+      // and not while holding the lease, which no other loader can publish
+      // under. An early refresh never rereads: the cached entry is the one it
+      // replaces.
       const refreshing = isEarlyRefresh(options);
-      if (!refreshing) {
-        const queuedCached = await this.get(key);
-        if (queuedCached !== undefined || this.hasNegative(key)) return queuedCached;
-      }
       let releaseOrigin: (() => void) | undefined;
       try {
+        let queued = false;
         if (this.originLoadEnabled(options)) {
+          queued = this.originGate.saturated;
           releaseOrigin = await this.originGate.acquire(key, controller.signal);
         }
         controller.signal.throwIfAborted();
         lease?.assertOwned();
-        if (!refreshing) {
+        if (!refreshing && queued && lease === undefined) {
           const admittedCached = await this.get(key);
           controller.signal.throwIfAborted();
-          lease?.assertOwned();
           if (admittedCached !== undefined || this.hasNegative(key)) return admittedCached;
         }
         const reservation = releaseOrigin;
@@ -1769,21 +1772,28 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         // without emitting success or creating local/peer cache state.
         return value;
       } else {
+        const record = stamp === undefined ? encodedL2 : wrapTaggedRecord(stamp, encodedL2);
+        // Publish and release the lease in one operation where the store can.
+        const publishAndRelease = atomicPublisher.publishAndRelease?.bind(atomicPublisher);
         const publication = await this.runL2<AtomicPublicationResult | undefined>(
           'publishIfOwner',
           guard.storageKey,
           () =>
             this.isCurrent(guard)
-              ? atomicPublisher.publishIfOwner(
+              ? (publishAndRelease ?? atomicPublisher.publishIfOwner.bind(atomicPublisher))(
                   guard.storageKey,
                   ownerToken,
-                  stamp === undefined ? encodedL2! : wrapTaggedRecord(stamp, encodedL2!),
+                  record,
                   options,
                 )
               : Promise.resolve(undefined),
           undefined,
           encodedL2.byteLength,
         );
+        // Released by the store, or never ours: nothing is left to release.
+        if (publishAndRelease !== undefined && publication !== undefined) {
+          guard.leaseReleased = true;
+        }
 
         if (publication === 'not-owner') {
           /* A clean rejection is not a Redis outage. Re-read the winner when
@@ -2026,7 +2036,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         } finally {
           controller.signal.removeEventListener('abort', abortLease);
           lease.stop();
-          await this.runL2('releaseLock', storageKey, () => l2.releaseLock(storageKey, token));
+          if (guard.leaseReleased !== true) {
+            await this.runL2('releaseLock', storageKey, () => l2.releaseLock(storageKey, token));
+          }
         }
       }
 
