@@ -60,6 +60,10 @@ const run = (command, args, options = {}) =>
       if (stdout.length + stderr.length > 16 * 1024 * 1024) abort('output budget');
     });
     const timer = setTimeout(() => abort('wall-time budget'), options.timeout ?? 90000);
+    // On a busy machine a single `ps` can exceed its timeout. Abort only when
+    // RSS has been unreadable for several samples in a row, so the budget is
+    // still enforced without failing runs on one slow reading.
+    let unreadableSamples = 0;
     const monitor = setInterval(() => {
       const usage = spawnSync('ps', ['-axo', 'pid=,ppid=,rss='], {
         encoding: 'utf8',
@@ -67,9 +71,10 @@ const run = (command, args, options = {}) =>
         maxBuffer: 4 * 1024 * 1024,
       });
       if (usage.status !== 0) {
-        abort('RSS monitoring unavailable');
+        if (++unreadableSamples >= 5) abort('RSS monitoring unavailable');
         return;
       }
+      unreadableSamples = 0;
       const rows = usage.stdout
         .trim()
         .split('\n')
