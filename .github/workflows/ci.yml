@@ -45,6 +45,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Release tags are needed to build the baseline for the mixed-version test.
+          fetch-depth: 0
 
       - name: Setup Node.js ${{ matrix.node }}
         uses: actions/setup-node@v4
@@ -82,8 +85,8 @@ jobs:
               .catch((err) => { console.error(err); process.exit(1); });
           '
 
-      - name: Run Typecheck
-        run: npm run typecheck
+      - name: Check formatting, lint and types
+        run: npm run check
 
       - name: Build Library (ESM + CommonJS)
         run: npm run build
@@ -93,21 +96,24 @@ jobs:
           node --input-type=module -e "const m = await import('./dist/index.js'); if (typeof m.createCache !== 'function') process.exit(1)"
           node -e "const m = require('./dist-cjs/index.js'); if (typeof m.createCache !== 'function') process.exit(1)"
 
-      - name: Run Full Test Suite (Unit, Concurrency, E2E, Live Services)
+      - name: Build the 0.7.0 baseline for the mixed-version test
+        run: node scripts/build-baseline.mjs 0.7.0
+
+      - name: Run Full Test Suite (Unit, Concurrency, E2E, Live Services, Mixed Versions)
         run: npm test
 
       - name: Verify published package and transaction entrypoints
         run: npm run verify:package
 
-      - name: Run v0.5.3 Redis coordination and representation smoke workloads
+      - name: Redis coordination and representation smoke workloads
         run: |
           LAZY_TX_ITERATIONS=1000 LAZY_TX_CONCURRENCY=32 node benchmarks/transactions.mjs
           LAZY_REP_ITERATIONS=20 LAZY_REP_WARMUP=2 node benchmarks/representations.mjs --live
 
-      - name: Run v0.5.2 synthetic pressure and safety regressions
+      - name: Synthetic memory pressure and safety regressions
         run: npm run test:release-safety
 
-      - name: Run v0.5.2 herd and memory-pressure benchmarks
+      - name: Herd collapse and memory-pressure benchmarks
         run: |
           npm run bench:herd
           LAZY_BENCH_ITERATIONS=200 \
@@ -116,6 +122,9 @@ jobs:
 
       - name: Verify Benchmark Pipeline
         run: node benchmarks/run.mjs
+
+      - name: Eviction policy matrix (quick)
+        run: node --expose-gc benchmarks/policies.mjs --quick
 
   site-build:
     name: Build Website & Validate Static Bundles

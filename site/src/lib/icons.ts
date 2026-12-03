@@ -18,6 +18,17 @@ import {
   siRabbitmq,
   siNatsdotio,
   siCloudflare,
+  siMongodb,
+  siHono,
+  siExpress,
+  siFastify,
+  siPrometheus,
+  siOpentelemetry,
+  siNpm,
+  siGithub,
+  siPostgresql,
+  siMysql,
+  siSqlite,
 } from 'simple-icons';
 
 interface Mark {
@@ -27,11 +38,22 @@ interface Mark {
   colour: string;
 }
 
-const si = (i: { title: string; path: string; hex: string }): Mark => ({
+const si = (i: { title: string; path: string; hex: string }, colour = `#${i.hex}`): Mark => ({
   title: i.title,
   path: i.path,
-  colour: `#${i.hex}`,
+  colour,
 });
+
+/** Black marks would vanish on the dark theme, so they take the text colour. */
+const INK = 'currentColor';
+
+/** Generic glyphs, not logos: memory chips, a coordination object, a dashboard. */
+const MEMORY_GLYPH =
+  'M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm2.5 3.5v7h7v-7h-7ZM8 1.5h1.6V4H8zm3.2 0h1.6V4h-1.6zm3.2 0H16V4h-1.6zM8 20h1.6v2.5H8zm3.2 0h1.6v2.5h-1.6zm3.2 0H16v2.5h-1.6zM1.5 8H4v1.6H1.5zm0 3.2H4v1.6H1.5zm0 3.2H4V16H1.5zM20 8h2.5v1.6H20zm0 3.2h2.5v1.6H20zm0 3.2h2.5V16H20z';
+const OBJECT_GLYPH =
+  'M12 1.8 21 7v10l-9 5.2L3 17V7l9-5.2Zm0 2.3L5 8.1v7.8l7 4 7-4V8.1l-7-4Zm0 3.4 4.4 2.5v5l-4.4 2.5-4.4-2.5v-5L12 7.5Z';
+const DASHBOARD_GLYPH =
+  'M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm1 4v10h16V8H4Zm2 7.5 3.2-3.6 2.6 2 4.2-5 1.5 1.3-5.4 6.4-2.6-2-2 2.2L6 15.5Z';
 
 /**
  * MessagePack has no entry in simple-icons and no widely-recognised mark, so
@@ -50,7 +72,21 @@ const MARKS = {
   rabbit:  si(siRabbitmq),
   nats:    si(siNatsdotio),
   cloudflare: si(siCloudflare),
+  mongodb: si(siMongodb),
   msgpack: { title: 'MessagePack', path: MSGPACK_GLYPH, colour: '#22D3EE' },
+  hono:    si(siHono),
+  express: si(siExpress, INK),
+  fastify: si(siFastify, INK),
+  prometheus: si(siPrometheus),
+  otel:    si(siOpentelemetry, INK),
+  npm:     si(siNpm),
+  github:  si(siGithub, INK),
+  postgres: si(siPostgresql, '#6B9BE0'),
+  mysql:   si(siMysql, '#5B9BC9'),
+  sqlite:  si(siSqlite, '#62AEDF'),
+  memory:  { title: 'In-memory L1', path: MEMORY_GLYPH, colour: 'var(--lime)' },
+  do:      { title: 'Durable Objects', path: OBJECT_GLYPH, colour: '#F38020' },
+  dashboard: { title: 'Live dashboard', path: DASHBOARD_GLYPH, colour: 'var(--cyan)' },
 } satisfies Record<string, Mark>;
 
 export type IconName = keyof typeof MARKS;

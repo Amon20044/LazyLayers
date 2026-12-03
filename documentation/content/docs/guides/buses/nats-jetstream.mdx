@@ -2,6 +2,7 @@
 title: "NATS JetStream"
 description: "Durable invalidations with explicit acks, for when missing one is not acceptable."
 icon: "hard-drive"
+seoTitle: "NATS JetStream durable cache invalidation for Node.js"
 ---
 
 JetStream is NATS with persistence bolted on. The stream keeps every invalidation for as long as you tell it to, and each server acknowledges what it has applied. A server that was down during a deploy gets the events it missed the moment it reconnects.

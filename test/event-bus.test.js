@@ -1,15 +1,11 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 
-process.env.NODE_ENV = "production";
+process.env.NODE_ENV = 'production';
 
-const {
-  HybridCache,
-  NatsEventBus,
-  RabbitMQEventBus,
-  RedisEventBus,
-  serialize,
-} = await import("../dist/index.js");
+const { HybridCache, NatsEventBus, RabbitMQEventBus, RedisEventBus, serialize } = await import(
+  '../dist/index.js'
+);
 
 const quiet = { enabled: false };
 
@@ -19,20 +15,20 @@ function tick() {
 
 function createFakeRedis(overrides = {}) {
   const sub = {
-    status: "ready",
+    status: 'ready',
     listeners: new Map(),
     subscribed: [],
     unsubscribed: [],
     disconnectCalls: 0,
     async ping() {
-      return "PONG";
+      return 'PONG';
     },
     async subscribe(channel) {
       this.subscribed.push(channel);
     },
     async unsubscribe(channel) {
       if (overrides.unsubscribeFails) {
-        throw new Error("connection is closed");
+        throw new Error('connection is closed');
       }
 
       this.unsubscribed.push(channel);
@@ -60,14 +56,14 @@ function createFakeRedis(overrides = {}) {
   };
 
   const pub = {
-    status: "ready",
+    status: 'ready',
     published: [],
     disconnectCalls: 0,
     duplicate() {
       return sub;
     },
     async ping() {
-      return "PONG";
+      return 'PONG';
     },
     async publish(channel, payload) {
       if (overrides.publish) {
@@ -87,7 +83,7 @@ function createFakeRedis(overrides = {}) {
 
 test("redis event bus disconnect leaves the caller's client alone", async () => {
   const { pub, sub } = createFakeRedis();
-  const bus = new RedisEventBus(pub, "cache:invalidations", { logging: quiet });
+  const bus = new RedisEventBus(pub, 'cache:invalidations', { logging: quiet });
 
   await bus.subscribe(async () => {});
   await bus.disconnect();
@@ -96,23 +92,23 @@ test("redis event bus disconnect leaves the caller's client alone", async () => 
   // RedisStore. Disconnecting it here would take L2 down with the bus.
   assert.equal(pub.disconnectCalls, 0);
   assert.equal(sub.disconnectCalls, 1);
-  assert.deepEqual(sub.unsubscribed, ["cache:invalidations"]);
+  assert.deepEqual(sub.unsubscribed, ['cache:invalidations']);
 });
 
-test("redis event bus removes its message listener on disconnect", async () => {
+test('redis event bus removes its message listener on disconnect', async () => {
   const { pub, sub } = createFakeRedis();
-  const bus = new RedisEventBus(pub, "cache:invalidations", { logging: quiet });
+  const bus = new RedisEventBus(pub, 'cache:invalidations', { logging: quiet });
 
   await bus.subscribe(async () => {});
-  assert.equal(sub.listeners.get("messageBuffer").length, 1);
+  assert.equal(sub.listeners.get('messageBuffer').length, 1);
 
   await bus.disconnect();
-  assert.equal(sub.listeners.get("messageBuffer").length, 0);
+  assert.equal(sub.listeners.get('messageBuffer').length, 0);
 });
 
-test("redis event bus disconnect is idempotent and survives a dead connection", async () => {
+test('redis event bus disconnect is idempotent and survives a dead connection', async () => {
   const { pub, sub } = createFakeRedis({ unsubscribeFails: true });
-  const bus = new RedisEventBus(pub, "cache:invalidations", { logging: quiet });
+  const bus = new RedisEventBus(pub, 'cache:invalidations', { logging: quiet });
 
   await bus.subscribe(async () => {});
   await bus.disconnect();
@@ -120,12 +116,12 @@ test("redis event bus disconnect is idempotent and survives a dead connection", 
 
   assert.equal(pub.disconnectCalls, 0);
   assert.equal(sub.disconnectCalls, 2);
-  assert.equal(sub.listeners.get("messageBuffer").length, 0);
+  assert.equal(sub.listeners.get('messageBuffer').length, 0);
 });
 
-test("redis event bus disconnect before subscribe does not throw", async () => {
+test('redis event bus disconnect before subscribe does not throw', async () => {
   const { pub, sub } = createFakeRedis();
-  const bus = new RedisEventBus(pub, "cache:invalidations", { logging: quiet });
+  const bus = new RedisEventBus(pub, 'cache:invalidations', { logging: quiet });
 
   await bus.disconnect();
 
@@ -133,49 +129,49 @@ test("redis event bus disconnect before subscribe does not throw", async () => {
   assert.equal(sub.disconnectCalls, 1);
 });
 
-test("redis event bus delivers decoded messages and ignores garbage", async () => {
+test('redis event bus delivers decoded messages and ignores garbage', async () => {
   const { pub, sub } = createFakeRedis();
-  const bus = new RedisEventBus(pub, "cache:invalidations", { logging: quiet });
+  const bus = new RedisEventBus(pub, 'cache:invalidations', { logging: quiet });
   const received = [];
 
   await bus.subscribe((event) => {
     received.push(event);
   });
 
-  const channel = Buffer.from("cache:invalidations", "utf8");
+  const channel = Buffer.from('cache:invalidations', 'utf8');
 
-  sub.emit("messageBuffer", channel, Buffer.from("not an event"));
+  sub.emit('messageBuffer', channel, Buffer.from('not an event'));
   sub.emit(
-    "messageBuffer",
+    'messageBuffer',
     channel,
-    serialize({ id: "e1", type: "del", keys: ["a"], source: "peer", ts: Date.now() }),
+    serialize({ id: 'e1', type: 'del', keys: ['a'], source: 'peer', ts: Date.now() }),
   );
-  sub.emit("messageBuffer", Buffer.from("other:channel", "utf8"), Buffer.from("ignored"));
+  sub.emit('messageBuffer', Buffer.from('other:channel', 'utf8'), Buffer.from('ignored'));
 
   await tick();
 
   assert.equal(received.length, 1);
-  assert.deepEqual(received[0].keys, ["a"]);
+  assert.deepEqual(received[0].keys, ['a']);
 
   await bus.disconnect();
 });
 
-test("redis event bus survives a handler that throws synchronously", async () => {
+test('redis event bus survives a handler that throws synchronously', async () => {
   const { pub, sub } = createFakeRedis();
-  const bus = new RedisEventBus(pub, "cache:invalidations", { logging: quiet });
+  const bus = new RedisEventBus(pub, 'cache:invalidations', { logging: quiet });
   let calls = 0;
 
   await bus.subscribe(() => {
     calls += 1;
-    throw new Error("handler exploded");
+    throw new Error('handler exploded');
   });
 
-  const channel = Buffer.from("cache:invalidations", "utf8");
-  const payload = serialize({ id: "e1", type: "del", keys: ["a"], source: "peer", ts: Date.now() });
+  const channel = Buffer.from('cache:invalidations', 'utf8');
+  const payload = serialize({ id: 'e1', type: 'del', keys: ['a'], source: 'peer', ts: Date.now() });
 
-  sub.emit("messageBuffer", channel, payload);
+  sub.emit('messageBuffer', channel, payload);
   await tick();
-  sub.emit("messageBuffer", channel, payload);
+  sub.emit('messageBuffer', channel, payload);
   await tick();
 
   // A failing handler must not tear down the subscription.
@@ -184,14 +180,14 @@ test("redis event bus survives a handler that throws synchronously", async () =>
   await bus.disconnect();
 });
 
-test("retry queue does not publish a buffered event twice under concurrent publishes", async () => {
+test('retry queue does not publish a buffered event twice under concurrent publishes', async () => {
   let failNext = true;
   const published = [];
   const { pub } = createFakeRedis({
     async publish(_channel, payload) {
       if (failNext) {
         failNext = false;
-        throw new Error("bus blip");
+        throw new Error('bus blip');
       }
 
       // Resolve on a later turn so two flushes can overlap.
@@ -200,20 +196,18 @@ test("retry queue does not publish a buffered event twice under concurrent publi
       return 1;
     },
   });
-  const bus = new RedisEventBus(pub, "cache:invalidations", { logging: quiet });
+  const bus = new RedisEventBus(pub, 'cache:invalidations', { logging: quiet });
 
-  const first = { id: "buffered", type: "del", keys: ["a"], source: "me", ts: 1 };
+  const first = { id: 'buffered', type: 'del', keys: ['a'], source: 'me', ts: 1 };
 
   await assert.rejects(bus.publish(first));
 
   await Promise.all([
-    bus.publish({ id: "second", type: "del", keys: ["b"], source: "me", ts: 2 }),
-    bus.publish({ id: "third", type: "del", keys: ["c"], source: "me", ts: 3 }),
+    bus.publish({ id: 'second', type: 'del', keys: ['b'], source: 'me', ts: 2 }),
+    bus.publish({ id: 'third', type: 'del', keys: ['c'], source: 'me', ts: 3 }),
   ]);
 
-  const bufferedCopies = published.filter(
-    (payload) => payload.equals(serialize(first)),
-  ).length;
+  const bufferedCopies = published.filter((payload) => payload.equals(serialize(first))).length;
 
   assert.equal(bufferedCopies, 1);
 
@@ -228,7 +222,7 @@ function createFakeNatsConnection(options = {}) {
       return this.closed;
     },
     getServer() {
-      return "test-nats";
+      return 'test-nats';
     },
     async flush() {},
     publish() {},
@@ -247,7 +241,7 @@ function createFakeNatsConnection(options = {}) {
             await new Promise(() => {});
           }
           if (options.drainFails) {
-            throw new Error("connection is closed");
+            throw new Error('connection is closed');
           }
         },
       };
@@ -256,13 +250,13 @@ function createFakeNatsConnection(options = {}) {
       this.drained += 1;
 
       if (options.drainFails) {
-        throw new Error("connection is closed");
+        throw new Error('connection is closed');
       }
     },
   };
 }
 
-test("nats core reports unhealthy once its subscription ends", async () => {
+test('nats core reports unhealthy once its subscription ends', async () => {
   const connection = createFakeNatsConnection();
   const bus = new NatsEventBus({ connection, logging: quiet });
 
@@ -281,7 +275,7 @@ test("nats core reports unhealthy once its subscription ends", async () => {
   await bus.disconnect();
 });
 
-test("nats disconnect is idempotent and does not throw on a dead connection", async () => {
+test('nats disconnect is idempotent and does not throw on a dead connection', async () => {
   const connection = createFakeNatsConnection({ drainFails: true });
   const bus = new NatsEventBus({ connection, logging: quiet });
 
@@ -293,7 +287,7 @@ test("nats disconnect is idempotent and does not throw on a dead connection", as
   assert.equal(health.ok, true);
 });
 
-test("nats disconnect does not drain a connection it did not create", async () => {
+test('nats disconnect does not drain a connection it did not create', async () => {
   const connection = createFakeNatsConnection();
   const bus = new NatsEventBus({ connection, logging: quiet });
 
@@ -303,7 +297,7 @@ test("nats disconnect does not drain a connection it did not create", async () =
   assert.equal(connection.drained, 0);
 });
 
-test("nats disconnect bounds a subscription drain that never settles", async () => {
+test('nats disconnect bounds a subscription drain that never settles', async () => {
   const connection = createFakeNatsConnection({ iteratorHangs: true, drainHangs: true });
   const bus = new NatsEventBus({ connection, logging: quiet });
   await bus.subscribe(async () => {});
@@ -312,8 +306,8 @@ test("nats disconnect bounds a subscription drain that never settles", async () 
   assert.ok(Date.now() - started < 1_500);
 });
 
-test("rabbitmq disconnect before init does not throw and is idempotent", async () => {
-  const bus = new RabbitMQEventBus("cache.invalidations", { logging: quiet });
+test('rabbitmq disconnect before init does not throw and is idempotent', async () => {
+  const bus = new RabbitMQEventBus('cache.invalidations', { logging: quiet });
 
   await bus.disconnect();
   await bus.disconnect();
@@ -324,7 +318,7 @@ test("rabbitmq disconnect before init does not throw and is idempotent", async (
   assert.match(String(health.error), /URL/);
 });
 
-test("a failed remote invalidation is retried instead of dropped as a duplicate", async () => {
+test('a failed remote invalidation is retried instead of dropped as a duplicate', async () => {
   const setCalls = [];
   let failNext = true;
 
@@ -334,7 +328,7 @@ test("a failed remote invalidation is retried instead of dropped as a duplicate"
 
       if (failNext) {
         failNext = false;
-        throw new Error("l1 write failed");
+        throw new Error('l1 write failed');
       }
     },
     async get() {
@@ -362,15 +356,15 @@ test("a failed remote invalidation is retried instead of dropped as a duplicate"
     },
   };
 
-  const cache = new HybridCache({ l1, eventBus, source: "me", logging: quiet });
+  const cache = new HybridCache({ l1, eventBus, source: 'me', logging: quiet });
   await tick();
 
   const event = {
-    id: "redelivered",
-    type: "set",
-    keys: ["user:1"],
+    id: 'redelivered',
+    type: 'set',
+    keys: ['user:1'],
     value: { id: 1 },
-    source: "peer",
+    source: 'peer',
     ts: Date.now(),
   };
 
@@ -380,11 +374,11 @@ test("a failed remote invalidation is retried instead of dropped as a duplicate"
   // discarded as a duplicate of the delivery that failed.
   await handler(event);
 
-  assert.deepEqual(setCalls, ["user:1", "user:1"]);
+  assert.deepEqual(setCalls, ['user:1', 'user:1']);
   await cache.close?.();
 });
 
-test("a successfully applied invalidation is still deduplicated", async () => {
+test('a successfully applied invalidation is still deduplicated', async () => {
   const setCalls = [];
 
   const l1 = {
@@ -416,21 +410,21 @@ test("a successfully applied invalidation is still deduplicated", async () => {
     },
   };
 
-  const cache = new HybridCache({ l1, eventBus, source: "me", logging: quiet });
+  const cache = new HybridCache({ l1, eventBus, source: 'me', logging: quiet });
   await tick();
 
   const event = {
-    id: "duplicate",
-    type: "set",
-    keys: ["user:2"],
+    id: 'duplicate',
+    type: 'set',
+    keys: ['user:2'],
     value: { id: 2 },
-    source: "peer",
+    source: 'peer',
     ts: Date.now(),
   };
 
   await handler(event);
   await handler(event);
 
-  assert.deepEqual(setCalls, ["user:2"]);
+  assert.deepEqual(setCalls, ['user:2']);
   await cache.close?.();
 });

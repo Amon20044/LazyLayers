@@ -1,5 +1,204 @@
 # Changelog
 
+## 8.0.0 (unreleased)
+
+A major release: a faster L1 engine with pluggable eviction, a light install, read-through features
+for scale, and observability that is secure by default. Wire formats are unchanged, so 0.7 and 8.0
+instances can share Redis and an event bus during a rolling deploy. Read [MIGRATION.md](MIGRATION.md)
+before upgrading.
+
+### Breaking
+
+- Redis (`ioredis`), RabbitMQ (`amqplib`), NATS (`@nats-io/transport-node`, `@nats-io/jetstream`)
+  and the native codecs (`lz4-napi`, `snappy`) are optional peer dependencies. Install the ones you
+  use. The package has one runtime dependency, `msgpackr`. A missing package raises
+  `MissingPeerDependencyError` with the install command.
+- The observability dashboard has no built-in credentials. Without configured credentials it
+  generates a token and prints its URL once. The `/observelazyily` alias route is removed. Basic
+  auth needs both username and password.
+- Debug logging is opt-in (`logging.enabled`, `logging.env`, or `LAZY_LAYERS_DEBUG`) instead of on
+  whenever `NODE_ENV` is not `production`.
+- With the built-in L1, fail-safe snapshots are taken when a value expires from L1 or is evicted by
+  the entry limit, and last `staleTtlMs` past its expiry, instead of being refreshed on every hit.
+  Values removed to free memory are not kept.
+
+### Added
+
+- **Eviction policies.** `levels.L1.policy` selects `'s3fifo'` (default; Yang et al., SOSP 2023),
+  `'lru'`, `'sieve'` (Zhang et al., NSDI 2024), `'fifo'`, a factory such as
+  `s3fifoPolicy({ promoteAfterHits: 2 })` or `sievePolicy({ maxVisits: 3 })`, or a name added with
+  `registerEvictionPolicy`. Each built-in policy is tested against a reference model eviction for
+  eviction. S3-FIFO is the default because it had the lowest average miss ratio on the policy matrix
+  and stayed within 4.5 points of LRU in its worst case.
+- **Reference value mode.** `levels.L1.valueMode: 'reference'` keeps the stored object and returns
+  it without decoding. Values are charged their heap size, computed from V8's object layout and
+  checked against measured heap use in the test suite (or their exact encoded size with
+  `levels.L1.sizeOf: 'encoded'`, or a function) and deep-frozen outside production
+  (`levels.L1.freezeValues`).
+- `cache.peekLocal(key)`: a synchronous L1 read that never touches L2.
+- `MemoryStore.setSync(key, value, options?)`, beside `getSync` and `hasSync`, for using the store
+  directly as an in-process cache without a promise per write.
+- Batch operations: `getMany`, `setMany`, `deleteMany`, and `getOrSetMany`, which loads every miss
+  with one loader call, joins keys already in flight, and never overwrites a newer write.
+- `cache.namespace(name)`: a prefixed view sharing layers, budget and connections, with its own
+  `clear()`. Namespaces nest.
+- **Tag invalidation.** `set`, `getOrSet`, `setMany` and `getOrSetMany` accept `{ tags }`, and
+  `invalidateTags(tags)` invalidates every value carrying one of them, in every layer and on every
+  instance, without scanning keys. Each tag has a random token, kept in L2 when there is one; an
+  entry is valid while the tokens it was loaded under are current, so clocks do not matter and a
+  load that started before the invalidation cannot bring its value back. Peers learn of it as a
+  `del` of a reserved key, which earlier releases ignore. Tagged L2 records start with `HC1T`,
+  which earlier releases read as a miss. Counted in `deletes_total{kind="tags"}` and reported as
+  `delete-tags`. A `getOrSet` with tags serves only a value stored with all of them, so a copy
+  stored without them (by a plain `set`, or by 0.7 during a rolling upgrade) is loaded again with
+  its tags. Without an event bus, other instances see an invalidation within `tagCheckMs` (1 s by
+  default, or the L1 TTL when shorter; `0` checks on every read); tokens in steady use are read
+  again in the background, so reads do not wait. While L2 is down, the last known tokens are used,
+  so tagged values are still served and cached. At most 50,000 tokens are remembered.
+- `earlyRefresh`: after a share of a value's lifetime (the L2 TTL when there is an L2), the first
+  `getOrSet` hit returns the cached value and reloads the key once in the background, through the
+  usual deduplication, origin gate and lock. A failed reload is retried halfway to expiry. Counted in
+  `early_refresh_total` and reported as `refresh:early`.
+- `staleWhileRevalidate`: serve a fail-safe snapshot at once and refresh in the background.
+- `ttlJitter`: spread expiry so keys written together do not expire together.
+- `logger`: a pino-style logger per cache.
+- `ms('2.5h')` for readable durations.
+- `nativeCodecsReady` and `registerNativeCodecs()`.
+- Metrics: loader duration histogram, stale values served by reason, L1 bytes, admissions and
+  evictions by policy, memory budget and pressure state, loads and followers in flight, fail-safe
+  and negative entries, invalidation trust, and `l1_info`. A new `/api/gauges` endpoint.
+- `describe()` on stores (`StoreDescription`). The dashboard labels layers from it instead of
+  assuming Redis and LRU, and shows an Engine panel.
+- Benchmarks: `benchmarks/policies.mjs` (policy miss ratios next to the offline optimum),
+  `benchmarks/policies-store.mjs` (the same traces through `MemoryStore`, admission on and off) and
+  `benchmarks/competitors/` (pinned competitor versions, fresh process per measurement).
+- **Event-driven lock waits.** With an event bus, a caller waiting for another instance's load is
+  woken when that load finishes: by its `set` broadcast, or by a lease announcement (a `del` event
+  with no keys and a `leases` field, which earlier releases accept and ignore). Polling only
+  reconciles a lost notification, every `distributedLock.reconcileMs` (default four times
+  `pollMs`). Announcements are sent only when someone waited: a reader that finds the lease held
+  leaves a mark in Redis that `publishAndRelease` clears and reports (`LeaseReleaseResult`).
+- `defaultTtlMs` on `RedisStore`, `CloudflareKVStore` and `RemoteCacheStore`: how long a write that
+  brings no TTL lives there.
+- Production guards: a `maxMemory` above 75% of effective memory is lowered to 75%, with a
+  `LAZY_LAYERS_MAX_MEMORY` warning; writes check the V8 heap and RSS every 1,024 reservations or
+  4 MiB, even with `autoEvict` disabled, and start sampling until memory is normal again; more than 1,000
+  caches on one budget produce a `LAZY_LAYERS_MANY_CACHES` warning.
+- Contributor tooling: Biome formatting and linting, `npm run check` and `npm run fix`, and
+  `scripts/build-baseline.mjs` for paired comparisons against a released tag.
+
+### Changed
+
+- The L1 is a typed-array slot table instead of `lru-cache`: no object per entry, arrays that grow
+  with use, and a bounded expiry sweep on writes.
+- A warm L1 hit is synchronous: no mutation guard, no await, no buffer copy, and no event object
+  unless someone listens. Bytes this package encoded, or has validated once, skip structural
+  validation on later reads.
+- `getOrSet` registers a key's in-flight leader before its first await, so a stampede shares the
+  L2 read as well as the load. Followers share the leader's promise and are counted in bulk.
+- A cached 1 ms monotonic clock replaces two clock reads per hit.
+- MemoryBudget exposes `accountedBytes`, `targetBytes` and `pressureState` without building a
+  snapshot.
+- **Memory pressure frees memory.** The target drops to a share of what the caches hold (90% per
+  sample under sustained pressure, 70% when critical) instead of a share of `maxMemory`, so a cache
+  far below its cap still shrinks. Reclaiming continues until the target is met, in slices of 1,024
+  evictions that yield to the event loop, instead of stopping after 32 evictions per sample.
+  Fail-safe snapshots are evicted before live entries. Under pressure, new writes are stored by
+  evicting older entries; only critical memory refuses them. Bookkeeping (loads in flight,
+  invalidation state) is checked against `maxMemory`, not the lowered target, so pressure no
+  longer fails reads with overload errors.
+- The budget enters pressure when the V8 heap passes 85% of its limit (critical at 95%), and when
+  RSS passes 90% of the new `levels.L1.maxProcessMemory`, which defaults to effective memory (the
+  container limit, or host memory). So with nothing configured, a process nearing its container
+  limit makes the cache give memory back, including memory outside the heap such as Buffers.
+  Snapshots and Prometheus (`memory_pressure_cause`) report which signal is pressing.
+- Reference-mode values are charged by a model of V8's object layout instead of a rough walk. On
+  measured shapes it is within 3% of real heap use for values that own their contents (the old
+  walk was off by 0.27× to 3×), and high, never low, where `JSON.parse` shares short strings
+  between values (`test/size-estimate.test.js`).
+
+### Fixed
+
+- The cache's own TTL now reaches the L2 store. `new HybridCache({ ttlMs: 5_000, l2: redisStore })`
+  wrote Redis entries with the store's default of one hour; the cache now passes the TTL it
+  resolved (per call, then `levels.L2.ttlMs`, then `ttlMs`) with every write, as documented, and
+  the store's own `ttlMs` applies only when the cache sets none. `earlyRefresh` is timed against the
+  TTL the value was actually written with, including a store's own.
+
+### Performance
+
+Measured on an Apple M5, Node 24.21, against 0.7.0 rebuilt from its tag on the same machine in the
+same session. Every number, with how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md); raw
+results are in `benchmarks/results/8.0.0-dev/`.
+
+- Paired micro benchmark (`benchmarks/audit.mjs`, compared with `scripts/audit-compare.mjs`): warm
+  L1 read −67%, warm read with fail-safe −75%, in-flight registration −15% to −60%, L2-to-L1
+  promotion −14%, same-key herds −15% (10 callers) to −90% (100,000 callers). No scenario regressed.
+  This resolves the warm-read and herd regressions the 0.6.3 audit flagged.
+- Read-through warm hit (`getOrSet`, 10,000 keys): 6,490 ns to 1,610 ns encoded, 180 ns reference.
+- 10,000 concurrent callers on one cold key, 20 ms loader: 72.9 ms to 30.8 ms, one loader call.
+- In-memory `getOrSet` miss: about 10.0 µs in 0.7.0 to 5.0 µs encoded and 4.1 µs reference
+  (sequential misses on distinct keys, same machine and session). A miss looks up L1 once, hashes
+  its key once, skips L2 calls when there is no L2, and arms no timeout timer for a loader that
+  settles within a few microtasks.
+- A second optimization round, measured side by side against the previous commit
+  ([BENCHMARKS.md](BENCHMARKS.md#the-optimization-round-of-2026-11-12)): read-through over Zipf
+  traffic −55% per call and a miss into a full cache −58% (reference mode; −36% and −44% encoded),
+  in-memory inserts −34% to −35%, memory per entry −21% (LRU) and −12% (S3-FIFO). Against 0.7.0 in
+  the same harness: −69% per call over Zipf traffic, −59% per miss. Loader timeouts arm a timer only
+  for loads still running when the event loop turns; a miss goes through three async functions
+  instead of about fifteen; writes to the built-in L1 complete synchronously; work in flight notes a
+  counter in a fixed hashed table instead of a map entry; S3-FIFO's ghost queue and the fail-safe
+  store's eviction order are O(1) rings in typed arrays (the fail-safe store had been O(n) per
+  eviction); the free-slot list lives in freed slots, and S3-FIFO's queues share their links.
+- Encoded L1 records of up to 2 KiB are kept as one-byte strings instead of one Buffer each, and
+  decoded through a shared scratch buffer: memory per small entry 276 → 76 bytes (LRU) and 298 → 98
+  (S3-FIFO), inserts −37%, reads unchanged within noise. Such entries are charged 96 bytes of
+  overhead instead of 160, so a given `maxMemory` holds more of them.
+- Joining a load in flight costs 107 → 82 ns: its expiry check reads the coarse monotonic clock
+  instead of `Date.now()`, and the admission sketch no longer rehashes a key missed repeatedly.
+- A caller waiting for another instance's load is woken within one bus hop of it finishing,
+  instead of at its next 50 ms poll, and each poll it still makes is one Redis round trip instead
+  of two.
+- Redis round trips per `getOrSet` miss: 7 to 2 with the distributed lock, 4 to 2 without it.
+  The read takes the key's lease in the same script when the key is empty
+  (`getEncodedOrAcquireLock`, v2 key layout), a load no longer rereads a key it has just read, and
+  the value is published and the lease released in one script (`publishAndRelease`). Both are
+  optional store capabilities (`LeaseReadStore`, `AtomicPublishStore`).
+- Read-through over Zipf traffic at 10% capacity: 9,077 ns to 4,003 ns encoded, 2,011 ns
+  reference with SIEVE, which also raises the hit ratio from 72.9% to 75.4%.
+- Against nine other caches (`benchmarks/competitors/`, pinned versions): the fastest read-through
+  hit of any library tested in reference mode, and the highest hit ratio on skewed traffic, 78.2%
+  with S3-FIFO against 76.6% for the best other library. Inserts and the read-through miss path
+  remain slower than the leanest libraries; see [BENCHMARKS.md](BENCHMARKS.md).
+
+### Compatibility
+
+- HC1 and invalidation event wire formats are unchanged.
+- The full live-service suite (Docker Redis, RabbitMQ and NATS) passes, including the mixed-version
+  test against 0.7.0.
+
+## 0.7.0 (2026-11-10)
+
+### Added
+
+- `lazy-layers-cache/coordination` (ESM and CommonJS): Redis-free coordination for multi-instance apps.
+  - One asynchronous `Coordination` API on every backend: `get`, `mget`, `set` (with `ttlMs` and `ifAbsent` for locks), `del`, `delIfEquals` (release only your own lock), `incr` (atomic counters with a fixed expiry window), `pttl`, `ping`, `cacheTier`.
+  - Backends: `durableObjectCoordination` (Cloudflare Durable Objects, keys sharded by a stable hash, SQLite storage), `mongoCoordination` (one atomic command per operation on a shared collection), `localCoordination` (one process, tests).
+  - `createCoordinationObject(ctx)`: the inside of a coordination Durable Object (SQLite storage, RPC allow-list, alarm cleanup of expired keys), without importing `cloudflare:workers`.
+  - `consumeRateLimit`: fixed-window rate limiting on any backend.
+  - `RemoteCacheStore`: a `CacheStore` L2 on the Durable Object cache tier, shared and strongly consistent.
+  - `BroadcastEventBus` (any broadcast transport, such as Durable Object RPC) and `MongoChangeStreamEventBus` (MongoDB change streams). Both report status, so LazyLayers stops trusting L1 during a gap and reconciles it afterwards.
+  - Building blocks: `createCoordinationCore`, `memoryCoordinationStorage`, `sqliteCoordinationStorage`.
+- `examples/cloudflare-durable-object-coordination` and `npm run cloudflare:coordination:verify`, which runs it in the Workers runtime.
+- Docs: [Without Redis](https://lazy-layers-cache.vercel.app/docs/setups/coordination) and the [coordination reference](https://lazy-layers-cache.vercel.app/docs/reference/coordination).
+
+### Compatibility
+
+- Additive only. Existing exports, options, defaults, wire formats and production dependencies are unchanged; the 481 existing tests pass unchanged.
+- The new entry point loads no Redis, NATS, RabbitMQ or native codec code (tested), so it bundles for Cloudflare Workers.
+- `mongodb` and `mongodb-memory-server` are new development dependencies (tests only). MongoDB support is duck-typed: pass your driver's collection.
+
 ## 0.6.3 (2026-10-08)
 
 ### Changed

@@ -37,6 +37,8 @@ Use an explicit namespace for instances that must share a cache. See [setup opti
 | `CACHE_FORMAT` | Exactly `json` | unset | Selects tagged JSON when the write has no explicit format |
 | `CACHE_DEBUG_SERIALIZATION` | Exactly `true` | unset | Same JSON switch |
 
+Both JSON switches are read **once**, when the serializer module loads (since 8.0). Set them before the process starts; changing them later has no effect. For a per-write choice use `levels.L1.codec.format` or `levels.L2.codec.format`.
+
 ### CACHE_COMPRESSION
 
 | Value | Tiers |
@@ -68,11 +70,12 @@ Reads continue to use the stored tag. Changing a write policy does not rewrite e
 
 | Variable | Accepted values | Default | Effect |
 |---|---|---|---|
-| `NODE_ENV` | Exactly `production` selects production | unset | Anything other than `production` prints debug lines on every hit, miss, set and delete |
+| `LAZY_LAYERS_DEBUG` | `1`, `true` or `yes` | unset | Print debug lines on every hit, miss, set and delete |
+| `NODE_ENV` | Exactly `production` | unset | In `reference` value mode, turns off deep-freezing of stored values unless `freezeValues` says otherwise |
 
-Two things about this one.
+Before 8.0, debug lines were printed whenever `NODE_ENV` was not `production`. They are now opt-in: this variable, `logging: { enabled: true }`, or `logging: { env: 'development' }`. Errors are always logged. A cache with a `logger` option uses that logger instead.
 
-It is read **once**, when the logging module is first imported. Mutating `process.env.NODE_ENV` after your application has loaded changes nothing.
+`LAZY_LAYERS_DEBUG` is read **once**, when the logging module is first imported. Changing it after your application has loaded changes nothing.
 
 It is a default, not a floor. `logging.env` overrides it, and `logging.enabled` overrides both. That configuration is process-wide and applied by every cache and every event bus you construct, so the last one constructed wins for the whole process.
 
@@ -89,9 +92,9 @@ These are resolved in the cache constructor, so they have to be set before you c
 | `LAZY_OBS_HOST` | string | `127.0.0.1` | Interface the standalone server binds |
 | `LAZY_OBS_PORT` | integer | `7077` | Port the standalone server listens on |
 | `LAZY_OBS_NO_SERVER` | boolean | `false` | Skip the standalone server and expose only the mountable handler |
-| `LAZY_OBS_USER` | string | `lazydev` | Basic-auth username |
-| `LAZY_OBS_PASSWORD` | string | `lazydev` | Basic-auth password |
-| `LAZY_OBS_TOKEN` | string | unset | Shared token, accepted as `?token=` or as a bearer header |
+| `LAZY_OBS_USER` | string | unset | Basic-auth username; needs `LAZY_OBS_PASSWORD` too |
+| `LAZY_OBS_PASSWORD` | string | unset | Basic-auth password; needs `LAZY_OBS_USER` too |
+| `LAZY_OBS_TOKEN` | string | generated | Shared token, accepted as `?token=`, a bearer header, or the session cookie set after `?token=`. Generated and printed once at startup when no credentials are configured |
 | `LAZY_OBS_NO_AUTH` | boolean | `false` | Remove authentication entirely |
 | `LAZY_OBS_MAX_EVENTS` | integer | `1000` | Size of the in-memory ring buffer for the live feed |
 | `LAZY_OBS_MAX_VALUE_BYTES` | integer | `262144` | Decoded values larger than this are truncated in the UI. 256 KB |
@@ -101,7 +104,7 @@ These are resolved in the cache constructor, so they have to be set before you c
 | `LAZY_OBS_QUIET` | boolean | `false` | Suppress the one-time startup notice |
 
 <Note>
-  The username variable is **`LAZY_OBS_USER`**, not `LAZY_OBS_USERNAME`. The constructor option for the same value is `observability.auth.username`, so the two names differ on purpose. `LAZY_OBS_USERNAME` is read by nothing and will leave you on the default credentials while looking like you changed them.
+  The username variable is **`LAZY_OBS_USER`**, not `LAZY_OBS_USERNAME`. The constructor option for the same value is `observability.auth.username`, so the two names differ on purpose. `LAZY_OBS_USERNAME` is read by nothing. Setting only one of `LAZY_OBS_USER` and `LAZY_OBS_PASSWORD` fails at startup.
 </Note>
 
 ### The one exception to precedence
@@ -160,7 +163,7 @@ export const cache = new LazyLayersCache<string, User>(options)
 Anything you set in code is fixed for every environment. Anything you leave out is yours to move per environment. Credentials belong in the second group.
 
 <Warning>
-  The shipped defaults are `lazydev` and `lazydev`, on localhost. They are development credentials and nothing more. Set `LAZY_OBS_USER` and `LAZY_OBS_PASSWORD` before the dashboard is reachable by anything other than the host it runs on, and treat `LAZY_OBS_HOST` as the moment you have made it reachable.
+  There are no built-in credentials. Without configured ones, a random token is generated and printed once at startup, and the dashboard binds to localhost. Set `LAZY_OBS_TOKEN`, or `LAZY_OBS_USER` and `LAZY_OBS_PASSWORD`, before the dashboard is reachable by anything other than the host it runs on, and treat `LAZY_OBS_HOST` as the moment you have made it reachable.
 
   `LAZY_OBS_NO_AUTH=true` removes authentication completely and publishes cached values to anyone who can reach the port. It has no place in any environment that is not your own machine.
 </Warning>

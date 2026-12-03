@@ -36,7 +36,8 @@ export function resolveDecodeLimits(options: DecodeLimits = {}): ResolvedDecodeL
     maxTotalValues: options.maxTotalValues ?? DEFAULT_DECODE_MAX_TOTAL_VALUES,
   };
   for (const [name, value] of Object.entries(limits)) {
-    if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`${name} must be a positive safe integer`);
+    if (!Number.isSafeInteger(value) || value <= 0)
+      throw new RangeError(`${name} must be a positive safe integer`);
   }
   return limits;
 }

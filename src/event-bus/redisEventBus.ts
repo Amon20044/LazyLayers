@@ -37,7 +37,11 @@ export class RedisEventBus implements EventBus {
   private needsReconciliation = false;
   private readonly statusListeners = new Set<(status: EventBusStatus) => void>();
 
-  constructor(redis: RedisClient, channel: string, private readonly options: RedisEventBusOptions = {}) {
+  constructor(
+    redis: RedisClient,
+    channel: string,
+    private readonly options: RedisEventBusOptions = {},
+  ) {
     configureCacheLogger(options.logging);
     this.pub = redis;
     this.sub = redis.duplicate({ autoResubscribe: false });
@@ -47,18 +51,15 @@ export class RedisEventBus implements EventBus {
       this.sub.on(status, () => this.markDisconnected());
     }
     this.sub.on('error', () => this.emitStatus('error'));
-    this.sub.on('ready', () => { this.emitStatus('ready'); void this.resubscribe(); });
+    this.sub.on('ready', () => {
+      this.emitStatus('ready');
+      void this.resubscribe();
+    });
   }
 
   async connect(): Promise<void> {
-    await Promise.all([
-      this.ensureConnected(this.pub),
-      this.ensureConnected(this.sub),
-    ]);
-    await Promise.all([
-      this.pub.ping(),
-      this.sub.ping(),
-    ]);
+    await Promise.all([this.ensureConnected(this.pub), this.ensureConnected(this.sub)]);
+    await Promise.all([this.pub.ping(), this.sub.ping()]);
 
     debugLog('redis event bus connected', {
       channel: this.channel,
@@ -136,7 +137,10 @@ export class RedisEventBus implements EventBus {
 
       handlerQueue.enqueueEncoded(message, (raw) => {
         const event = decodeInvalidationEvent(raw);
-        if (!event) { this.needsReconciliation = true; this.emitStatus('error'); }
+        if (!event) {
+          this.needsReconciliation = true;
+          this.emitStatus('error');
+        }
         return event;
       });
     };
@@ -203,7 +207,11 @@ export class RedisEventBus implements EventBus {
 
   private emitStatus(status: EventBusStatus): void {
     for (const listener of this.statusListeners) {
-      try { listener(status); } catch { /* observers must not affect transport */ }
+      try {
+        listener(status);
+      } catch {
+        /* observers must not affect transport */
+      }
     }
   }
 
@@ -241,8 +249,14 @@ export class RedisEventBus implements EventBus {
       throw Object.assign(new Error('Redis connection has ended'), { code: 'ECONNRESET' });
     }
     await new Promise<void>((resolve, reject) => {
-      const ready = () => { cleanup(); resolve(); };
-      const failed = (error: Error) => { cleanup(); reject(error); };
+      const ready = () => {
+        cleanup();
+        resolve();
+      };
+      const failed = (error: Error) => {
+        cleanup();
+        reject(error);
+      };
       const cleanup = () => {
         client.off('ready', ready);
         client.off('error', failed);

@@ -2,9 +2,10 @@
 title: "Installation"
 description: "Install lazy-layers-cache and check Node.js, module, and TypeScript requirements."
 icon: "download"
+seoTitle: "Install lazy-layers-cache: Node.js, ESM, CommonJS and TypeScript"
 ---
 
-LazyLayers 0.5.3 supports Node.js 20 or 22+. It ships ESM, CommonJS, and TypeScript declarations. You can run an L1-only cache without Redis or a broker.
+Install with `npm install lazy-layers-cache`. Version 8.0.0 supports Node.js 20 or 22+, ships ESM, CommonJS and TypeScript declarations, and has one runtime dependency, `msgpackr`. You can run an L1-only cache without Redis or a broker.
 
 ## Install
 
@@ -22,7 +23,18 @@ yarn add lazy-layers-cache
 ```
 </CodeGroup>
 
-The package includes `ioredis`, `amqplib`, the modular NATS clients, and the LZ4 and Snappy codecs as dependencies. `setupCache` can create the Redis client for you. If your application imports a client directly to supply its own connection, declare that client as a direct application dependency too.
+Integrations are optional peer dependencies. Install the ones you use; importing the package never loads them, and a missing one raises `MissingPeerDependencyError` with the install command.
+
+| You use | Also install |
+| --- | --- |
+| Redis L2 or Redis Pub/Sub, including `setupCache({ redis })` | `ioredis` |
+| `RabbitMQEventBus` | `amqplib` |
+| `NatsEventBus` | `@nats-io/transport-node @nats-io/jetstream` |
+| LZ4 or Snappy compression (recommended with Redis) | `lz4-napi snappy` |
+
+Use Node.js 22+ with NATS: its current transitive dependency declares that minimum.
+
+Without `lz4-napi`, values that would use LZ4 fall back to Snappy, then Zstandard (Node 22.15+), then no compression. `setupCache` waits for the native codecs to load; when you construct caches yourself, `await nativeCodecsReady` once at startup or pass the modules to `registerNativeCodecs`.
 
 ## Choose a module format
 

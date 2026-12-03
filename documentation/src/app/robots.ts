@@ -1,14 +1,32 @@
 import type { MetadataRoute } from 'next';
+import { siteUrl } from '@/lib/seo';
+
+/** Search engines and AI crawlers may read every page; only the API routes are excluded. */
+const aiCrawlers = [
+  'GPTBot',
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  'ClaudeBot',
+  'Claude-User',
+  'Claude-SearchBot',
+  'anthropic-ai',
+  'PerplexityBot',
+  'Perplexity-User',
+  'Google-Extended',
+  'Applebot-Extended',
+  'CCBot',
+  'meta-externalagent',
+  'Amazonbot',
+  'DuckAssistBot',
+  'MistralAI-User',
+];
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      {
-        userAgent: '*',
-        allow: '/',
-        disallow: ['/api/', '/_next/'],
-      },
+      { userAgent: '*', allow: '/', disallow: ['/api/'] },
+      { userAgent: aiCrawlers, allow: '/', disallow: ['/api/'] },
     ],
-    sitemap: 'https://lazy-layers-cache.vercel.app/sitemap.xml',
+    sitemap: [`${siteUrl}/sitemap.xml`, `${siteUrl}/docs/sitemap.xml`],
   };
 }

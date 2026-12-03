@@ -1,6 +1,5 @@
-
 import { isUtf8 } from 'node:buffer';
-import { pack, unpack, Unpackr } from 'msgpackr';
+import { pack, RESERVE_START_SPACE, unpack, Unpackr } from 'msgpackr';
 import {
   CACHE_NULL_SENTINEL,
   HC1_FAMILY,
@@ -24,7 +23,6 @@ import {
   DEFAULT_TIERS,
   selectCodec,
   validateTiers,
-  ZSTD_AVAILABLE,
   type CompressionTier,
 } from './codecs.js';
 
@@ -56,12 +54,15 @@ export const NULL_SENTINEL = CACHE_NULL_SENTINEL;
 export class CacheSerializationError extends Error {
   readonly valueType: string;
 
-  constructor(value: unknown, readonly cause: unknown) {
+  constructor(
+    value: unknown,
+    readonly cause: unknown,
+  ) {
     const type = value === null ? 'null' : typeof value;
     super(
-      `LazyLayers cannot serialize a value of type ${type}. `
-      + 'Common causes are circular references, functions and class instances '
-      + 'with custom prototypes. The value was not written to L2 or broadcast.',
+      `LazyLayers cannot serialize a value of type ${type}. ` +
+        'Common causes are circular references, functions and class instances ' +
+        'with custom prototypes. The value was not written to L2 or broadcast.',
     );
     this.name = 'CacheSerializationError';
     this.valueType = type;
@@ -186,7 +187,14 @@ export const GZIP_MIN_BYTES = 64 * 1024;
 /** Required minimum savings ratio for compression to be worth it. */
 export const GZIP_SAVINGS_THRESHOLD = MIN_COMPRESSION_SAVINGS;
 
-export { ZSTD_AVAILABLE, LZ4_AVAILABLE, SNAPPY_AVAILABLE } from './codecs.js';
+export {
+  LZ4_AVAILABLE,
+  type NativeCodec,
+  nativeCodecsReady,
+  registerNativeCodecs,
+  SNAPPY_AVAILABLE,
+  ZSTD_AVAILABLE,
+} from './codecs.js';
 export type { CompressionTier, CodecName } from './codecs.js';
 
 export type CacheEncoding =
@@ -205,6 +213,12 @@ export interface SerializedCacheValue {
   /** Saved fraction relative to the raw msgpack (or JSON) size, e.g. 0.75 = 75% saved. */
   compressionRatio: number;
   compressed: boolean;
+  /**
+   * Set by {@link encodeWithStats} when `buffer` is a view into msgpackr's
+   * shared output buffer; copy it before retaining it. Never set by
+   * {@link serializeWithStats}.
+   */
+  viewOfSharedBuffer?: boolean;
 }
 
 /** O(1) — compares only the first PREFIX_LEN bytes. */
@@ -225,7 +239,7 @@ export function stripPrefix(buffer: Buffer, prefix: Buffer): Buffer {
 export function getCompressionSavings(originalBytes: number, compressedBytes: number): number {
   if (originalBytes <= 0) return 0;
   const saved = 1 - compressedBytes / originalBytes;
-  return saved < 0 ? 0 : saved;
+  return Math.max(saved, 0);
 }
 
 /** Apply gzip only if it saves at least GZIP_SAVINGS_THRESHOLD vs the msgpack baseline. */
@@ -234,11 +248,45 @@ export function shouldGzip(packedLength: number, compressedLength: number): bool
   return getCompressionSavings(packedLength, compressedLength) >= GZIP_SAVINGS_THRESHOLD;
 }
 
+/**
+ * `CACHE_FORMAT=json` or `CACHE_DEBUG_SERIALIZATION=true` select JSON for every
+ * write that does not choose a format. Read once at startup: `process.env` is
+ * a native lookup, and reading it on every write cost about 13% of a write.
+ */
+const DEBUG_JSON_MODE =
+  process.env.CACHE_FORMAT === 'json' || process.env.CACHE_DEBUG_SERIALIZATION === 'true';
+
 function isDebugJsonMode(): boolean {
-  return (
-    process.env.CACHE_FORMAT === 'json' ||
-    process.env.CACHE_DEBUG_SERIALIZATION === 'true'
-  );
+  return DEBUG_JSON_MODE;
+}
+
+/** msgpackr option: leave room for the 4-byte HC1 tag in front of the packed body. */
+const RESERVE_TAG_SPACE = RESERVE_START_SPACE | PREFIX_LEN;
+
+/** Tag bytes by wire tag, built once instead of per write. */
+const TAG_BYTES = new Map<string, Buffer>();
+function tagBytes(tag: string): Buffer {
+  let bytes = TAG_BYTES.get(tag);
+  if (bytes === undefined) {
+    bytes = Buffer.from(tag, 'ascii');
+    TAG_BYTES.set(tag, bytes);
+  }
+  return bytes;
+}
+
+/**
+ * Encoded (uncompressed MessagePack) size of a value, without keeping or
+ * copying the encoding. Used to charge reference-mode values to the budget.
+ *
+ * @throws CacheSerializationError when the value cannot be encoded.
+ */
+export function measureEncodedBytes(value: unknown): number {
+  if (value === null || value === undefined) return PACKED_SENTINEL.length;
+  try {
+    return pack(value).length;
+  } catch (error) {
+    throw new CacheSerializationError(value, error);
+  }
 }
 
 function withPrefix(prefix: Buffer, payload: Buffer | Uint8Array): Buffer {
@@ -249,7 +297,32 @@ function withPrefix(prefix: Buffer, payload: Buffer | Uint8Array): Buffer {
 /**
  * Serialize and return rich stats. `serialize` is just a convenience wrapper around `.buffer`.
  */
-export function serializeWithStats(value: unknown, options: SerializeOptions = {}): SerializedCacheValue {
+export function serializeWithStats(
+  value: unknown,
+  options: SerializeOptions = {},
+): SerializedCacheValue {
+  const encoded = encodeWithStats(value, options);
+  // An uncompressed record is a view into msgpackr's shared output buffer.
+  // Callers of the public API get bytes of their own.
+  if (encoded.viewOfSharedBuffer) {
+    encoded.buffer = Buffer.from(encoded.buffer);
+    encoded.viewOfSharedBuffer = false;
+  }
+  return encoded;
+}
+
+/**
+ * {@link serializeWithStats} without the final copy. An uncompressed
+ * MessagePack record is then a view into msgpackr's shared output buffer
+ * (`viewOfSharedBuffer`). Those bytes are never overwritten, but holding the
+ * view keeps the larger buffer alive, so a caller that retains the result must
+ * copy it. For callers inside this package that copy into owned storage, or
+ * only send the bytes.
+ */
+export function encodeWithStats(
+  value: unknown,
+  options: SerializeOptions = {},
+): SerializedCacheValue {
   if (options.format !== undefined && options.format !== 'json' && options.format !== 'msgpack') {
     throw new TypeError('format must be json or msgpack');
   }
@@ -305,10 +378,12 @@ export function serializeWithStats(value: unknown, options: SerializeOptions = {
     };
   }
 
-  // Production path: msgpack, optionally gzipped for large payloads.
-  let packed: Buffer;
+  // Production path: msgpack, compressed when that pays. The body is packed
+  // after four reserved bytes, so the uncompressed record needs no copy to
+  // gain its tag.
+  let framed: Buffer;
   try {
-    packed = Buffer.from(pack(value));
+    framed = pack(value, RESERVE_TAG_SPACE);
   } catch (error) {
     /*
      * Previously this fell back to pack(String(value)), which turned a circular
@@ -324,6 +399,7 @@ export function serializeWithStats(value: unknown, options: SerializeOptions = {
     throw new CacheSerializationError(value, error);
   }
 
+  const packed = framed.subarray(PREFIX_LEN);
   const codec = selectCodec(resolveTiers(options.compression), packed.length);
 
   if (codec.tag !== null) {
@@ -332,7 +408,7 @@ export function serializeWithStats(value: unknown, options: SerializeOptions = {
     // Compression still has to earn its CPU. A payload that barely shrinks is
     // stored raw so reads never pay to decompress for nothing.
     if (getCompressionSavings(packed.length, compressed.length) >= GZIP_SAVINGS_THRESHOLD) {
-      const buffer = withPrefix(Buffer.from(codec.tag, 'ascii'), compressed);
+      const buffer = withPrefix(tagBytes(codec.tag), compressed);
       return {
         buffer,
         encoding: `msgpack-${codec.name}` as CacheEncoding,
@@ -344,14 +420,15 @@ export function serializeWithStats(value: unknown, options: SerializeOptions = {
     }
   }
 
-  const buffer = withPrefix(HC1M, packed);
+  HC1M.copy(framed, 0);
   return {
-    buffer,
+    buffer: framed,
     encoding: 'msgpack',
     originalBytes: packed.length,
-    storedBytes: buffer.length,
+    storedBytes: framed.length,
     compressionRatio: 0,
     compressed: false,
+    viewOfSharedBuffer: true,
   };
 }
 
@@ -425,7 +502,7 @@ export function estimateValueBytes(value: unknown): number {
 export function sizeSavings(serializedBytes: number, deserializedBytes: number): number {
   if (deserializedBytes <= 0) return 0;
   const saved = 1 - serializedBytes / deserializedBytes;
-  return saved < 0 ? 0 : saved;
+  return Math.max(saved, 0);
 }
 
 function unwrapSentinel<T>(value: T): T | null {
@@ -436,9 +513,14 @@ const DECODE_MISS: DecodedCacheRecord = Object.freeze({ hit: false });
 // Binary views must not expose a retained cache buffer to caller mutation.
 // Public one-argument deserialize continues using the legacy unpacker below.
 const strictUnpackr = new Unpackr({ useRecords: false, structuredClone: false, copyBuffers: true });
-const validUtf8Range = (input: Uint8Array, start: number, end: number): boolean => isUtf8(input.subarray(start, end));
+const validUtf8Range = (input: Uint8Array, start: number, end: number): boolean =>
+  isUtf8(input.subarray(start, end));
 
-function unpackChecked(payload: Buffer, limits: ResolvedDecodeLimits, legacySentinel = false): DecodedCacheRecord {
+function unpackChecked(
+  payload: Buffer,
+  limits: ResolvedDecodeLimits,
+  legacySentinel = false,
+): DecodedCacheRecord {
   if (!isSafeMessagePack(payload, limits, validUtf8Range)) return DECODE_MISS;
   const value = strictUnpackr.unpack(payload);
   return { hit: true, value: legacySentinel ? unwrapSentinel(value) : value };
@@ -449,10 +531,15 @@ function unpackChecked(payload: Buffer, limits: ResolvedDecodeLimits, legacySent
  * a valid null is a hit. Limits and structural lengths are checked before a
  * native decoder or msgpackr can allocate from untrusted metadata.
  */
-export function decodeCacheRecord(raw: Uint8Array, options: DeserializeOptions = {}): DecodedCacheRecord {
+export function decodeCacheRecord(
+  raw: Uint8Array,
+  options: DeserializeOptions = {},
+): DecodedCacheRecord {
   const limits = resolveDecodeLimits(options);
   if (!(raw instanceof Uint8Array) || raw.byteLength > limits.maxEncodedBytes) return DECODE_MISS;
-  const buffer = Buffer.isBuffer(raw) ? raw : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  const buffer = Buffer.isBuffer(raw)
+    ? raw
+    : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
   try {
     if (buffer.byteLength >= PREFIX_LEN) {
       const tag = buffer.toString('ascii', 0, PREFIX_LEN);
@@ -470,7 +557,9 @@ export function decodeCacheRecord(raw: Uint8Array, options: DeserializeOptions =
         return unpackChecked(body, limits);
       }
       if (tag === HC1_JSON_TAG) {
-        return isSafeJson(body, limits) && isUtf8(body) ? { hit: true, value: JSON.parse(body.toString('utf8')) } : DECODE_MISS;
+        return isSafeJson(body, limits) && isUtf8(body)
+          ? { hit: true, value: JSON.parse(body.toString('utf8')) }
+          : DECODE_MISS;
       }
     }
     if (hasPrefix(buffer, PREFIX_FAMILY)) return DECODE_MISS;
@@ -479,11 +568,83 @@ export function decodeCacheRecord(raw: Uint8Array, options: DeserializeOptions =
     try {
       const result = unpackChecked(buffer, limits, true);
       if (result.hit) return result;
-    } catch { /* a JSON record may still be valid */ }
+    } catch {
+      /* a JSON record may still be valid */
+    }
     return isSafeJson(buffer, limits) && isUtf8(buffer)
       ? { hit: true, value: unwrapSentinel(JSON.parse(buffer.toString('utf8'))) }
       : DECODE_MISS;
-  } catch { return DECODE_MISS; }
+  } catch {
+    return DECODE_MISS;
+  }
+}
+
+/** Returned by {@link decodeTrustedRecord} when a record cannot be decoded. */
+export const UNDECODABLE: unique symbol = Symbol('lazy-layers.undecodable');
+
+/** Reused range for {@link decodeTrustedRecord}; decoding is synchronous and not re-entrant. */
+const TRUSTED_BODY_RANGE = { start: PREFIX_LEN, end: 0 };
+
+const TAG_BYTE_H = 0x48;
+const TAG_BYTE_C = 0x43;
+const TAG_BYTE_1 = 0x31;
+const TAG_BYTE_MSGPACK = 0x4d; // 'M'
+const TAG_BYTE_JSON = 0x4a; // 'J'
+
+/**
+ * Decode an HC1 record whose bytes are already known to be well formed: bytes
+ * this package encoded itself, or bytes that passed {@link decodeCacheRecord}
+ * once. The structural validation pass is skipped; everything else matches
+ * {@link decodeCacheRecord}, including copying binary fields so the caller
+ * cannot modify the stored bytes.
+ *
+ * Decodes straight from `buffer` without creating a view, so msgpackr can
+ * reuse the DataView it caches on the buffer across reads.
+ *
+ * `length` decodes only the record's first bytes, so a record can be read from
+ * a larger, reused buffer: binary fields are copied, so nothing returned
+ * refers to that buffer afterwards.
+ *
+ * Never use this on bytes from the network, another process or a caller.
+ * Returns {@link UNDECODABLE} when the record cannot be decoded.
+ */
+export function decodeTrustedRecord(
+  buffer: Buffer,
+  maxDecodedBytes: number,
+  length: number = buffer.length,
+): unknown | typeof UNDECODABLE {
+  try {
+    if (
+      length < PREFIX_LEN ||
+      buffer[0] !== TAG_BYTE_H ||
+      buffer[1] !== TAG_BYTE_C ||
+      buffer[2] !== TAG_BYTE_1
+    ) {
+      return UNDECODABLE;
+    }
+    const kind = buffer[3];
+    if (kind === TAG_BYTE_MSGPACK) {
+      if (
+        length === SENTINEL_BUFFER.length &&
+        buffer.compare(SENTINEL_BUFFER, 0, SENTINEL_BUFFER.length, 0, length) === 0
+      ) {
+        return null;
+      }
+      TRUSTED_BODY_RANGE.end = length;
+      return strictUnpackr.unpack(buffer, TRUSTED_BODY_RANGE);
+    }
+    if (kind === TAG_BYTE_JSON) {
+      return JSON.parse(buffer.toString('utf8', PREFIX_LEN, length));
+    }
+    const codec = codecByTag(buffer.toString('ascii', 0, PREFIX_LEN));
+    if (!codec || codec.tag === null) return UNDECODABLE;
+    const expanded = codec.decompress(buffer.subarray(PREFIX_LEN, length), maxDecodedBytes);
+    if (expanded.byteLength > maxDecodedBytes) return UNDECODABLE;
+    if (expanded.equals(PACKED_SENTINEL_BUFFER)) return null;
+    return strictUnpackr.unpack(expanded);
+  } catch {
+    return UNDECODABLE;
+  }
 }
 
 /**
@@ -509,7 +670,11 @@ export function deserialize(raw: unknown, options?: DeserializeOptions): unknown
       const bytes = Buffer.from(raw, 'utf8');
       if (raw === NULL_SENTINEL) return null;
       if (!isSafeJson(bytes, limits)) return null;
-      try { return unwrapSentinel(JSON.parse(raw)); } catch { return raw; }
+      try {
+        return unwrapSentinel(JSON.parse(raw));
+      } catch {
+        return raw;
+      }
     }
   }
   if (raw === null || raw === undefined) return null;

@@ -1,11 +1,8 @@
 import type { CacheEvent } from '../cache/events.js';
 import { encodeBoundedEvent, eventLimit } from './eventEncoding.js';
+import { Histogram, type HistogramSnapshot } from './histogram.js';
 import { DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES } from './types.js';
-import type {
-  ObservabilityCounters,
-  OverviewSnapshot,
-  RecordedEvent,
-} from './types.js';
+import type { ObservabilityCounters, OverviewSnapshot, RecordedEvent } from './types.js';
 
 type EventListener = (event: RecordedEvent) => void;
 
@@ -19,12 +16,14 @@ function emptyCounters(): ObservabilityCounters {
     sets: 0,
     deletes: 0,
     deletePatterns: 0,
+    deleteTags: 0,
     loaderStart: 0,
     loaderSuccess: 0,
     loaderError: 0,
     loaderTimeout: 0,
     inflightReuse: 0,
     inflightBypass: 0,
+    earlyRefresh: 0,
     staleHit: 0,
     negativeSet: 0,
     l2Error: 0,
@@ -58,6 +57,10 @@ export class ObservabilityCollector {
   private readonly counters = emptyCounters();
   private readonly listeners = new Set<EventListener>();
   private readonly startedAt = Date.now();
+  /** How long loader calls took, successful or not. */
+  private readonly loaderDurations = new Histogram();
+  /** Stale values served, by why they were served. */
+  private readonly staleByReason = new Map<string, number>();
 
   constructor(maxEvents: number, maxEventBytes = DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES) {
     this.maxEvents = Math.max(1, maxEvents);
@@ -127,9 +130,26 @@ export class ObservabilityCollector {
     return events;
   }
 
+  /** Loader call durations since start or the last reset. */
+  loaderLatency(): HistogramSnapshot & { p50?: number; p95?: number; p99?: number } {
+    return {
+      ...this.loaderDurations.snapshot(),
+      p50: this.loaderDurations.quantile(0.5),
+      p95: this.loaderDurations.quantile(0.95),
+      p99: this.loaderDurations.quantile(0.99),
+    };
+  }
+
+  /** Stale values served, by reason: loader error, timeouts, lock timeout, revalidation. */
+  staleHitsByReason(): Record<string, number> {
+    return Object.fromEntries(this.staleByReason);
+  }
+
   /** Reset all live event counters and clear the circular buffer. */
   reset(): void {
     Object.assign(this.counters, emptyCounters());
+    this.loaderDurations.reset();
+    this.staleByReason.clear();
     this.buffer.fill(undefined);
     this.buffered = 0;
     this.writeIndex = 0;
@@ -181,14 +201,19 @@ export class ObservabilityCollector {
       case 'delete-pattern':
         c.deletePatterns += 1;
         break;
+      case 'delete-tags':
+        c.deleteTags += 1;
+        break;
       case 'loader:start':
         c.loaderStart += 1;
         break;
       case 'loader:success':
         c.loaderSuccess += 1;
+        this.loaderDurations.observeMs(event.durationMs);
         break;
       case 'loader:error':
         c.loaderError += 1;
+        this.loaderDurations.observeMs(event.durationMs);
         break;
       case 'loader:timeout':
         c.loaderTimeout += 1;
@@ -199,8 +224,12 @@ export class ObservabilityCollector {
       case 'inflight:bypass':
         c.inflightBypass += 1;
         break;
+      case 'refresh:early':
+        c.earlyRefresh += 1;
+        break;
       case 'stale:hit':
         c.staleHit += 1;
+        this.staleByReason.set(event.reason, (this.staleByReason.get(event.reason) ?? 0) + 1);
         break;
       case 'negative:set':
         c.negativeSet += 1;
@@ -253,9 +282,16 @@ function sanitize(event: CacheEvent, maxBytes: number): Record<string, unknown> 
       if (key === 'error') {
         if (value instanceof Error) {
           const message = Object.getOwnPropertyDescriptor(value, 'message');
-          if (message && (!('value' in message) || typeof message.value !== 'string')) return undefined;
+          if (message && (!('value' in message) || typeof message.value !== 'string'))
+            return undefined;
           data.error = message?.value ?? '';
-        } else if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === undefined) {
+        } else if (
+          value === null ||
+          typeof value === 'string' ||
+          typeof value === 'number' ||
+          typeof value === 'boolean' ||
+          value === undefined
+        ) {
           data.error = String(value);
         } else if (typeof value === 'bigint') {
           const text = boundedBigint(value, maxBytes);

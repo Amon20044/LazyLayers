@@ -1,7 +1,17 @@
 ---
 title: "Cloudflare KV"
 description: "Cloudflare KV system design, Hono integration on Workers and Node.js, Queue invalidations, and platform event subscriptions."
+seoTitle: "Cloudflare Workers and KV cache with Hono"
+faq:
+  - q: "Does Cloudflare KV give cross-instance stampede protection?"
+    a: "No. KV has no atomic lease, so `getOrSet` deduplicates loads only within one Worker cache object or one Node.js process. Use Redis L2, or Durable Objects through `lazy-layers-cache/coordination`, when one load per key across instances matters."
+  - q: "How fresh is data cached in Cloudflare KV?"
+    a: "KV is eventually consistent: a write or delete can stay invisible in another location for 60 seconds or more. Use this setup for data whose freshness budget allows that delay."
+  - q: "Does a Cloudflare Queue invalidate every Worker's L1?"
+    a: "No. A Queue delivers each message to one consumer, which repeats the KV deletion and retries failures. Each isolate's L1 ages out by its own TTL."
 ---
+
+To cache in Cloudflare Workers, import `CloudflareWorkerCache` from `lazy-layers-cache/cloudflare` and give it a KV binding: `getOrSet` checks an optional isolate L1, then KV, then your loader. A Node.js service reaches the same KV namespace through `CloudflareKVRestNamespace` and `setupCache({ kv: { namespace } })`, and both runtimes read each other's records when they use the same namespace and key prefix.
 
 Cloudflare KV is a shared L2 for read-heavy data. You can access the same KV record format from a Cloudflare Worker binding or from a Node.js service through Cloudflare's REST API. Both paths support `getOrSet`, `set`, `invalidate`, and `invalidateByPattern`.
 

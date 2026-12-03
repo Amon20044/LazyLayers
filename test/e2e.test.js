@@ -45,10 +45,18 @@ class SharedFakeRedis {
     this.failNext = null;
   }
 
-  get storage() { return this.state.storage; }
-  get zsets() { return this.state.zsets; }
-  get subscribers() { return this.state.subscribers; }
-  get listeners() { return this.state.listeners; }
+  get storage() {
+    return this.state.storage;
+  }
+  get zsets() {
+    return this.state.zsets;
+  }
+  get subscribers() {
+    return this.state.subscribers;
+  }
+  get listeners() {
+    return this.state.listeners;
+  }
 
   duplicate() {
     return new SharedFakeRedis(this.state);
@@ -62,13 +70,34 @@ class SharedFakeRedis {
     const ops = [];
     const self = this;
     return {
-      set(...args) { ops.push(['set', args]); return this; },
-      zadd(...args) { ops.push(['zadd', args]); return this; },
-      zrem(...args) { ops.push(['zrem', args]); return this; },
-      del(...args) { ops.push(['del', args]); return this; },
-      unlink(...args) { ops.push(['unlink', args]); return this; },
-      pttl(...args) { ops.push(['pttl', args]); return this; },
-      getBuffer(...args) { ops.push(['getBuffer', args]); return this; },
+      set(...args) {
+        ops.push(['set', args]);
+        return this;
+      },
+      zadd(...args) {
+        ops.push(['zadd', args]);
+        return this;
+      },
+      zrem(...args) {
+        ops.push(['zrem', args]);
+        return this;
+      },
+      del(...args) {
+        ops.push(['del', args]);
+        return this;
+      },
+      unlink(...args) {
+        ops.push(['unlink', args]);
+        return this;
+      },
+      pttl(...args) {
+        ops.push(['pttl', args]);
+        return this;
+      },
+      getBuffer(...args) {
+        ops.push(['getBuffer', args]);
+        return this;
+      },
       async exec() {
         if (self.failNext) {
           const err = self.failNext;
@@ -195,7 +224,7 @@ class SharedFakeRedis {
   async *zscanStream(key, options = {}) {
     const z = this.zsets.get(key);
     if (!z) return;
-    const match = options.match ? new RegExp('^' + options.match.replace(/\*/g, '.*') + '$') : null;
+    const match = options.match ? new RegExp(`^${options.match.replace(/\*/g, '.*')}$`) : null;
     const entries = [];
     for (const [member, score] of z.entries()) {
       if (!match || match.test(member)) {
@@ -208,7 +237,7 @@ class SharedFakeRedis {
   }
 
   async *scanStream(options = {}) {
-    const match = options.match ? new RegExp('^' + options.match.replace(/\*/g, '.*') + '$') : null;
+    const match = options.match ? new RegExp(`^${options.match.replace(/\*/g, '.*')}$`) : null;
     const keys = [];
     for (const k of this.storage.keys()) {
       if (!match || match.test(k)) {
@@ -378,13 +407,15 @@ test('E2E: Wildcard pattern invalidation clears matching keys across all nodes',
   for (let i = 1; i <= 3; i++) {
     const bus = new RedisEventBus(sharedRedis, channel);
     await bus.connect();
-    nodes.push(new LazyLayersCache({
-      source: `node-${i}`,
-      l2: new RedisStore(sharedRedis, { prefix: 'test:' }),
-      eventBus: bus,
-      ttlMs: 60_000,
-      logging: { env: 'production' },
-    }));
+    nodes.push(
+      new LazyLayersCache({
+        source: `node-${i}`,
+        l2: new RedisStore(sharedRedis, { prefix: 'test:' }),
+        eventBus: bus,
+        ttlMs: 60_000,
+        logging: { env: 'production' },
+      }),
+    );
   }
 
   // Populate 30 user keys and 30 order keys across nodes
@@ -443,15 +474,24 @@ test('E2E: Circuit breaker trips on Redis failure, failing open without throwing
 
   // Simulate repeated Redis failures
   sharedRedis.failNext = new Error('Redis connection lost ECONNREFUSED');
-  let result1 = await cache.getOrSet('status:1', async () => ({ active: true, fromLoader: true }));
+  const result1 = await cache.getOrSet('status:1', async () => ({
+    active: true,
+    fromLoader: true,
+  }));
   assert.equal(result1.active, true);
 
   sharedRedis.failNext = new Error('Redis timeout ETIMEDOUT');
-  let result2 = await cache.getOrSet('status:2', async () => ({ active: true, fromLoader: true }));
+  const result2 = await cache.getOrSet('status:2', async () => ({
+    active: true,
+    fromLoader: true,
+  }));
   assert.equal(result2.active, true);
 
   sharedRedis.failNext = new Error('Redis down');
-  let result3 = await cache.getOrSet('status:3', async () => ({ active: true, fromLoader: true }));
+  const result3 = await cache.getOrSet('status:3', async () => ({
+    active: true,
+    fromLoader: true,
+  }));
   assert.equal(result3.active, true);
 
   // At this point, circuit breaker has recorded 3 failures and tripped OPEN
@@ -538,7 +578,7 @@ test('E2E: Observability handler serves UI, JSON APIs, and Prometheus metrics', 
   // Helper for mock HTTP requests
   const mockReq = (url, headers = {}) => {
     return new Promise((resolve) => {
-      const authHeader = 'Basic ' + Buffer.from('admin:secretpassword').toString('base64');
+      const authHeader = `Basic ${Buffer.from('admin:secretpassword').toString('base64')}`;
       const req = {
         url,
         method: 'GET',
@@ -549,10 +589,22 @@ test('E2E: Observability handler serves UI, JSON APIs, and Prometheus metrics', 
       let respHeaders = {};
       let body = '';
       const res = {
-        writeHead(st, hdrs) { status = st; respHeaders = hdrs; return this; },
-        end(data) { body = data ?? ''; resolve({ status, headers: respHeaders, body }); },
-        setHeader(k, v) { respHeaders[k] = v; },
-        write(data) { body += data ?? ''; return true; },
+        writeHead(st, hdrs) {
+          status = st;
+          respHeaders = hdrs;
+          return this;
+        },
+        end(data) {
+          body = data ?? '';
+          resolve({ status, headers: respHeaders, body });
+        },
+        setHeader(k, v) {
+          respHeaders[k] = v;
+        },
+        write(data) {
+          body += data ?? '';
+          return true;
+        },
         headersSent: false,
         writable: true,
         writableEnded: false,
@@ -570,10 +622,9 @@ test('E2E: Observability handler serves UI, JSON APIs, and Prometheus metrics', 
   assert.equal(dashRes.status, 200);
   assert.match(dashRes.body, /observability/);
 
-  // Test Dashboard Alias Route
+  // The pre-8.0 alias route is gone
   const aliasRes = await mockReq('/observelazyily');
-  assert.equal(aliasRes.status, 200);
-  assert.match(aliasRes.body, /observability/);
+  assert.equal(aliasRes.status, 404);
 
   // Test JSON Overview API
   const apiRes = await mockReq('/__lazylayers/api/overview');
@@ -601,7 +652,11 @@ test('E2E: Serializer size-tiering and 100% roundtrip fidelity across types', as
 
   // Test case 2: Medium payload (256 B - 4 KB) -> LZ4 (HC1L)
   const med = {
-    records: Array.from({ length: 15 }, (_, i) => ({ id: i, label: `Item name ${i}`, desc: 'Detailed repeated text value for compression test' })),
+    records: Array.from({ length: 15 }, (_, i) => ({
+      id: i,
+      label: `Item name ${i}`,
+      desc: 'Detailed repeated text value for compression test',
+    })),
   };
   const medStats = serializeWithStats(med);
   assert.equal(medStats.encoding, 'msgpack-lz4');

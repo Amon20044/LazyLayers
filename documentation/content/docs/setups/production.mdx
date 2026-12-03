@@ -1,6 +1,7 @@
 ---
 title: "Production setup"
 description: "How setupCache resolves infrastructure, overload protection, health, tuning, and shutdown."
+seoTitle: "Production setup for a Redis-backed Node.js cache"
 ---
 
 The production setup is the same small API as the quickstart. Production declares Redis required, uses a stable namespace, and tunes numbers from observed traffic.
@@ -26,13 +27,13 @@ Scope ACL key patterns to the actual key layout. With namespace `billing-api`, v
 
 Managed ioredis clients use readiness checks, finite command timeouts and retries, auto-pipelining, no offline command queue, and no automatic replay of unfulfilled commands. These settings bound application-side work but do not cancel a command that Redis may already have applied. An injected client keeps its own settings and ownership.
 
-Lazy Layers owns its local invalidation trust lifecycle, so v0.5.3 does not enable Redis `CLIENT TRACKING`. Redis memory limits and eviction remain deployment settings; L1 pressure never rewrites Redis server policy.
+Lazy Layers owns its local invalidation trust lifecycle, so it does not enable Redis `CLIENT TRACKING`. Redis memory limits and eviction remain deployment settings; L1 pressure never rewrites Redis server policy.
 
-Redis Search, vector indexes, embeddings, semantic caching, and AI features are not probed or initialized by the v0.5.3 cache core.
+Redis Search, vector indexes, embeddings, semantic caching, and AI features are not probed or initialized by the cache core.
 
 ## Upgrade an existing Redis namespace
 
-0.5.3 uses the v2 key layout for normal ioredis clients. During a mixed-version rollout, configure upgraded writers with `redis.store.keyLayout: 'legacy'` while older writers remain. Drain or explicitly backfill the namespace, then move all writers to `v2`. The layouts are not dual-read.
+8.0.0 uses the v2 key layout for normal ioredis clients, as every release since 0.5.3 has. 0.7 and 8.0 share that layout, so upgrading from 0.7 needs no key migration. When upgrading from a release before 0.5.3, configure upgraded writers with `redis.store.keyLayout: 'legacy'` while older writers remain during the rollout. Drain or explicitly backfill the namespace, then move all writers to `v2`. The layouts are not dual-read.
 
 If the deployment relies on the namespace catalogue, retain `redis.store.useIndex: true` during migration. New deployments use Redis-native TTL and operator-managed eviction by default. Read the [store reference](/docs/reference/stores#the-key-layout) for key shapes and compatibility limits.
 
@@ -62,7 +63,7 @@ There is no global cache mutex. A global mutex would make unrelated keys wait be
 LazyLayers protects the origin at two useful scopes:
 
 1. In one process, callers for the same key share one in-flight promise.
-2. Across processes, `RedisStore` takes one distributed lock per cold key. A server that loses the lock polls for the winner's value. At the bounded deadline it serves eligible stale data or throws by default. It runs unlocked only when you explicitly set `distributedLock.onTimeout: 'load'`.
+2. Across processes, `RedisStore` takes one distributed lock per cold key. A server that loses the lock waits for the winner's value: woken over the event bus when the winner finishes, or by polling without one. At the bounded deadline it serves eligible stale data or throws by default. It runs unlocked only when you explicitly set `distributedLock.onTimeout: 'load'`.
 
 This keeps `user:1` from stampeding without making `user:2` wait for it. The in-flight map is capped at 10,000 tracked keys by `setupCache`, so a burst over many distinct keys cannot grow that bookkeeping without a bound.
 
@@ -171,7 +172,7 @@ export const cache = await setupCache<string, User>({
 
 ### Size L1 by memory budget
 
-L1 retains encoded values in LRU order. Use `maxEntries` to bound cardinality and `maxMemory` to bound the built-in stores together in one process. The shared budget samples available memory and cgroup pressure, then lowers its active target during sustained pressure. It is not a process RSS cap, so leave headroom for the application, Node.js runtime, and bursts. Under Node.js clustering, every worker owns a separate process budget.
+L1 retains values bounded by count and bytes, evicting the least valuable entries by its policy (S3-FIFO by default). Use `maxEntries` to bound cardinality and `maxMemory` to bound the built-in stores together in one process. The shared budget samples free memory, cgroup pressure, the V8 heap and RSS, and shrinks the cache while pressure lasts; writes also check the heap, so a burst cannot outrun the sampler. A `maxMemory` above 75% of effective memory is lowered to 75%. `maxMemory` is not a process RSS cap: set `maxProcessMemory` to keep the whole process under a limit, and leave headroom for the application, Node.js runtime, and bursts. See [memory limits and pressure](/docs/concepts/eviction#memory-limits-and-pressure). Under Node.js clustering, every worker owns a separate process budget.
 
 ### Set lock timing from loader latency
 
@@ -197,7 +198,7 @@ Set `startup.requireHealthy: false` only when accepting traffic with degraded sh
 
 ## Operate pressure and contention
 
-When the shared L1 memory budget enters pressure, the cache evicts LRU entries and can bypass new L1 promotions. An L2 hit still returns to the caller, but it may not become a local hit. Watch `promotion:bypassed` with its `pressure` or `budget` reason before raising `maxMemory`. Raising the number without leaving heap headroom only moves the incident to Node.js.
+When the shared L1 memory budget enters pressure, the cache evicts fail-safe snapshots first, then entries by its policy, and bypasses new L1 promotions; writes are still stored by evicting older entries. When it is critical, new L1 writes are refused until it passes. An L2 hit still returns to the caller, but it may not become a local hit. Watch `promotion:bypassed` with its `pressure` or `budget` reason before raising `maxMemory`. Raising the number without leaving heap headroom only moves the incident to Node.js.
 
 For a Redis lock timeout, do not treat the error as permission to repeat the business operation. It means the cache did not observe the winner's value within `waitTimeoutMs`. Keep loaders read-only and idempotent, pass their abort signal to I/O, and investigate `lock:timeout` alongside origin latency and Redis health. The lock coordinates cache fills, not side effects or a global origin overload.
 

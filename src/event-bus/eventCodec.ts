@@ -12,10 +12,18 @@ export function encodeInvalidationEvent(event: InvalidationEvent): Buffer {
   return serialize(event);
 }
 
-export function decodeInvalidationEvent(raw: unknown, options: EventDecodeOptions = {}): InvalidationEvent | null {
+export function decodeInvalidationEvent(
+  raw: unknown,
+  options: EventDecodeOptions = {},
+): InvalidationEvent | null {
   const maxKeys = options.maxKeys ?? 4096;
   const maxKeyBytes = options.maxKeyBytes ?? 64 * 1024;
-  if (!Number.isSafeInteger(maxKeys) || maxKeys < 1 || !Number.isSafeInteger(maxKeyBytes) || maxKeyBytes < 1) {
+  if (
+    !Number.isSafeInteger(maxKeys) ||
+    maxKeys < 1 ||
+    !Number.isSafeInteger(maxKeyBytes) ||
+    maxKeyBytes < 1
+  ) {
     throw new RangeError('Event decode limits must be positive safe integers');
   }
   let event = raw;
@@ -29,22 +37,37 @@ export function decodeInvalidationEvent(raw: unknown, options: EventDecodeOption
   return isInvalidationEvent(event, maxKeys, maxKeyBytes) ? event : null;
 }
 
-function isInvalidationEvent(value: unknown, maxKeys: number, maxKeyBytes: number): value is InvalidationEvent {
-  if (!isRecord(value) || typeof value.source !== 'string' || typeof value.ts !== 'number' || !Number.isFinite(value.ts)) {
+function isInvalidationEvent(
+  value: unknown,
+  maxKeys: number,
+  maxKeyBytes: number,
+): value is InvalidationEvent {
+  if (
+    !isRecord(value) ||
+    typeof value.source !== 'string' ||
+    typeof value.ts !== 'number' ||
+    !Number.isFinite(value.ts)
+  ) {
     return false;
   }
 
-  if (value.namespace !== undefined && (typeof value.namespace !== 'string' || Buffer.byteLength(value.namespace) > maxKeyBytes)) return false;
-  if (value.id !== undefined && (typeof value.id !== 'string' || Buffer.byteLength(value.id) > maxKeyBytes)) return false;
+  if (
+    value.namespace !== undefined &&
+    (typeof value.namespace !== 'string' || Buffer.byteLength(value.namespace) > maxKeyBytes)
+  )
+    return false;
+  if (
+    value.id !== undefined &&
+    (typeof value.id !== 'string' || Buffer.byteLength(value.id) > maxKeyBytes)
+  )
+    return false;
   if (Buffer.byteLength(value.source) > maxKeyBytes) return false;
 
   if (
-    value.generation !== undefined
-    && (
-      typeof value.generation !== 'number'
-      || !Number.isSafeInteger(value.generation)
-      || value.generation < 0
-    )
+    value.generation !== undefined &&
+    (typeof value.generation !== 'number' ||
+      !Number.isSafeInteger(value.generation) ||
+      value.generation < 0)
   ) {
     return false;
   }
@@ -64,14 +87,31 @@ function isInvalidationEvent(value: unknown, maxKeys: number, maxKeyBytes: numbe
   return false;
 }
 
-function isDeleteEvent(value: Record<string, unknown>, maxKeys: number, maxKeyBytes: number): boolean {
+function isDeleteEvent(
+  value: Record<string, unknown>,
+  maxKeys: number,
+  maxKeyBytes: number,
+): boolean {
   const keys = value.keys;
-  if (!Array.isArray(keys) || keys.length > maxKeys
-    || !keys.every((key) => typeof key === 'string' && Buffer.byteLength(key) <= maxKeyBytes)) return false;
+  if (!isKeyList(keys, maxKeys, maxKeyBytes)) return false;
+  if (value.leases !== undefined && !isKeyList(value.leases, maxKeys, maxKeyBytes)) return false;
   if (value.keyTypes === undefined) return true;
   if (!Array.isArray(value.keyTypes) || value.keyTypes.length !== keys.length) return false;
-  return value.keyTypes.every((type, index) => type === 'string'
-    || (type === 'number' && Number.isFinite(Number(keys[index])) && String(Number(keys[index])) === keys[index]));
+  return value.keyTypes.every(
+    (type, index) =>
+      type === 'string' ||
+      (type === 'number' &&
+        Number.isFinite(Number(keys[index])) &&
+        String(Number(keys[index])) === keys[index]),
+  );
+}
+
+function isKeyList(keys: unknown, maxKeys: number, maxKeyBytes: number): keys is string[] {
+  return (
+    Array.isArray(keys) &&
+    keys.length <= maxKeys &&
+    keys.every((key) => typeof key === 'string' && Buffer.byteLength(key) <= maxKeyBytes)
+  );
 }
 
 function isPatternEvent(value: Record<string, unknown>, maxKeyBytes: number): boolean {
@@ -79,8 +119,12 @@ function isPatternEvent(value: Record<string, unknown>, maxKeyBytes: number): bo
 }
 
 function isSetEvent(value: Record<string, unknown>, maxKeys: number, maxKeyBytes: number): boolean {
-  return isDeleteEvent(value, maxKeys, maxKeyBytes) && 'value' in value
-    && (value.ttlMs === undefined || (typeof value.ttlMs === 'number' && Number.isFinite(value.ttlMs) && value.ttlMs > 0));
+  return (
+    isDeleteEvent(value, maxKeys, maxKeyBytes) &&
+    'value' in value &&
+    (value.ttlMs === undefined ||
+      (typeof value.ttlMs === 'number' && Number.isFinite(value.ttlMs) && value.ttlMs > 0))
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

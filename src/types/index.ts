@@ -5,10 +5,16 @@ export type {
   CacheLevel,
   CacheLevelOptions,
   CacheLoader,
+  CacheLoaderContext,
+  DescribableStore,
+  StoreDescription,
   CacheOptions,
   CacheStore,
   AtomicPublicationResult,
   AtomicPublishStore,
+  LeaseReadResult,
+  LeaseReleaseResult,
+  LeaseReadStore,
   EncodedCacheStore,
   DistributedLockOptions,
   InflightEntry,
@@ -20,7 +26,7 @@ export type {
   StoreInspectOptions,
   StoreInspection,
 } from './core.types.js';
-export { isInspectableStore } from './core.types.js';
+export { describeStore, isInspectableStore } from './core.types.js';
 
 export type {
   BaseInvalidationEvent,

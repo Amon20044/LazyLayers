@@ -1,7 +1,19 @@
 ---
 title: "Prevent stampedes"
-description: "Collapse concurrent callers to one loader call inside a process, and to one across the cluster."
+seoTitle: "Prevent cache stampedes in Node.js (thundering herd protection)"
+description: "Collapse concurrent callers to one loader call inside a process, and to one across the cluster with a Redis lease."
+faq:
+  - q: "What is a cache stampede?"
+    a: "A cache stampede, or thundering herd, is many concurrent requests missing the same key at once, for example when a popular key expires or after a deploy, and all sending the same query to the database. The extra load slows the origin, which widens the window and lets more callers in."
+  - q: "Does in-flight deduplication work across several servers?"
+    a: "No, it is per process: four servers each make one loader call. With Redis L2, `getOrSet` also takes a per-key lease, so one instance loads the key and the others wait. With an event bus they are woken when the load finishes; without one they poll every `pollMs`."
+  - q: "How many Redis round trips does a cache miss cost?"
+    a: "Two with RedisStore's v2 key layout, with or without the lock: one script reads the key and takes its lease when it is empty, and one publishes the value and releases the lease. 0.7.0 took seven with the lock."
+  - q: "Is the distributed lease an exactly-once guarantee?"
+    a: "No. It is stampede protection. Redis failover, process pauses and loaders that ignore their abort signal can still allow overlapping origin work, so keep loaders read-only and pass the supplied `AbortSignal` to your database client."
 ---
+
+To prevent a cache stampede in Node.js, read through `getOrSet(key, loader)`. Concurrent callers for the same missing key share one loader call in the process, and with Redis L2 a per-key lease lets one instance load the key while the others wait to be woken. Both are on by default. In the herd benchmark in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#800-against-070), 10,000 concurrent callers on one cold key with a 20 ms loader ran it once, and all had the value within 30.8 ms.
 
 A cache is a load absorber, and a stampede is the moment it stops absorbing. This page covers the concept, the mechanism that already handles it, and the automatic Redis coordination that applies when one process is not the whole picture.
 
@@ -152,11 +164,15 @@ export const cache = new LazyLayersCache<string, Product>(options)
 <Steps>
 
 <Step title="One server acquires the lock">
-It rechecks the cache after acquiring the lock, then runs the loader only if the value is still missing. Redis renews the lease while the load and cache write are in progress. Renewal stops and the lock is released when the operation finishes.
+With RedisStore's v2 key layout, the read that finds the key empty takes its lease in the same Lua script, so no other server can fill the key in between and nothing needs rechecking. Other stores acquire separately and recheck the cache before loading. Redis renews the lease while the load and cache write are in progress. The value is published and the lease released in one script when the load finishes.
 </Step>
 
-<Step title="The others poll">
-Waiters sleep `pollMs`, then reread the layers. They return the shared value when it appears. If the owner fails or its lock expires, they retry acquisition so one waiter can take over. In-flight dedupe lets callers within an instance share this wait.
+<Step title="The others wait to be woken">
+With an event bus, a waiter is woken the moment the owner is done: by the `set` broadcast that carries the value, or, when there is none (a tagged value, `broadcastSet: false`, a failed load), by a lease announcement. It then reads the key once and returns the shared value. Polling is only the reconciler, every `reconcileMs` (200 ms by default), for a notification that was lost.
+
+Without a bus, waiters poll every `pollMs`. With RedisStore's v2 layout, each poll is one Redis round trip that reads the key and, if the owner gave up without storing it, takes the lease in the same script, so one waiter takes over at once.
+
+In-flight dedupe lets callers within an instance share this wait. Callers on the same instance as the owner are woken directly.
 </Step>
 
 <Step title="Waiting has a deadline">
@@ -173,15 +189,20 @@ The default wait budget is derived from the longer of the lock TTL and the loade
 | --- | --- | --- |
 | `ttlMs` | `10000` | Lease lifetime, renewed automatically by RedisStore while work is active |
 | `waitTimeoutMs` | Derived, initially `10050` | Maximum contention wait before stale fallback or an error |
-| `pollMs` | `50` | How often a waiter rechecks the cache and retries acquisition |
+| `pollMs` | `50` | How often a waiter rechecks the cache and retries acquisition, without an event bus |
+| `reconcileMs` | `4 × pollMs` | With an event bus, how often a waiter rechecks in case its notification was lost |
 | `onTimeout` | `throw` | Use eligible stale data or throw. `load` explicitly restores the unlocked fallback |
 
 RedisStore renews with a token-checked Lua operation at roughly one third of the lease lifetime. A failed renewal or expired local lease aborts the loader signal and rejects with `DistributedLockLostError`, or returns eligible stale data. Results that arrive after detected ownership loss are discarded. Custom stores can implement `renewLock(key, token, ttlMs)` to support renewal. Without it, their loads must finish within the lease.
 
 This is cache stampede protection, not an exactly-once execution guarantee. Redis failure before contention is observed still uses the existing fail-open origin path. Redis failover, process pauses and loaders that ignore their abort signal can allow overlapping origin work. Pass the supplied signal to clients that support cancellation. The lease and wait budget do not replace Redis client command timeouts.
 
+A cold load with RedisStore costs two Redis round trips with or without the lock: one to read the key (and take its lease), one to publish the value (and release it). Stores without the combined operations take up to four with the lock.
+
+Announcing costs nothing when nobody waits. A reader that finds the lease held leaves a mark beside it, in the same Redis script; the script that publishes and releases clears the mark and tells the owner whether there was one. The owner announces only then, and only when its `set` broadcast did not already wake everyone. An announcement is a `del` event with no keys and a `leases` field, which releases before 8.0 accept and ignore.
+
 <Warning>
-  The lock costs a Redis round trip on every cold load, and losers pay `pollMs` of added latency per poll. That is worth it for an expensive loader and wasteful for a cheap one.
+  Without an event bus, losers pay up to `pollMs` of added latency. With one, they are woken within one bus hop of the owner finishing.
 </Warning>
 
 ## Choosing

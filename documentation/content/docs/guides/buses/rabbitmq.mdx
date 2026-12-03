@@ -2,6 +2,7 @@
 title: "RabbitMQ"
 description: "Durable fan-out with a queue per server, and the prefetch you have to set yourself."
 icon: "envelope"
+seoTitle: "RabbitMQ cache invalidation for Node.js"
 ---
 
 Durable fan-out. Each server gets its own queue bound to a shared exchange, and that queue holds invalidations while the server is disconnected. When it comes back, it drains the backlog and catches up on every key it missed.

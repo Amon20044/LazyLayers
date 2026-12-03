@@ -21,7 +21,9 @@ export class CircuitBreaker {
     return this.state;
   }
 
-  get currentEpoch(): number { return this.epoch; }
+  get currentEpoch(): number {
+    return this.epoch;
+  }
 
   canCall(): boolean {
     if (this.options.enabled === false) {

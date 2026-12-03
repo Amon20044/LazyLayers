@@ -13,8 +13,8 @@
  * ==============================================================================
  */
 
-import { execSync, spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,9 +54,13 @@ function isPortOpen(host, port, timeoutMs = 1500) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
-  console.log('\n\x1b[1m\x1b[36m==============================================================================\x1b[0m');
+  console.log(
+    '\n\x1b[1m\x1b[36m==============================================================================\x1b[0m',
+  );
   console.log('\x1b[1m\x1b[36m  ⚡ LazyLayers Cache - Environment & Docker Services Setup\x1b[0m');
-  console.log('\x1b[1m\x1b[36m==============================================================================\x1b[0m\n');
+  console.log(
+    '\x1b[1m\x1b[36m==============================================================================\x1b[0m\n',
+  );
 
   // 1. Detect Docker & Container State
   console.log('\x1b[33m[1/5] Checking Docker & Infrastructure Services...\x1b[0m');
@@ -104,9 +108,9 @@ async function main() {
       await sleep(3000); // Allow containers to initialize
 
       // Re-probe ports
-      if (!redisPort && await isPortOpen('127.0.0.1', 6389)) redisPort = 6389;
-      if (!rabbitPort && await isPortOpen('127.0.0.1', 5673)) rabbitPort = 5673;
-      if (!natsPort && await isPortOpen('127.0.0.1', 4223)) natsPort = 4223;
+      if (!redisPort && (await isPortOpen('127.0.0.1', 6389))) redisPort = 6389;
+      if (!rabbitPort && (await isPortOpen('127.0.0.1', 5673))) rabbitPort = 5673;
+      if (!natsPort && (await isPortOpen('127.0.0.1', 4223))) natsPort = 4223;
     } catch (err) {
       console.warn('  ⚠️ Docker Compose launch warning:', err.message);
     }
@@ -170,7 +174,11 @@ LAZY_PROMETHEUS_PUBLIC=true
 `;
 
   writeFileSync(path.join(ROOT_DIR, '.env'), rootEnvContent, 'utf8');
-  writeFileSync(path.join(ROOT_DIR, 'examples', 'fullstack-hono-vite', '.env'), fullstackEnvContent, 'utf8');
+  writeFileSync(
+    path.join(ROOT_DIR, 'examples', 'fullstack-hono-vite', '.env'),
+    fullstackEnvContent,
+    'utf8',
+  );
 
   console.log('  ✓ Created \x1b[32m.env\x1b[0m in project root');
   console.log('  ✓ Created \x1b[32mexamples/fullstack-hono-vite/.env\x1b[0m');
@@ -210,7 +218,9 @@ LAZY_PROMETHEUS_PUBLIC=true
       const bus = new RabbitMQEventBus('healthcheck.exchange', { url: RABBITMQ_URL });
       const health = await bus.healthCheck();
       if (health.ok) {
-        console.log('  \x1b[32m✔ [RabbitMQ Event Bus]\x1b[0m Health: OK (AMQP Exchange & Queue asserted)');
+        console.log(
+          '  \x1b[32m✔ [RabbitMQ Event Bus]\x1b[0m Health: OK (AMQP Exchange & Queue asserted)',
+        );
         rabbitOk = true;
       }
       await bus.disconnect().catch(() => {});
@@ -230,7 +240,9 @@ LAZY_PROMETHEUS_PUBLIC=true
       const healthJS = await busJS.healthCheck();
 
       if (healthCore.ok || healthJS.ok) {
-        console.log('  \x1b[32m✔ [NATS Event Bus]\x1b[0m Health: OK (Core mode & JetStream active)');
+        console.log(
+          '  \x1b[32m✔ [NATS Event Bus]\x1b[0m Health: OK (Core mode & JetStream active)',
+        );
         natsOk = true;
       }
       await busCore.disconnect().catch(() => {});
@@ -248,33 +260,43 @@ LAZY_PROMETHEUS_PUBLIC=true
   console.log('    • Server Node 1: API Port 3001 | Dashboard http://127.0.0.1:7071/__lazylayers');
   console.log('    • Server Node 2: API Port 3002 | Dashboard http://127.0.0.1:7072/__lazylayers');
   console.log('    • Server Node 3: API Port 3003 | Dashboard http://127.0.0.1:7073/__lazylayers');
-  console.log('  \x1b[32m✔ Cross-node cache invalidation & L1 priming active across all 3 nodes.\x1b[0m');
+  console.log(
+    '  \x1b[32m✔ Cross-node cache invalidation & L1 priming active across all 3 nodes.\x1b[0m',
+  );
 
   // 5. Final Setup Summary & Credentials
-  console.log('\n\x1b[1m\x1b[32m==============================================================================\x1b[0m');
+  console.log(
+    '\n\x1b[1m\x1b[32m==============================================================================\x1b[0m',
+  );
   console.log('\x1b[1m\x1b[32m  🎉 SETUP COMPLETE & READY FOR TESTING!\x1b[0m');
-  console.log('\x1b[1m\x1b[32m==============================================================================\x1b[0m\n');
+  console.log(
+    '\x1b[1m\x1b[32m==============================================================================\x1b[0m\n',
+  );
 
   console.log('\x1b[1m🔑 OBSERVABILITY DASHBOARD LOGIN CREDENTIALS:\x1b[0m');
   console.log('  ┌─────────────────────────────────────────────────────────────┐');
   console.log('  │  Dashboard URL:      \x1b[36mhttp://127.0.0.1:7077/__lazylayers\x1b[0m     │');
   console.log('  │  Username:           \x1b[32mlazydev\x1b[0m                                │');
   console.log('  │  Password:           \x1b[32mlazydev\x1b[0m                                │');
-  console.log('  │  Prometheus Metrics: \x1b[36mhttp://127.0.0.1:7077/__lazylayers/metrics\x1b[0m │');
+  console.log(
+    '  │  Prometheus Metrics: \x1b[36mhttp://127.0.0.1:7077/__lazylayers/metrics\x1b[0m │',
+  );
   console.log('  └─────────────────────────────────────────────────────────────┘\n');
 
   console.log('\x1b[1m📋 READY-TO-COPY .ENV VARIABLES:\x1b[0m');
-  console.log('\x1b[90m' + '─'.repeat(60) + '\x1b[0m');
+  console.log(`\x1b[90m${'─'.repeat(60)}\x1b[0m`);
   console.log(`REDIS_URL=${REDIS_URL}`);
   console.log(`RABBITMQ_URL=${RABBITMQ_URL}`);
   console.log(`NATS_URL=${NATS_URL}`);
   console.log(`LAZY_OBS_PORT=7077`);
   console.log(`LAZY_OBS_USER=lazydev`);
   console.log(`LAZY_OBS_PASSWORD=lazydev`);
-  console.log('\x1b[90m' + '─'.repeat(60) + '\x1b[0m\n');
+  console.log(`\x1b[90m${'─'.repeat(60)}\x1b[0m\n`);
 
   console.log('\x1b[1m🚀 QUICK RUN COMMANDS:\x1b[0m');
-  console.log('  • Fullstack Demo (Hono + Vite UI):   \x1b[36mnpm run example:fullstack\x1b[0m  (http://localhost:5173)');
+  console.log(
+    '  • Fullstack Demo (Hono + Vite UI):   \x1b[36mnpm run example:fullstack\x1b[0m  (http://localhost:5173)',
+  );
   console.log('  • Test All Multi-Server Event Buses: \x1b[36mnpm run example:events\x1b[0m');
   console.log('  • Single Server L1-Only Demo:        \x1b[36mnpm run example:l1\x1b[0m');
   console.log('  • Single Server L2-Only Demo:        \x1b[36mnpm run example:l2\x1b[0m');

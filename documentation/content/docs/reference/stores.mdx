@@ -1,6 +1,7 @@
 ---
 title: "Stores"
 description: "The CacheStore interface, MemoryStore, RedisStore, and what it takes to write your own."
+seoTitle: "Stores: MemoryStore, RedisStore, Cloudflare KV and custom stores"
 ---
 
 A store is anything that implements `CacheStore`. Both layers take one: `l1` defaults to a `MemoryStore` built from your options, and `l2` has no default at all.
@@ -28,7 +29,7 @@ interface CacheStore<K extends CacheKey, V> {
 
 ## MemoryStore
 
-The default L1. It wraps `lru-cache` and owns tagged serializer buffers. Reads decode a fresh value, so caller mutation cannot change the retained entry.
+The default L1: a typed-array slot table with a pluggable eviction policy. In the default `encoded` mode it owns tagged serializer buffers and every read decodes a fresh value, so caller mutation cannot change the retained entry. In `reference` mode it keeps the object itself and returns it without decoding.
 
 ```ts
 new MemoryStore<K extends CacheKey, V>(options?: CacheOptions)
@@ -68,7 +69,11 @@ You rarely construct one yourself. The cache builds it for you from the options 
 </ParamField>
 
 <ParamField path="levels.L1.maxMemory" type="MemoryLimit" default="20%">
-  Hard ceiling shared by built-in stores in one process. Percentages resolve against effective host or container memory.
+  Hard ceiling shared by built-in stores in one process. Percentages resolve against effective host or container memory. A value above 75% of effective memory is lowered to 75%, with a `LAZY_LAYERS_MAX_MEMORY` warning.
+</ParamField>
+
+<ParamField path="levels.L1.maxProcessMemory" type="MemoryLimit" default="effective memory">
+  Resident memory (RSS) the whole process should stay under. Above 90% of it the cache shrinks; above 100% it also refuses new L1 writes. Unlike `maxMemory`, this reacts to everything the process holds, including memory outside the V8 heap. Defaults to effective memory (the container limit, or host memory); set it lower to leave headroom.
 </ParamField>
 
 <ParamField path="levels.L1.minMemory" type="MemoryLimit">
@@ -76,7 +81,7 @@ You rarely construct one yourself. The cache builds it for you from the options 
 </ParamField>
 
 <ParamField path="levels.L1.autoEvict.enabled" type="boolean" default="true">
-  Samples runtime and Linux pressure signals and shrinks or gradually recovers the active target. Disabling sampling does not disable byte enforcement.
+  Samples free memory, Linux pressure, the V8 heap and RSS every 5 seconds, and shrinks or gradually recovers the active target. Disabling it stops the periodic sampling only: writes still evict to fit `maxEntries` and `maxMemory`, and still check the V8 heap and RSS, starting sampling again if either nears its limit. See [memory limits and pressure](/docs/concepts/eviction#memory-limits-and-pressure).
 </ParamField>
 
 <ParamField path="levels.L1.admission" type="{ enabled?: boolean; maxEntryBytes?: number }">
@@ -85,8 +90,8 @@ You rarely construct one yourself. The cache builds it for you from the options 
 
 That is the whole surface.
 
-- **There is no configurable replacement policy.** Retained entries remain ordered by LRU. Bounded frequency history affects admission, not victim ordering.
-- **Byte accounting is explicit.** Encoded payloads, key and metadata estimates, and fail-safe snapshots share the configured budget. It is not an RSS guarantee.
+- **The replacement policy is configurable.** `levels.L1.policy` selects `s3fifo` (default), `lru`, `sieve`, `fifo`, or your own; see [eviction and value modes](/docs/concepts/eviction). Bounded frequency history affects admission, not victim ordering.
+- **Byte accounting is explicit.** Encoded payloads, key and metadata overhead, and fail-safe snapshots share the configured budget. An encoded entry is charged its payload, its key at two bytes per character, and 96 bytes of overhead for records up to 2 KiB, which are kept as compact one-byte strings, or 160 bytes for larger records kept as a Buffer. Fail-safe snapshots of a compact record share it rather than copying it. RSS is watched separately, through `maxProcessMemory`, which defaults to effective memory (the container limit, or host memory).
 
 Keep `maxEntries` as a count defense for tiny keys and use `maxMemory` for cache-owned retained bytes. Under Node clustering every worker has an independent process-local budget unless the deployment divides a host allowance explicitly.
 
@@ -96,7 +101,7 @@ Keep `maxEntries` as a count defense for tiny keys and use `maxMemory` for cache
 
 ### The rest of the behaviour
 
-`deleteByPattern` walks every key in the LRU and glob-matches it, so its cost is the size of L1, not the size of the match. `size()` reports the LRU's current entry count.
+`deleteByPattern` walks every key in L1 and glob-matches it, so its cost is the size of L1, not the size of the match. `size()` and `stats()` first remove expired entries, then report the live count; `stats()` also reports the policy and its counters. `getSync(key)`, `setSync(key, value, options?)` and `hasSync(key)` are synchronous versions of `get`, `set` and `has`, for using the store directly as an in-process cache with no promise per call.
 
 `MemoryStore` implements `InspectableStore`. Its `inspect` reads values with `peek()`, so opening the dashboard never changes recency or brings forward an eviction.
 

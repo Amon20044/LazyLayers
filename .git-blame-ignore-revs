@@ -1,0 +1,5 @@
+# Commits that only reformat code. Configure once with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Apply the formatter to source, tests, scripts and benchmarks
+5ac3fb869723f973fd013160d0664daf340cd469

@@ -144,13 +144,24 @@ export const OPERATION_COORDINATION_SHA1 = createHash('sha1')
   .digest('hex');
 
 export interface RedisScriptClient {
-  defineCommand?: (name: string, definition: {
-    lua: string;
-    numberOfKeys: number;
-    readOnly?: boolean;
-  }) => void;
-  evalsha?: (sha1: string, numberOfKeys: number, ...args: Array<string | number | Buffer>) => Promise<unknown>;
-  eval?: (script: string, numberOfKeys: number, ...args: Array<string | number | Buffer>) => Promise<unknown>;
+  defineCommand?: (
+    name: string,
+    definition: {
+      lua: string;
+      numberOfKeys: number;
+      readOnly?: boolean;
+    },
+  ) => void;
+  evalsha?: (
+    sha1: string,
+    numberOfKeys: number,
+    ...args: Array<string | number | Buffer>
+  ) => Promise<unknown>;
+  eval?: (
+    script: string,
+    numberOfKeys: number,
+    ...args: Array<string | number | Buffer>
+  ) => Promise<unknown>;
   [key: string]: unknown;
 }
 
@@ -188,9 +199,10 @@ export function registerOperationScript(
 }
 
 export function scriptIsNoScript(error: unknown): boolean {
-  const text = error instanceof Error
-    ? `${error.message} ${(error as Error & { code?: unknown }).code ?? ''}`
-    : String(error);
+  const text =
+    error instanceof Error
+      ? `${error.message} ${(error as Error & { code?: unknown }).code ?? ''}`
+      : String(error);
   return /\bNOSCRIPT\b/i.test(text);
 }
 

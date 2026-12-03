@@ -1,0 +1,1993 @@
+{
+  "metadata": {
+    "generatedAt": "2026-11-12T14:42:30.720Z",
+    "node": "v24.21.0",
+    "v8": "13.6.233.17-node.53",
+    "os": "Darwin 27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5",
+    "logicalCpus": 10,
+    "memoryBytes": 17179869184,
+    "repeats": 5,
+    "elapsedMs": 1057039,
+    "loadAverages": [
+      13.90673828125,
+      15.50146484375,
+      12.2607421875,
+      14.7607421875,
+      12.2802734375,
+      8.04345703125,
+      6.33984375,
+      6.583984375,
+      6.39453125,
+      8.146484375,
+      7.2353515625,
+      6.5048828125,
+      5.56982421875,
+      5.4306640625,
+      5.02392578125,
+      5.71044921875,
+      5.4931640625,
+      5.4169921875,
+      5.22314453125,
+      5.044921875,
+      5.11767578125,
+      4.982421875,
+      4.83544921875,
+      7.16796875,
+      5.56396484375,
+      4.97705078125,
+      4.97705078125,
+      5.05859375,
+      13.3818359375,
+      12.95068359375,
+      12.47412109375,
+      9.359375,
+      8.048828125,
+      6.79052734375,
+      7.26806640625
+    ]
+  },
+  "rows": [
+    {
+      "scenario": "sync:hit",
+      "adapter": "map",
+      "library": "Map",
+      "version": "v24.21.0",
+      "setting": "no eviction, no TTL (ceiling)",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 165.37252050000006,
+          "min": 53.954916499999996,
+          "max": 1552.2158335
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "lru-cache",
+      "library": "lru-cache",
+      "version": "11.5.3",
+      "setting": "max",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 285.20327099999986,
+          "min": 224.51,
+          "max": 562.617125
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "quick-lru",
+      "library": "quick-lru",
+      "version": "7.3.0",
+      "setting": "maxSize",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 229.68518750000004,
+          "min": 186.94525,
+          "max": 1109.255625
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "tiny-lru",
+      "library": "tiny-lru",
+      "version": "13.1.1",
+      "setting": "lru(max)",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 399.72850000000005,
+          "min": 325.8492084999999,
+          "max": 882.1144999999999
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "mnemonist",
+      "library": "mnemonist",
+      "version": "0.40.8",
+      "setting": "LRUCache",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 385.154667,
+          "min": 198.57043749999997,
+          "max": 621.209375
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "toad-cache",
+      "library": "toad-cache",
+      "version": "3.7.4",
+      "setting": "Lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 697.4355625,
+          "min": 534.5095835000001,
+          "max": 919.5942915
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "ttlcache",
+      "library": "@isaacs/ttlcache",
+      "version": "2.1.5",
+      "setting": "max, ttl",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 138.71245850000003,
+          "min": 107.07468750000004,
+          "max": 303.7680625
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "lazy-reference-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 251.5751664999999,
+          "min": 189.51062499999995,
+          "max": 368.2621875
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "lazy-reference-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 308.66433300000006,
+          "min": 215.33279149999996,
+          "max": 908.429
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "lazy-reference-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 404.04552050000007,
+          "min": 203.068125,
+          "max": 1772.528167
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "lazy-encoded-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 6049.987333,
+          "min": 3761.014,
+          "max": 8190.1896875
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "lazy-encoded-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 6896.833104,
+          "min": 4721.3843125,
+          "max": 8871.712249999999
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:hit",
+      "adapter": "lazy-encoded-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 5192.434521,
+          "min": 4155.9241665,
+          "max": 7108.0375835
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "lru-cache",
+      "library": "lru-cache",
+      "version": "11.5.3",
+      "setting": "max",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 287.456584,
+          "min": 271.371292,
+          "max": 411.373959
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "quick-lru",
+      "library": "quick-lru",
+      "version": "7.3.0",
+      "setting": "maxSize",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 317.465625,
+          "min": 278.482083,
+          "max": 369.13512499999996
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "tiny-lru",
+      "library": "tiny-lru",
+      "version": "13.1.1",
+      "setting": "lru(max)",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1035.4478749999998,
+          "min": 771.5830840000001,
+          "max": 1177.684541
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "mnemonist",
+      "library": "mnemonist",
+      "version": "0.40.8",
+      "setting": "LRUCache",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 715.1958749999999,
+          "min": 694.9180829999999,
+          "max": 1219.8373339999998
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "toad-cache",
+      "library": "toad-cache",
+      "version": "3.7.4",
+      "setting": "Lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 900.090417,
+          "min": 813.73625,
+          "max": 1094.0995830000002
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "ttlcache",
+      "library": "@isaacs/ttlcache",
+      "version": "2.1.5",
+      "setting": "max, ttl",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1856.9866249999998,
+          "min": 1083.850792,
+          "max": 2302.3578749999997
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "lazy-reference-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1569.6276659999999,
+          "min": 1303.605583,
+          "max": 2922.761333
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "lazy-reference-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1272.64925,
+          "min": 1025.212167,
+          "max": 2256.155583
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "lazy-reference-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1038.5265840000002,
+          "min": 892.946792,
+          "max": 1256.611625
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "lazy-encoded-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 6048.574834,
+          "min": 5560.959,
+          "max": 7218.345125
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "lazy-encoded-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 4748.068542,
+          "min": 4731.120374999999,
+          "max": 5434.886208
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:insert",
+      "adapter": "lazy-encoded-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 5443.368792,
+          "min": 4919.064875,
+          "max": 5943.5635
+        },
+        "operations": {
+          "median": 1000000,
+          "min": 1000000,
+          "max": 1000000
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "lru-cache",
+      "library": "lru-cache",
+      "version": "11.5.3",
+      "setting": "max",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 222.06577049999996,
+          "min": 187.5753955,
+          "max": 359.74164600000006
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.73588,
+          "min": 0.73588,
+          "max": 0.73588
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "quick-lru",
+      "library": "quick-lru",
+      "version": "7.3.0",
+      "setting": "maxSize",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 199.20577100000003,
+          "min": 194.058896,
+          "max": 418.6055205
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.766397,
+          "min": 0.766397,
+          "max": 0.766397
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "tiny-lru",
+      "library": "tiny-lru",
+      "version": "13.1.1",
+      "setting": "lru(max)",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 420.5394165,
+          "min": 273.12233349999997,
+          "max": 669.26325
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.73588,
+          "min": 0.73588,
+          "max": 0.73588
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "mnemonist",
+      "library": "mnemonist",
+      "version": "0.40.8",
+      "setting": "LRUCache",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 375.959708,
+          "min": 235.86052099999995,
+          "max": 523.0788124999999
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.73588,
+          "min": 0.73588,
+          "max": 0.73588
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "toad-cache",
+      "library": "toad-cache",
+      "version": "3.7.4",
+      "setting": "Lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 384.517146,
+          "min": 332.79643749999997,
+          "max": 682.0550209999999
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.73588,
+          "min": 0.73588,
+          "max": 0.73588
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "ttlcache",
+      "library": "@isaacs/ttlcache",
+      "version": "2.1.5",
+      "setting": "max, ttl",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 882.9672915,
+          "min": 547.9969375,
+          "max": 1458.576646
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.700145,
+          "min": 0.700145,
+          "max": 0.700145
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "lazy-reference-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1141.449896,
+          "min": 740.9318955,
+          "max": 1462.95925
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.7822685,
+          "min": 0.7822685,
+          "max": 0.7822685
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "lazy-reference-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1123.6698959999997,
+          "min": 745.3764375,
+          "max": 1337.6148335
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.73588,
+          "min": 0.73588,
+          "max": 0.73588
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "lazy-reference-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 668.6516875,
+          "min": 536.58175,
+          "max": 998.2960205
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.780079,
+          "min": 0.780079,
+          "max": 0.780079
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "lazy-encoded-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 4262.278958000001,
+          "min": 3321.8586459999997,
+          "max": 5901.540958500001
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.7822685,
+          "min": 0.7822685,
+          "max": 0.7822685
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "lazy-encoded-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 4015.2016665,
+          "min": 3369.302271,
+          "max": 4186.8936875
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.73588,
+          "min": 0.73588,
+          "max": 0.73588
+        }
+      }
+    },
+    {
+      "scenario": "sync:zipf",
+      "adapter": "lazy-encoded-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 3982.2445210000005,
+          "min": 3121.7308125,
+          "max": 4897.038771
+        },
+        "operations": {
+          "median": 2000000,
+          "min": 2000000,
+          "max": 2000000
+        },
+        "hitRatio": {
+          "median": 0.780079,
+          "min": 0.780079,
+          "max": 0.780079
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "map",
+      "library": "Map",
+      "version": "v24.21.0",
+      "setting": "no eviction, no TTL (ceiling)",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 28.77888,
+          "min": 28.76816,
+          "max": 28.79936
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "lru-cache",
+      "library": "lru-cache",
+      "version": "11.5.3",
+      "setting": "max",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 69.23864,
+          "min": 69.14504,
+          "max": 69.26352
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "quick-lru",
+      "library": "quick-lru",
+      "version": "7.3.0",
+      "setting": "maxSize",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 76.85144,
+          "min": 76.7632,
+          "max": 76.87888
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "tiny-lru",
+      "library": "tiny-lru",
+      "version": "13.1.1",
+      "setting": "lru(max)",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 127.01392,
+          "min": 127.01392,
+          "max": 127.12168
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "mnemonist",
+      "library": "mnemonist",
+      "version": "0.40.8",
+      "setting": "LRUCache",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 94.9628,
+          "min": 94.9628,
+          "max": 94.9628
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "toad-cache",
+      "library": "toad-cache",
+      "version": "3.7.4",
+      "setting": "Lru",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 143.09672,
+          "min": 142.98896,
+          "max": 143.09672
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "ttlcache",
+      "library": "@isaacs/ttlcache",
+      "version": "2.1.5",
+      "setting": "max, ttl",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 75.98168,
+          "min": 75.74272,
+          "max": 76.38784
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "lazy-reference-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 155.7977,
+          "min": 155.68674,
+          "max": 155.7977
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "lazy-reference-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, lru",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 127.59342,
+          "min": 127.49526,
+          "max": 127.60622
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "lazy-reference-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore reference, sieve",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 129.60712,
+          "min": 129.5936,
+          "max": 129.60712
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "lazy-encoded-s3fifo",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 357.4169,
+          "min": 357.30594,
+          "max": 357.4253
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "lazy-encoded-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, lru",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 329.1527,
+          "min": 329.04174,
+          "max": 329.1527
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "sync:memory",
+      "adapter": "lazy-encoded-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "MemoryStore encoded, sieve",
+      "repeats": 5,
+      "summary": {
+        "bytesPerEntry": {
+          "median": 331.17544,
+          "min": 331.06272,
+          "max": 331.17544
+        },
+        "entries": {
+          "median": 100000,
+          "min": 100000,
+          "max": 100000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "lazy-reference",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 278.0765,
+          "min": 181.55849999999998,
+          "max": 624.7097500000002
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "lazy-reference-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 424.26083399999993,
+          "min": 212.01516800000002,
+          "max": 704.147418
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "lazy-reference-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 378.59958399999994,
+          "min": 188.47250000000003,
+          "max": 516.414168
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "lazy-encoded",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 encoded, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 3023.470666,
+          "min": 1904.0299999999997,
+          "max": 4923.164166000001
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "bentocache",
+      "library": "bentocache",
+      "version": "1.6.1",
+      "setting": "getOrSet, memory driver (default: serialized)",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 4659.302,
+          "min": 2857.2584180000003,
+          "max": 5702.397666
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "bentocache-unserialized",
+      "library": "bentocache",
+      "version": "1.6.1",
+      "setting": "getOrSet, memory driver, serialize: false",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1593.7145819999998,
+          "min": 1293.2692500000003,
+          "max": 4050.5685000000003
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "cacheable",
+      "library": "cacheable",
+      "version": "2.5.0",
+      "setting": "getOrSet, in-memory primary",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 13764.405918,
+          "min": 9924.593166,
+          "max": 16302.919666
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "cache-manager",
+      "library": "cache-manager",
+      "version": "7.2.9",
+      "setting": "wrap, Keyv in-memory store",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 13933.649916,
+          "min": 10246.223918,
+          "max": 18100.097582000002
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "cachified",
+      "library": "@epic-web/cachified",
+      "version": "5.6.3",
+      "setting": "cachified with an lru-cache store",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1209.163666,
+          "min": 835.367584,
+          "max": 3086.8320000000003
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "async-cache-dedupe",
+      "library": "async-cache-dedupe",
+      "version": "3.4.0",
+      "setting": "defined function, memory storage",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1038.063834,
+          "min": 679.5614999999999,
+          "max": 2057.150418
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:hit",
+      "adapter": "layered-loader",
+      "library": "layered-loader",
+      "version": "17.0.0",
+      "setting": "Loader with in-memory cache",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 261.502,
+          "min": 230.767916,
+          "max": 516.1039159999999
+        },
+        "operations": {
+          "median": 500000,
+          "min": 500000,
+          "max": 500000
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "lazy-reference",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 31.238791000000006,
+          "min": 30.489166999999995,
+          "max": 38.26279199999999
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "lazy-reference-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, lru",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 31.332333000000006,
+          "min": 31.083916999999985,
+          "max": 41.507874999999984
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "lazy-reference-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, sieve",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 32.671167,
+          "min": 31.133083999999982,
+          "max": 36.96070799999998
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "lazy-encoded",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 encoded, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 32.884208,
+          "min": 31.13900000000001,
+          "max": 38.591375
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "bentocache",
+      "library": "bentocache",
+      "version": "1.6.1",
+      "setting": "getOrSet, memory driver (default: serialized)",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 135.46012500000003,
+          "min": 129.91383299999998,
+          "max": 251.26212499999997
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "bentocache-unserialized",
+      "library": "bentocache",
+      "version": "1.6.1",
+      "setting": "getOrSet, memory driver, serialize: false",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 141.65095800000003,
+          "min": 92.425542,
+          "max": 329.061875
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "cacheable",
+      "library": "cacheable",
+      "version": "2.5.0",
+      "setting": "getOrSet, in-memory primary",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 210.243625,
+          "min": 102.02070800000001,
+          "max": 3072.215541
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "cache-manager",
+      "library": "cache-manager",
+      "version": "7.2.9",
+      "setting": "wrap, Keyv in-memory store",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 43.32441699999998,
+          "min": 35.775999999999996,
+          "max": 108.300667
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "cachified",
+      "library": "@epic-web/cachified",
+      "version": "5.6.3",
+      "setting": "cachified with an lru-cache store",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 62.72666600000002,
+          "min": 45.44566599999999,
+          "max": 97.02004099999999
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "async-cache-dedupe",
+      "library": "async-cache-dedupe",
+      "version": "3.4.0",
+      "setting": "defined function, memory storage",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 25.025041999999985,
+          "min": 23.977542,
+          "max": 26.75895799999998
+        }
+      }
+    },
+    {
+      "scenario": "async:herd",
+      "adapter": "layered-loader",
+      "library": "layered-loader",
+      "version": "17.0.0",
+      "setting": "Loader with in-memory cache",
+      "repeats": 5,
+      "summary": {
+        "loaderCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "callers": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "fulfilled": {
+          "median": 10000,
+          "min": 10000,
+          "max": 10000
+        },
+        "wallMs": {
+          "median": 26.46395799999999,
+          "min": 24.41108299999999,
+          "max": 29.970874999999978
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "lazy-reference",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 6095.8748633333325,
+          "min": 3690.58153,
+          "max": 7559.074443333333
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7588633333333333,
+          "min": 0.7588633333333333,
+          "max": 0.7588633333333333
+        },
+        "loaderCalls": {
+          "median": 72341,
+          "min": 72341,
+          "max": 72341
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "lazy-reference-lru",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, lru",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 4732.59736,
+          "min": 3755.41222,
+          "max": 5585.204583333333
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "lazy-reference-sieve",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 reference, sieve",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 3998.27653,
+          "min": 3488.5375,
+          "max": 4591.211526666666
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7541433333333334,
+          "min": 0.7541433333333334,
+          "max": 0.7541433333333334
+        },
+        "loaderCalls": {
+          "median": 73757,
+          "min": 73757,
+          "max": 73757
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "lazy-encoded",
+      "library": "lazy-layers-cache",
+      "version": "8.0.0",
+      "setting": "getOrSet, L1 encoded, s3fifo",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 7887.319863333333,
+          "min": 6912.051946666667,
+          "max": 8312.159583333332
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7588633333333333,
+          "min": 0.7588633333333333,
+          "max": 0.7588633333333333
+        },
+        "loaderCalls": {
+          "median": 72341,
+          "min": 72341,
+          "max": 72341
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "bentocache",
+      "library": "bentocache",
+      "version": "1.6.1",
+      "setting": "getOrSet, memory driver (default: serialized)",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 7823.322776666667,
+          "min": 6472.71264,
+          "max": 10563.05
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "bentocache-unserialized",
+      "library": "bentocache",
+      "version": "1.6.1",
+      "setting": "getOrSet, memory driver, serialize: false",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 4658.062083333333,
+          "min": 4059.17736,
+          "max": 6397.619303333333
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "cacheable",
+      "library": "cacheable",
+      "version": "2.5.0",
+      "setting": "getOrSet, in-memory primary",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 23853.59375,
+          "min": 23168.62027666667,
+          "max": 29706.83
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "cache-manager",
+      "library": "cache-manager",
+      "version": "7.2.9",
+      "setting": "wrap, Keyv in-memory store",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 24604.74639,
+          "min": 23038.993613333336,
+          "max": 26832.016946666667
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "cachified",
+      "library": "@epic-web/cachified",
+      "version": "5.6.3",
+      "setting": "cachified with an lru-cache store",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 2278.4269466666665,
+          "min": 2129.7604166666665,
+          "max": 2752.5337499999996
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "async-cache-dedupe",
+      "library": "async-cache-dedupe",
+      "version": "3.4.0",
+      "setting": "defined function, memory storage",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 2977.951526666667,
+          "min": 1844.4469433333334,
+          "max": 3697.9806933333334
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    },
+    {
+      "scenario": "async:zipf",
+      "adapter": "layered-loader",
+      "library": "layered-loader",
+      "version": "17.0.0",
+      "setting": "Loader with in-memory cache",
+      "repeats": 5,
+      "summary": {
+        "nsPerOp": {
+          "median": 1272.7763900000002,
+          "min": 873.5043033333334,
+          "max": 1452.2322233333334
+        },
+        "operations": {
+          "median": 300000,
+          "min": 300000,
+          "max": 300000
+        },
+        "hitRatio": {
+          "median": 0.7285266666666667,
+          "min": 0.7285266666666667,
+          "max": 0.7285266666666667
+        },
+        "loaderCalls": {
+          "median": 81442,
+          "min": 81442,
+          "max": 81442
+        }
+      }
+    }
+  ]
+}

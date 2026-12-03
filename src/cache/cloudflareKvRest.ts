@@ -22,28 +22,37 @@ export class CloudflareKVRestNamespace implements CloudflareKVNamespace {
       namespaceId: options.namespaceId,
       apiToken: options.apiToken,
     })) {
-      if (!value || !value.trim()) throw new TypeError(`Cloudflare KV ${field} is required`);
+      if (!value?.trim()) throw new TypeError(`Cloudflare KV ${field} is required`);
     }
     this.timeoutMs = options.timeoutMs ?? 2_000;
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs <= 0) {
       throw new RangeError('Cloudflare KV REST timeoutMs must be a positive safe integer');
     }
     this.http = options.fetch ?? fetch;
-    this.baseUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(options.accountId)}`
-      + `/storage/kv/namespaces/${encodeURIComponent(options.namespaceId)}`;
+    this.baseUrl =
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(options.accountId)}` +
+      `/storage/kv/namespaces/${encodeURIComponent(options.namespaceId)}`;
   }
 
   async get(key: string, type: 'arrayBuffer'): Promise<ArrayBuffer | null> {
-    if (type !== 'arrayBuffer') throw new TypeError('Cloudflare KV REST only supports arrayBuffer reads');
+    if (type !== 'arrayBuffer')
+      throw new TypeError('Cloudflare KV REST only supports arrayBuffer reads');
     const response = await this.request(`/values/${encodeURIComponent(key)}`);
     if (response.status === 404) return null;
     await this.assertOk(response);
     return response.arrayBuffer();
   }
 
-  async put(key: string, value: ArrayBuffer | ArrayBufferView, options: { expirationTtl: number }): Promise<void> {
+  async put(
+    key: string,
+    value: ArrayBuffer | ArrayBufferView,
+    options: { expirationTtl: number },
+  ): Promise<void> {
     const query = new URLSearchParams({ expiration_ttl: String(options.expirationTtl) });
-    const bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    const bytes =
+      value instanceof ArrayBuffer
+        ? new Uint8Array(value)
+        : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
     const response = await this.request(`/values/${encodeURIComponent(key)}?${query}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/octet-stream' },
@@ -71,8 +80,12 @@ export class CloudflareKVRestNamespace implements CloudflareKVNamespace {
     const response = await this.request(`/keys?${query}`);
     await this.assertOk(response);
     const data: unknown = await response.json();
-    if (!record(data) || data.success !== true || !Array.isArray(data.result)
-      || !data.result.every((item: unknown) => record(item) && typeof item.name === 'string')) {
+    if (
+      !record(data) ||
+      data.success !== true ||
+      !Array.isArray(data.result) ||
+      !data.result.every((item: unknown) => record(item) && typeof item.name === 'string')
+    ) {
       throw new Error('Cloudflare KV REST returned an invalid key listing');
     }
     const info = record(data.result_info) ? data.result_info : {};

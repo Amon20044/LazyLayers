@@ -1,0 +1,1842 @@
+{
+  "metadata": {
+    "timestamp": "2026-11-11T21:49:30.701Z",
+    "node": "v24.21.0",
+    "os": "Darwin 27.0.0",
+    "arch": "arm64",
+    "cpuModel": "Apple M5",
+    "logicalCpus": 10,
+    "hostMemoryBytes": 17179869184,
+    "module": "file:///Users/apple/Desktop/LazyLayers/dist/index.js",
+    "repetitions": 5,
+    "quick": false,
+    "instanceCount": 1,
+    "network": "none",
+    "coordinatedOmission": "closed-loop sequential timings; not arrival-to-completion service latency",
+    "limits": {
+      "childSeconds": 45,
+      "childHeapMiB": 512,
+      "peakRssMiB": 640
+    }
+  },
+  "rows": [
+    {
+      "name": "lookup",
+      "n": 64,
+      "runs": [
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 67.03474999999997,
+          "throughputPerSec": 298352.7200444547,
+          "cpuMs": 123.973,
+          "cpuMsPerMillion": 6198.65,
+          "latencyMs": {
+            "p50": 0.002916000000027452,
+            "p95": 0.0049159999999801585,
+            "p99": 0.006708000000003267,
+            "p999": 0.027958000000012362
+          },
+          "peakRssBytes": 126959616,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 70.378333,
+          "throughputPerSec": 284178.3706357467,
+          "cpuMs": 126.6,
+          "cpuMsPerMillion": 6330,
+          "latencyMs": {
+            "p50": 0.002958999999975731,
+            "p95": 0.0050420000000030996,
+            "p99": 0.007874999999984311,
+            "p999": 0.03291699999999764
+          },
+          "peakRssBytes": 127516672,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 68.97791699999999,
+          "throughputPerSec": 289947.8683880814,
+          "cpuMs": 126.85,
+          "cpuMsPerMillion": 6342.5,
+          "latencyMs": {
+            "p50": 0.0029169999999965057,
+            "p95": 0.005041000000005624,
+            "p99": 0.007290999999980841,
+            "p999": 0.03362500000000068
+          },
+          "peakRssBytes": 127057920,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 74.136334,
+          "throughputPerSec": 269773.2531527658,
+          "cpuMs": 130.887,
+          "cpuMsPerMillion": 6544.35,
+          "latencyMs": {
+            "p50": 0.002999999999985903,
+            "p95": 0.005458000000004404,
+            "p99": 0.008457999999990307,
+            "p999": 0.04491600000000062
+          },
+          "peakRssBytes": 128368640,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 69.563458,
+          "throughputPerSec": 287507.2714182783,
+          "cpuMs": 123.891,
+          "cpuMsPerMillion": 6194.55,
+          "latencyMs": {
+            "p50": 0.0029169999999965057,
+            "p95": 0.0049999999999954525,
+            "p99": 0.007625000000018645,
+            "p999": 0.033999999999991815
+          },
+          "peakRssBytes": 127647744,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "lookup-stale",
+      "n": 64,
+      "runs": [
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 96.821708,
+          "throughputPerSec": 206565.24671099585,
+          "cpuMs": 182.082,
+          "cpuMsPerMillion": 9104.1,
+          "latencyMs": {
+            "p50": 0.0037089999999864176,
+            "p95": 0.00637499999999136,
+            "p99": 0.010583000000025322,
+            "p999": 0.05483300000000213
+          },
+          "peakRssBytes": 155680768,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 91.229792,
+          "throughputPerSec": 219226.63158105194,
+          "cpuMs": 173.059,
+          "cpuMsPerMillion": 8652.949999999999,
+          "latencyMs": {
+            "p50": 0.0036249999999995453,
+            "p95": 0.006125000000025693,
+            "p99": 0.010041999999998552,
+            "p999": 0.04479200000000105
+          },
+          "peakRssBytes": 158203904,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 103.77174999999997,
+          "throughputPerSec": 192730.68055612443,
+          "cpuMs": 180.303,
+          "cpuMsPerMillion": 9015.15,
+          "latencyMs": {
+            "p50": 0.0037089999999864176,
+            "p95": 0.00687500000003638,
+            "p99": 0.011791000000016538,
+            "p999": 0.06916599999999562
+          },
+          "peakRssBytes": 156434432,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 96.714167,
+          "throughputPerSec": 206794.93625789075,
+          "cpuMs": 180.162,
+          "cpuMsPerMillion": 9008.1,
+          "latencyMs": {
+            "p50": 0.0036670000000071923,
+            "p95": 0.006542000000024473,
+            "p99": 0.017499999999984084,
+            "p999": 0.06737499999999841
+          },
+          "peakRssBytes": 155369472,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 64,
+          "payloadBytes": 1024,
+          "distribution": "round-robin 64 keys",
+          "operations": 20000,
+          "elapsedMs": 90.653209,
+          "throughputPerSec": 220620.98209893485,
+          "cpuMs": 171.067,
+          "cpuMsPerMillion": 8553.35,
+          "latencyMs": {
+            "p50": 0.0036670000000071923,
+            "p95": 0.006000000000000227,
+            "p99": 0.009208999999998468,
+            "p999": 0.04049999999998022
+          },
+          "peakRssBytes": 156549120,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "has",
+      "n": 32,
+      "runs": [
+        {
+          "residentEntries": 32,
+          "keyBytes": {
+            "min": 13,
+            "max": 14
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.067083000000025,
+          "throughputPerSec": 1935094.043151606,
+          "cpuMs": 3.334,
+          "cpuMsPerMillion": 833.5,
+          "latencyMs": {
+            "p50": 0.0002920000000017353,
+            "p95": 0.0006669999999928677,
+            "p99": 0.002125000000006594,
+            "p999": 0.009417000000013331
+          },
+          "peakRssBytes": 101974016,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 32,
+          "keyBytes": {
+            "min": 13,
+            "max": 14
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.0704589999999996,
+          "throughputPerSec": 1931938.763337019,
+          "cpuMs": 3.392,
+          "cpuMsPerMillion": 848,
+          "latencyMs": {
+            "p50": 0.0002920000000017353,
+            "p95": 0.0007080000000030395,
+            "p99": 0.0020000000000095497,
+            "p999": 0.007082999999994399
+          },
+          "peakRssBytes": 101793792,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 32,
+          "keyBytes": {
+            "min": 13,
+            "max": 14
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.112209000000007,
+          "throughputPerSec": 1893751.991398572,
+          "cpuMs": 3.448,
+          "cpuMsPerMillion": 862,
+          "latencyMs": {
+            "p50": 0.0002920000000017353,
+            "p95": 0.0006250000000136424,
+            "p99": 0.002041999999988775,
+            "p999": 0.00795800000000213
+          },
+          "peakRssBytes": 101908480,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 32,
+          "keyBytes": {
+            "min": 13,
+            "max": 14
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.34566700000002,
+          "throughputPerSec": 1705271.8906818256,
+          "cpuMs": 3.632,
+          "cpuMsPerMillion": 908.0000000000001,
+          "latencyMs": {
+            "p50": 0.0003329999999834854,
+            "p95": 0.0007090000000005148,
+            "p99": 0.002250000000003638,
+            "p999": 0.016208000000005995
+          },
+          "peakRssBytes": 101941248,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 32,
+          "keyBytes": {
+            "min": 13,
+            "max": 14
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.198167000000012,
+          "throughputPerSec": 1819697.9574345252,
+          "cpuMs": 3.657,
+          "cpuMsPerMillion": 914.25,
+          "latencyMs": {
+            "p50": 0.0003329999999834854,
+            "p95": 0.0007499999999822649,
+            "p99": 0.0022919999999828633,
+            "p999": 0.009165999999993346
+          },
+          "peakRssBytes": 102252544,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "has",
+      "n": 1024,
+      "runs": [
+        {
+          "residentEntries": 1024,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 4.426415999999989,
+          "throughputPerSec": 903665.6292585265,
+          "cpuMs": 15.812,
+          "cpuMsPerMillion": 3953,
+          "latencyMs": {
+            "p50": 0.0007079999999746178,
+            "p95": 0.000916999999986956,
+            "p99": 0.0019169999999917309,
+            "p999": 0.008791000000002214
+          },
+          "peakRssBytes": 108052480,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 1024,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 4.186833000000007,
+          "throughputPerSec": 955376.0563175061,
+          "cpuMs": 16.371,
+          "cpuMsPerMillion": 4092.75,
+          "latencyMs": {
+            "p50": 0.0007080000000030395,
+            "p95": 0.0008750000000077307,
+            "p99": 0.0019159999999942556,
+            "p999": 0.00837500000000091
+          },
+          "peakRssBytes": 107331584,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 1024,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 4.263915999999995,
+          "throughputPerSec": 938104.7844282122,
+          "cpuMs": 15.471,
+          "cpuMsPerMillion": 3867.75,
+          "latencyMs": {
+            "p50": 0.0006669999999928677,
+            "p95": 0.0009170000000153777,
+            "p99": 0.0029590000000041528,
+            "p999": 0.0072920000000067375
+          },
+          "peakRssBytes": 107724800,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 1024,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 18.047499999999957,
+          "throughputPerSec": 221637.34589278346,
+          "cpuMs": 26.113,
+          "cpuMsPerMillion": 6528.25,
+          "latencyMs": {
+            "p50": 0.0007499999999822649,
+            "p95": 0.0019580000000019027,
+            "p99": 0.02895899999998619,
+            "p999": 0.200333999999998
+          },
+          "peakRssBytes": 100827136,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 1024,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 24.549499999999966,
+          "throughputPerSec": 162936.1086783847,
+          "cpuMs": 29.414,
+          "cpuMsPerMillion": 7353.500000000001,
+          "latencyMs": {
+            "p50": 0.0007500000000391083,
+            "p95": 0.002041000000076565,
+            "p99": 0.025999999999953616,
+            "p999": 0.5468329999999924
+          },
+          "peakRssBytes": 103514112,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "has",
+      "n": 8192,
+      "runs": [
+        {
+          "residentEntries": 8192,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 4.362917000000039,
+          "throughputPerSec": 916817.8079023655,
+          "cpuMs": 7.14,
+          "cpuMsPerMillion": 1785,
+          "latencyMs": {
+            "p50": 0.0007500000000391083,
+            "p95": 0.0014999999999645297,
+            "p99": 0.0034160000000156288,
+            "p999": 0.024291000000062013
+          },
+          "peakRssBytes": 125845504,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 8192,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.704250000000002,
+          "throughputPerSec": 1479153.1848017,
+          "cpuMs": 4.447,
+          "cpuMsPerMillion": 1111.75,
+          "latencyMs": {
+            "p50": 0.0004999999999881766,
+            "p95": 0.0010000000000047748,
+            "p99": 0.002209000000021888,
+            "p999": 0.009457999999995081
+          },
+          "peakRssBytes": 123764736,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 8192,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.5519160000000056,
+          "throughputPerSec": 1567449.7122946018,
+          "cpuMs": 3.9,
+          "cpuMsPerMillion": 975,
+          "latencyMs": {
+            "p50": 0.00041699999999877946,
+            "p95": 0.0007920000000183336,
+            "p99": 0.002207999999995991,
+            "p999": 0.0074580000000139535
+          },
+          "peakRssBytes": 124026880,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 8192,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.5627500000000225,
+          "throughputPerSec": 1560823.3343088343,
+          "cpuMs": 4.16,
+          "cpuMsPerMillion": 1040.0000000000002,
+          "latencyMs": {
+            "p50": 0.0004999999999881766,
+            "p95": 0.0008750000000077307,
+            "p99": 0.0020000000000095497,
+            "p999": 0.006332999999983713
+          },
+          "peakRssBytes": 124141568,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 8192,
+          "keyBytes": {
+            "min": 13,
+            "max": 16
+          },
+          "payloadBytes": 64,
+          "operations": 4000,
+          "elapsedMs": 2.456542000000013,
+          "throughputPerSec": 1628305.154155711,
+          "cpuMs": 3.809,
+          "cpuMsPerMillion": 952.2500000000001,
+          "latencyMs": {
+            "p50": 0.00041700000002720117,
+            "p95": 0.0007909999999924366,
+            "p99": 0.0020000000000095497,
+            "p999": 0.009415999999987434
+          },
+          "peakRssBytes": 123879424,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "promotion",
+      "n": 2048,
+      "runs": [
+        {
+          "residentEntries": 2048,
+          "payloadBytes": 1024,
+          "networkOperations": 0,
+          "operations": 2048,
+          "elapsedMs": 37.85766699999999,
+          "throughputPerSec": 54097.36421422906,
+          "cpuMs": 62.821,
+          "cpuMsPerMillion": 30674.31640625,
+          "latencyMs": {
+            "p50": 0.013916999999992186,
+            "p95": 0.0277499999999975,
+            "p99": 0.05970800000000054,
+            "p999": 0.4099170000000072
+          },
+          "peakRssBytes": 138838016,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 2048,
+          "payloadBytes": 1024,
+          "networkOperations": 0,
+          "operations": 2048,
+          "elapsedMs": 48.40758299999999,
+          "throughputPerSec": 42307.421132759315,
+          "cpuMs": 73.992,
+          "cpuMsPerMillion": 36128.90625,
+          "latencyMs": {
+            "p50": 0.016874999999998863,
+            "p95": 0.048042000000009466,
+            "p99": 0.12029200000000628,
+            "p999": 0.6988330000000076
+          },
+          "peakRssBytes": 135118848,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 2048,
+          "payloadBytes": 1024,
+          "networkOperations": 0,
+          "operations": 2048,
+          "elapsedMs": 349.25325000000004,
+          "throughputPerSec": 5863.939705643397,
+          "cpuMs": 185.304,
+          "cpuMsPerMillion": 90480.46875,
+          "latencyMs": {
+            "p50": 0.03970800000001873,
+            "p95": 0.31495899999998755,
+            "p99": 1.8033750000000168,
+            "p999": 17.351208000000042
+          },
+          "peakRssBytes": 137330688,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 2048,
+          "payloadBytes": 1024,
+          "networkOperations": 0,
+          "operations": 2048,
+          "elapsedMs": 40.83166699999998,
+          "throughputPerSec": 50157.14886193603,
+          "cpuMs": 66.92,
+          "cpuMsPerMillion": 32675.78125,
+          "latencyMs": {
+            "p50": 0.014083999999996877,
+            "p95": 0.0313329999999894,
+            "p99": 0.07795899999999278,
+            "p999": 0.577083000000016
+          },
+          "peakRssBytes": 138706944,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        },
+        {
+          "residentEntries": 2048,
+          "payloadBytes": 1024,
+          "networkOperations": 0,
+          "operations": 2048,
+          "elapsedMs": 38.22354200000001,
+          "throughputPerSec": 53579.54529697953,
+          "cpuMs": 62.945,
+          "cpuMsPerMillion": 30734.86328125,
+          "latencyMs": {
+            "p50": 0.014042000000017651,
+            "p95": 0.0272499999999809,
+            "p99": 0.06112499999997567,
+            "p999": 0.510374999999982
+          },
+          "peakRssBytes": 138952704,
+          "gc": {
+            "count": 0,
+            "totalMs": 0,
+            "maxMs": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "inflight",
+      "n": 32,
+      "runs": [
+        {
+          "activeKeys": 32,
+          "operations": 4000,
+          "elapsedMs": 7.421875,
+          "cpuMs": 19.3,
+          "throughputPerSec": 538947.3684210526,
+          "latencyMs": {
+            "p50": 0.0010410000000149466,
+            "p95": 0.0029159999999990305,
+            "p99": 0.016291000000023814,
+            "p999": 0.04020900000000438
+          },
+          "loaderInvocations": 32,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 103088128,
+          "gc": {
+            "count": 1,
+            "totalMs": 0.12604200839996338,
+            "maxMs": 0.12604200839996338
+          }
+        },
+        {
+          "activeKeys": 32,
+          "operations": 4000,
+          "elapsedMs": 8.945999999999998,
+          "cpuMs": 20.691,
+          "throughputPerSec": 447127.2076905881,
+          "latencyMs": {
+            "p50": 0.001082999999994172,
+            "p95": 0.003540999999984251,
+            "p99": 0.01850000000001728,
+            "p999": 0.06691699999998946
+          },
+          "loaderInvocations": 32,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 103186432,
+          "gc": {
+            "count": 1,
+            "totalMs": 0.12566697597503662,
+            "maxMs": 0.12566697597503662
+          }
+        },
+        {
+          "activeKeys": 32,
+          "operations": 4000,
+          "elapsedMs": 7.47799999999998,
+          "cpuMs": 16.488,
+          "throughputPerSec": 534902.3803155938,
+          "latencyMs": {
+            "p50": 0.0010410000000149466,
+            "p95": 0.0029169999999965057,
+            "p99": 0.016583999999994603,
+            "p999": 0.025624999999990905
+          },
+          "loaderInvocations": 32,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 103301120,
+          "gc": {
+            "count": 1,
+            "totalMs": 0.16391700506210327,
+            "maxMs": 0.16391700506210327
+          }
+        },
+        {
+          "activeKeys": 32,
+          "operations": 4000,
+          "elapsedMs": 8.359167000000014,
+          "cpuMs": 22.694,
+          "throughputPerSec": 478516.57946300076,
+          "latencyMs": {
+            "p50": 0.0008750000000077307,
+            "p95": 0.0018330000000048585,
+            "p99": 0.005416999999994232,
+            "p999": 0.031167000000010603
+          },
+          "loaderInvocations": 32,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 97615872,
+          "gc": {
+            "count": 1,
+            "totalMs": 0.140375018119812,
+            "maxMs": 0.140375018119812
+          }
+        },
+        {
+          "activeKeys": 32,
+          "operations": 4000,
+          "elapsedMs": 7.130416999999994,
+          "cpuMs": 18.302,
+          "throughputPerSec": 560977.0087780284,
+          "latencyMs": {
+            "p50": 0.0010419999999840002,
+            "p95": 0.0028330000000096334,
+            "p99": 0.016458000000000084,
+            "p999": 0.02574999999998795
+          },
+          "loaderInvocations": 32,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 103186432,
+          "gc": {
+            "count": 1,
+            "totalMs": 0.11399996280670166,
+            "maxMs": 0.11399996280670166
+          }
+        }
+      ]
+    },
+    {
+      "name": "inflight",
+      "n": 1024,
+      "runs": [
+        {
+          "activeKeys": 1024,
+          "operations": 4000,
+          "elapsedMs": 5.030124999999998,
+          "cpuMs": 5.693,
+          "throughputPerSec": 795208.8665788627,
+          "latencyMs": {
+            "p50": 0.0009170000000153777,
+            "p95": 0.002207999999995991,
+            "p99": 0.0030830000000037217,
+            "p999": 0.019499999999993634
+          },
+          "loaderInvocations": 1024,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 116260864,
+          "gc": {
+            "count": 3,
+            "totalMs": 8.543666005134583,
+            "maxMs": 6.167874991893768
+          }
+        },
+        {
+          "activeKeys": 1024,
+          "operations": 4000,
+          "elapsedMs": 5.373166999999995,
+          "cpuMs": 6.531,
+          "throughputPerSec": 744439.9178361669,
+          "latencyMs": {
+            "p50": 0.0008750000000077307,
+            "p95": 0.002375000000000682,
+            "p99": 0.0052500000000179625,
+            "p999": 0.026707999999985077
+          },
+          "loaderInvocations": 1024,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 119898112,
+          "gc": {
+            "count": 3,
+            "totalMs": 4.1074570417404175,
+            "maxMs": 2.063540995121002
+          }
+        },
+        {
+          "activeKeys": 1024,
+          "operations": 4000,
+          "elapsedMs": 4.908332999999999,
+          "cpuMs": 5.749,
+          "throughputPerSec": 814940.6325935915,
+          "latencyMs": {
+            "p50": 0.0009159999999894808,
+            "p95": 0.002250000000003638,
+            "p99": 0.003124999999982947,
+            "p999": 0.01741599999999721
+          },
+          "loaderInvocations": 1024,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 119652352,
+          "gc": {
+            "count": 3,
+            "totalMs": 4.231874942779541,
+            "maxMs": 2.371874988079071
+          }
+        },
+        {
+          "activeKeys": 1024,
+          "operations": 4000,
+          "elapsedMs": 4.543125000000003,
+          "cpuMs": 5.643,
+          "throughputPerSec": 880451.231256018,
+          "latencyMs": {
+            "p50": 0.0007920000000183336,
+            "p95": 0.0022919999999828633,
+            "p99": 0.0030000000000143245,
+            "p999": 0.01845900000000711
+          },
+          "loaderInvocations": 1024,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 119504896,
+          "gc": {
+            "count": 3,
+            "totalMs": 3.6253740787506104,
+            "maxMs": 2.0393750071525574
+          }
+        },
+        {
+          "activeKeys": 1024,
+          "operations": 4000,
+          "elapsedMs": 5.048791999999992,
+          "cpuMs": 5.608,
+          "throughputPerSec": 792268.7248751794,
+          "latencyMs": {
+            "p50": 0.0008750000000077307,
+            "p95": 0.002290999999985388,
+            "p99": 0.006833000000000311,
+            "p999": 0.014624999999995225
+          },
+          "loaderInvocations": 1024,
+          "note": "registration latency only; pending loaders resolve after measurement",
+          "peakRssBytes": 116424704,
+          "gc": {
+            "count": 3,
+            "totalMs": 3.564708948135376,
+            "maxMs": 2.127541959285736
+          }
+        }
+      ]
+    },
+    {
+      "name": "herd",
+      "n": 10,
+      "runs": [
+        {
+          "operations": 10,
+          "loaderInvocations": 1,
+          "followers": 9,
+          "elapsedMs": 5.077416999999997,
+          "cpuMs": 16.463,
+          "completedPerSec": 1969.5053606981671,
+          "originLoadsPerRequest": 0.1,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92536832,
+              "heapUsed": 12496392,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92635136,
+              "heapUsed": 12589744,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 9335.2
+          },
+          "simulated": true,
+          "peakRssBytes": 92635136,
+          "gc": {
+            "count": 1,
+            "totalMs": 2.949874997138977,
+            "maxMs": 2.949874997138977
+          }
+        },
+        {
+          "operations": 10,
+          "loaderInvocations": 1,
+          "followers": 9,
+          "elapsedMs": 5.062834000000009,
+          "cpuMs": 13.34,
+          "completedPerSec": 1975.1783289754278,
+          "originLoadsPerRequest": 0.1,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92667904,
+              "heapUsed": 12495120,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92717056,
+              "heapUsed": 12590736,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 9561.6
+          },
+          "simulated": true,
+          "peakRssBytes": 92717056,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.2969170212745667,
+            "maxMs": 3.2969170212745667
+          }
+        },
+        {
+          "operations": 10,
+          "loaderInvocations": 1,
+          "followers": 9,
+          "elapsedMs": 4.531666999999999,
+          "cpuMs": 13.496,
+          "completedPerSec": 2206.693475050131,
+          "originLoadsPerRequest": 0.1,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92422144,
+              "heapUsed": 12496344,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92487680,
+              "heapUsed": 12591024,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 9468
+          },
+          "simulated": true,
+          "peakRssBytes": 92504064,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.7449169754981995,
+            "maxMs": 3.7449169754981995
+          }
+        },
+        {
+          "operations": 10,
+          "loaderInvocations": 1,
+          "followers": 9,
+          "elapsedMs": 5.621042000000017,
+          "cpuMs": 16.33,
+          "completedPerSec": 1779.029582059691,
+          "originLoadsPerRequest": 0.1,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92635136,
+              "heapUsed": 12495488,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92667904,
+              "heapUsed": 12591104,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 9561.6
+          },
+          "simulated": true,
+          "peakRssBytes": 92684288,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.237124979496002,
+            "maxMs": 3.237124979496002
+          }
+        },
+        {
+          "operations": 10,
+          "loaderInvocations": 1,
+          "followers": 9,
+          "elapsedMs": 11.542249999999996,
+          "cpuMs": 14.203,
+          "completedPerSec": 866.3822045095197,
+          "originLoadsPerRequest": 0.1,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 93044736,
+              "heapUsed": 12494576,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 93093888,
+              "heapUsed": 12590976,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 9640
+          },
+          "simulated": true,
+          "peakRssBytes": 93126656,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.61175000667572,
+            "maxMs": 3.61175000667572
+          }
+        }
+      ]
+    },
+    {
+      "name": "herd",
+      "n": 100,
+      "runs": [
+        {
+          "operations": 100,
+          "loaderInvocations": 1,
+          "followers": 99,
+          "elapsedMs": 5.627125000000007,
+          "cpuMs": 16.848,
+          "completedPerSec": 17771.064264611126,
+          "originLoadsPerRequest": 0.01,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92405760,
+              "heapUsed": 12497448,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92618752,
+              "heapUsed": 12666128,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 1686.8
+          },
+          "simulated": true,
+          "peakRssBytes": 92618752,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.2524590492248535,
+            "maxMs": 3.2524590492248535
+          }
+        },
+        {
+          "operations": 100,
+          "loaderInvocations": 1,
+          "followers": 99,
+          "elapsedMs": 5.265500000000003,
+          "cpuMs": 16.498,
+          "completedPerSec": 18991.548760801434,
+          "originLoadsPerRequest": 0.01,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92487680,
+              "heapUsed": 12496584,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92700672,
+              "heapUsed": 12666168,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 1695.84
+          },
+          "simulated": true,
+          "peakRssBytes": 92717056,
+          "gc": {
+            "count": 1,
+            "totalMs": 2.954208016395569,
+            "maxMs": 2.954208016395569
+          }
+        },
+        {
+          "operations": 100,
+          "loaderInvocations": 1,
+          "followers": 99,
+          "elapsedMs": 5.634332999999998,
+          "cpuMs": 17.569,
+          "completedPerSec": 17748.329749058146,
+          "originLoadsPerRequest": 0.01,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 93028352,
+              "heapUsed": 12495488,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 93110272,
+              "heapUsed": 12665296,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 1698.08
+          },
+          "simulated": true,
+          "peakRssBytes": 93110272,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.098459005355835,
+            "maxMs": 3.098459005355835
+          }
+        },
+        {
+          "operations": 100,
+          "loaderInvocations": 1,
+          "followers": 99,
+          "elapsedMs": 5.537125000000003,
+          "cpuMs": 16.252,
+          "completedPerSec": 18059.913763911765,
+          "originLoadsPerRequest": 0.01,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 93028352,
+              "heapUsed": 12496552,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 93077504,
+              "heapUsed": 12666168,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 1696.16
+          },
+          "simulated": true,
+          "peakRssBytes": 93077504,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.399042010307312,
+            "maxMs": 3.399042010307312
+          }
+        },
+        {
+          "operations": 100,
+          "loaderInvocations": 1,
+          "followers": 99,
+          "elapsedMs": 5.030124999999998,
+          "cpuMs": 14.007,
+          "completedPerSec": 19880.221664471566,
+          "originLoadsPerRequest": 0.01,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92962816,
+              "heapUsed": 12495368,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 93044736,
+              "heapUsed": 12666040,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 1706.72
+          },
+          "simulated": true,
+          "peakRssBytes": 93044736,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.0441669821739197,
+            "maxMs": 3.0441669821739197
+          }
+        }
+      ]
+    },
+    {
+      "name": "herd",
+      "n": 1000,
+      "runs": [
+        {
+          "operations": 1000,
+          "loaderInvocations": 1,
+          "followers": 999,
+          "elapsedMs": 9.414791000000008,
+          "cpuMs": 24.81,
+          "completedPerSec": 106215.84695825953,
+          "originLoadsPerRequest": 0.001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92405760,
+              "heapUsed": 12499392,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 93110272,
+              "heapUsed": 13263904,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 764.512
+          },
+          "simulated": true,
+          "peakRssBytes": 93159424,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.331957995891571,
+            "maxMs": 3.331957995891571
+          }
+        },
+        {
+          "operations": 1000,
+          "loaderInvocations": 1,
+          "followers": 999,
+          "elapsedMs": 9.83295799999999,
+          "cpuMs": 24.897,
+          "completedPerSec": 101698.79704560936,
+          "originLoadsPerRequest": 0.001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92733440,
+              "heapUsed": 12497728,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92864512,
+              "heapUsed": 13265576,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 767.848
+          },
+          "simulated": true,
+          "peakRssBytes": 92913664,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.4899590015411377,
+            "maxMs": 3.4899590015411377
+          }
+        },
+        {
+          "operations": 1000,
+          "loaderInvocations": 1,
+          "followers": 999,
+          "elapsedMs": 12.791499999999985,
+          "cpuMs": 29.358,
+          "completedPerSec": 78176.91435719041,
+          "originLoadsPerRequest": 0.001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92618752,
+              "heapUsed": 12499584,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 93159424,
+              "heapUsed": 13267904,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 768.32
+          },
+          "simulated": true,
+          "peakRssBytes": 93208576,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.5562090277671814,
+            "maxMs": 3.5562090277671814
+          }
+        },
+        {
+          "operations": 1000,
+          "loaderInvocations": 1,
+          "followers": 999,
+          "elapsedMs": 13.099833000000018,
+          "cpuMs": 32.374,
+          "completedPerSec": 76336.8510117647,
+          "originLoadsPerRequest": 0.001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92667904,
+              "heapUsed": 12497504,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 92930048,
+              "heapUsed": 13268368,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 770.864
+          },
+          "simulated": true,
+          "peakRssBytes": 92979200,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.7989580035209656,
+            "maxMs": 3.7989580035209656
+          }
+        },
+        {
+          "operations": 1000,
+          "loaderInvocations": 1,
+          "followers": 999,
+          "elapsedMs": 9.174166000000014,
+          "cpuMs": 25.31,
+          "completedPerSec": 109001.73378157736,
+          "originLoadsPerRequest": 0.001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92815360,
+              "heapUsed": 12496688,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 93077504,
+              "heapUsed": 13264960,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 768.272
+          },
+          "simulated": true,
+          "peakRssBytes": 93110272,
+          "gc": {
+            "count": 1,
+            "totalMs": 3.4112499952316284,
+            "maxMs": 3.4112499952316284
+          }
+        }
+      ]
+    },
+    {
+      "name": "herd",
+      "n": 10000,
+      "runs": [
+        {
+          "operations": 10000,
+          "loaderInvocations": 1,
+          "followers": 9999,
+          "elapsedMs": 53.21633300000002,
+          "cpuMs": 104.512,
+          "completedPerSec": 187912.23363699255,
+          "originLoadsPerRequest": 0.0001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92553216,
+              "heapUsed": 12494736,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 123076608,
+              "heapUsed": 18906624,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 641.1888
+          },
+          "simulated": true,
+          "peakRssBytes": 123191296,
+          "gc": {
+            "count": 5,
+            "totalMs": 13.96216595172882,
+            "maxMs": 4.13587498664856
+          }
+        },
+        {
+          "operations": 10000,
+          "loaderInvocations": 1,
+          "followers": 9999,
+          "elapsedMs": 81.36908399999999,
+          "cpuMs": 140.912,
+          "completedPerSec": 122896.79947730519,
+          "originLoadsPerRequest": 0.0001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 93093888,
+              "heapUsed": 12495560,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 122814464,
+              "heapUsed": 18906888,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 641.1328
+          },
+          "simulated": true,
+          "peakRssBytes": 122945536,
+          "gc": {
+            "count": 5,
+            "totalMs": 22.011000990867615,
+            "maxMs": 10.563458979129791
+          }
+        },
+        {
+          "operations": 10000,
+          "loaderInvocations": 1,
+          "followers": 9999,
+          "elapsedMs": 50.28816599999999,
+          "cpuMs": 95.238,
+          "completedPerSec": 198853.94110415565,
+          "originLoadsPerRequest": 0.0001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92782592,
+              "heapUsed": 12495360,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 123158528,
+              "heapUsed": 18906688,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 641.1328
+          },
+          "simulated": true,
+          "peakRssBytes": 123273216,
+          "gc": {
+            "count": 5,
+            "totalMs": 11.149957954883575,
+            "maxMs": 3.4959999918937683
+          }
+        },
+        {
+          "operations": 10000,
+          "loaderInvocations": 1,
+          "followers": 9999,
+          "elapsedMs": 49.541,
+          "cpuMs": 94.975,
+          "completedPerSec": 201853.01063765367,
+          "originLoadsPerRequest": 0.0001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92766208,
+              "heapUsed": 12499792,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 123518976,
+              "heapUsed": 18906880,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 640.7088
+          },
+          "simulated": true,
+          "peakRssBytes": 123633664,
+          "gc": {
+            "count": 5,
+            "totalMs": 12.63812506198883,
+            "maxMs": 3.951542019844055
+          }
+        },
+        {
+          "operations": 10000,
+          "loaderInvocations": 1,
+          "followers": 9999,
+          "elapsedMs": 55.188165999999995,
+          "cpuMs": 98.905,
+          "completedPerSec": 181198.26630948382,
+          "originLoadsPerRequest": 0.0001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92962816,
+              "heapUsed": 12495256,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 122568704,
+              "heapUsed": 18906656,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 641.14
+          },
+          "simulated": true,
+          "peakRssBytes": 122683392,
+          "gc": {
+            "count": 5,
+            "totalMs": 18.872791051864624,
+            "maxMs": 9.658375024795532
+          }
+        }
+      ]
+    },
+    {
+      "name": "herd",
+      "n": 100000,
+      "runs": [
+        {
+          "operations": 100000,
+          "loaderInvocations": 1,
+          "followers": 99999,
+          "elapsedMs": 401.42474999999996,
+          "cpuMs": 725.147,
+          "completedPerSec": 249112.69173114016,
+          "originLoadsPerRequest": 0.00001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92667904,
+              "heapUsed": 12498768,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 373866496,
+              "heapUsed": 75112496,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 626.13728
+          },
+          "simulated": true,
+          "peakRssBytes": 390660096,
+          "gc": {
+            "count": 13,
+            "totalMs": 112.44666510820389,
+            "maxMs": 22.19337499141693
+          }
+        },
+        {
+          "operations": 100000,
+          "loaderInvocations": 1,
+          "followers": 99999,
+          "elapsedMs": 360.60425,
+          "cpuMs": 682.423,
+          "completedPerSec": 277312.3167572207,
+          "originLoadsPerRequest": 0.00001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92602368,
+              "heapUsed": 12496624,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 368508928,
+              "heapUsed": 75112496,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 626.15872
+          },
+          "simulated": true,
+          "peakRssBytes": 389529600,
+          "gc": {
+            "count": 13,
+            "totalMs": 85.40895706415176,
+            "maxMs": 19.074416041374207
+          }
+        },
+        {
+          "operations": 100000,
+          "loaderInvocations": 1,
+          "followers": 99999,
+          "elapsedMs": 383.42445899999996,
+          "cpuMs": 715.605,
+          "completedPerSec": 260807.56626952693,
+          "originLoadsPerRequest": 0.00001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92651520,
+              "heapUsed": 12495368,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 374145024,
+              "heapUsed": 75112320,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 626.16952
+          },
+          "simulated": true,
+          "peakRssBytes": 390889472,
+          "gc": {
+            "count": 13,
+            "totalMs": 88.3488330245018,
+            "maxMs": 22.102958023548126
+          }
+        },
+        {
+          "operations": 100000,
+          "loaderInvocations": 1,
+          "followers": 99999,
+          "elapsedMs": 361.05070800000004,
+          "cpuMs": 674.832,
+          "completedPerSec": 276969.4056381687,
+          "originLoadsPerRequest": 0.00001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92553216,
+              "heapUsed": 12496256,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 370180096,
+              "heapUsed": 75112160,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 626.15904
+          },
+          "simulated": true,
+          "peakRssBytes": 390250496,
+          "gc": {
+            "count": 13,
+            "totalMs": 79.68304091691971,
+            "maxMs": 19.27333301305771
+          }
+        },
+        {
+          "operations": 100000,
+          "loaderInvocations": 1,
+          "followers": 99999,
+          "elapsedMs": 360.03525,
+          "cpuMs": 676.341,
+          "completedPerSec": 277750.5813666856,
+          "originLoadsPerRequest": 0.00001,
+          "originAmplification": 1,
+          "idealMissEpisodes": 1,
+          "memory": {
+            "before": {
+              "rss": 92585984,
+              "heapUsed": 12499648,
+              "external": 4492390,
+              "arrayBuffers": 287809
+            },
+            "pending": {
+              "rss": 368214016,
+              "heapUsed": 75112760,
+              "external": 4295762,
+              "arrayBuffers": 287825
+            },
+            "pendingHeapBytesPerCaller": 626.13112
+          },
+          "simulated": true,
+          "peakRssBytes": 388644864,
+          "gc": {
+            "count": 13,
+            "totalMs": 83.91216510534286,
+            "maxMs": 19.403916001319885
+          }
+        }
+      ]
+    }
+  ]
+}

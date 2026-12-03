@@ -1,12 +1,16 @@
 {
-  "name": "LazyLayers — hybrid L1/L2 cache",
+  "name": "lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers",
   "short_name": "LazyLayers",
-  "description": "A TypeScript hybrid L1/L2 cache for Node.js with size-tiered compression, event-bus invalidation, and a live observability dashboard.",
+  "description": "An L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 in front of Redis, Cloudflare KV, Durable Objects or MongoDB, with getOrSet, stampede protection, event-bus invalidation and Prometheus metrics. One runtime dependency.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "lang": "en",
+  "categories": ["developer", "utilities"],
   "background_color": "#000000",
   "theme_color": "#000000",
   "icons": [
-    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
   ]
 }

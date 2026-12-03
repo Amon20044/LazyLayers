@@ -31,25 +31,35 @@ export interface MemorySignals {
 
 const valid = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const positive = (n: unknown): n is number => valid(n) && n > 0;
-const unescapePath = (s: string): string => s.replace(/\\([0-7]{3})/g, (_, digits: string) => String.fromCharCode(parseInt(digits, 8)));
+const unescapePath = (s: string): string =>
+  s.replace(/\\([0-7]{3})/g, (_, digits: string) => String.fromCharCode(parseInt(digits, 8)));
 const readDefault = (path: string): string | undefined => {
-  try { return readFileSync(path, 'utf8'); } catch { return undefined; }
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
 };
 
-function cgroupDirectories(read: (path: string) => string | undefined, reader: MemorySignalReader): Set<string> {
+function cgroupDirectories(
+  read: (path: string) => string | undefined,
+  reader: MemorySignalReader,
+): Set<string> {
   const root = reader.cgroupRoot ?? '/sys/fs/cgroup';
   const directories = new Set([root, `${root}/memory`, ...(reader.cgroupPaths ?? [])]);
   const membership = (read('/proc/self/cgroup') ?? '').split('\n').flatMap((line) => {
     const match = /^\d+:([^:]*):(.*)$/.exec(line);
     return match && (!match[1] || match[1].split(',').includes('memory'))
-      ? [{ unified: !match[1], path: posix.normalize(match[2]) }] : [];
+      ? [{ unified: !match[1], path: posix.normalize(match[2]) }]
+      : [];
   });
   for (const line of (read('/proc/self/mountinfo') ?? '').split('\n')) {
     const [before, after] = line.split(' - ');
     if (!after) continue;
     const fields = before.split(' ');
     const [type, , superOptions = ''] = after.split(' ');
-    if (type !== 'cgroup2' && !(type === 'cgroup' && superOptions.split(',').includes('memory'))) continue;
+    if (type !== 'cgroup2' && !(type === 'cgroup' && superOptions.split(',').includes('memory')))
+      continue;
     const mountRoot = unescapePath(fields[3] ?? '');
     const mountPoint = unescapePath(fields[4] ?? '');
     if (!mountPoint.startsWith('/')) continue;
@@ -63,7 +73,10 @@ function cgroupDirectories(read: (path: string) => string | undefined, reader: M
         directories.add(directory);
         if (directory === mountPoint) break;
         const parent = posix.dirname(directory);
-        if (parent === directory || !parent.startsWith(mountPoint === '/' ? '/' : mountPoint + '/')) {
+        if (
+          parent === directory ||
+          !parent.startsWith(mountPoint === '/' ? '/' : `${mountPoint}/`)
+        ) {
           if (parent === mountPoint) directories.add(parent);
           break;
         }
@@ -76,11 +89,17 @@ function cgroupDirectories(read: (path: string) => string | undefined, reader: M
 
 export function readMemorySignals(reader: MemorySignalReader = {}): MemorySignals {
   const read = (path: string): string | undefined => {
-    try { return (reader.readFile ?? readDefault)(path); } catch { return undefined; }
+    try {
+      return (reader.readFile ?? readDefault)(path);
+    } catch {
+      return undefined;
+    }
   };
   const usage = process.memoryUsage();
   const hostBytes = reader.hostMemoryBytes ?? os.totalmem();
-  const availableValues = [reader.availableMemoryBytes ?? process.availableMemory?.() ?? os.freemem()];
+  const availableValues = [
+    reader.availableMemoryBytes ?? process.availableMemory?.() ?? os.freemem(),
+  ];
   let cgroupBytes: number | undefined;
   let psi = reader.psiSomeAvg10;
   const parsePsi = (text?: string): number | undefined => {
@@ -88,7 +107,10 @@ export function readMemorySignals(reader: MemorySignalReader = {}): MemorySignal
     return match ? Number(match[1]) : undefined;
   };
   for (const directory of cgroupDirectories(read, reader)) {
-    for (const [limitFile, usageFile] of [['memory.max', 'memory.current'], ['memory.limit_in_bytes', 'memory.usage_in_bytes']]) {
+    for (const [limitFile, usageFile] of [
+      ['memory.max', 'memory.current'],
+      ['memory.limit_in_bytes', 'memory.usage_in_bytes'],
+    ]) {
       const text = read(`${directory}/${limitFile}`)?.trim();
       if (!text || text === 'max') continue;
       const limit = Number(text);
@@ -117,9 +139,12 @@ export function readMemorySignals(reader: MemorySignalReader = {}): MemorySignal
     heapUsedBytes: reader.heapUsedBytes ?? usage.heapUsed,
     heapTotalBytes: reader.heapTotalBytes ?? usage.heapTotal,
     heapLimitBytes: reader.heapLimitBytes ?? getHeapStatistics().heap_size_limit,
-    cgroupBytes, psiSomeAvg10: valid(psi) ? psi : undefined, available: {},
+    cgroupBytes,
+    psiSomeAvg10: valid(psi) ? psi : undefined,
+    available: {},
   };
-  for (const [name, value] of Object.entries(result)) if (name !== 'available') result.available[name] = value !== undefined;
+  for (const [name, value] of Object.entries(result))
+    if (name !== 'available') result.available[name] = value !== undefined;
   return result;
 }
 

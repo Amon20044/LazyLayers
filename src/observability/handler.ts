@@ -2,12 +2,13 @@ import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { StoreInspectOptions } from '../types/index.js';
-import { ObservabilityCollector } from './collector.js';
-import { ObservabilityInspector } from './inspector.js';
+import type { ObservabilityCollector } from './collector.js';
+import type { ObservabilityInspector } from './inspector.js';
 import { renderDashboard } from './dashboard.js';
 import { renderPrometheus } from './prometheus.js';
 import { encodeBoundedEvent, eventLimit } from './eventEncoding.js';
 import {
+  OBSERVABILITY_SESSION_COOKIE,
   DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
   DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
   type RecordedEvent,
@@ -20,10 +21,7 @@ export interface ObservabilityHandlerDeps {
   options: ResolvedObservabilityOptions;
 }
 
-export type ObservabilityRequestHandler = (
-  req: IncomingMessage,
-  res: ServerResponse,
-) => boolean;
+export type ObservabilityRequestHandler = (req: IncomingMessage, res: ServerResponse) => boolean;
 
 /**
  * Create a framework-agnostic request handler for the dashboard. Returns `true`
@@ -36,21 +34,26 @@ export function createObservabilityHandler(
   const { collector, inspector, options } = deps;
   const base = options.route;
   const metricsPath = `${base}/metrics`;
-  const maxStreamClients = eventLimit(options.maxStreamClients ?? DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS, 'maxStreamClients');
-  const maxStreamEventBytes = eventLimit(options.maxStreamEventBytes ?? DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES, 'maxStreamEventBytes');
+  const maxStreamClients = eventLimit(
+    options.maxStreamClients ?? DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
+    'maxStreamClients',
+  );
+  const maxStreamEventBytes = eventLimit(
+    options.maxStreamEventBytes ?? DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
+    'maxStreamEventBytes',
+  );
   let activeStreams = 0;
 
   return (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
 
-    const isAlias = base === '/__lazylayers' && (path === '/observelazyily' || path.startsWith('/observelazyily/'));
-    const underRoute = path === base || path.startsWith(`${base}/`) || isAlias;
+    const underRoute = path === base || path.startsWith(`${base}/`);
     if (!underRoute) {
       return false;
     }
 
-    const canonicalPath = isAlias ? path.replace(/^\/observelazyily/, base) : path;
+    const canonicalPath = path;
 
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') {
       sendJson(res, 405, { error: 'method not allowed' });
@@ -61,7 +64,16 @@ export function createObservabilityHandler(
     const publicMetrics =
       options.prometheus.enabled && options.prometheus.public && canonicalPath === metricsPath;
 
-    if (!publicMetrics && !isAuthorized(req, url, options)) {
+    const authorization = publicMetrics ? 'public' : authorize(req, url, options);
+    if (authorization === 'query-token') {
+      // Keep the browser signed in for the page's own API and stream requests.
+      res.setHeader(
+        'Set-Cookie',
+        `${OBSERVABILITY_SESSION_COOKIE}=${encodeURIComponent(options.auth.token ?? '')}; ` +
+          `Path=${base}; HttpOnly; SameSite=Strict`,
+      );
+    }
+    if (authorization === 'denied') {
       res.writeHead(401, {
         'WWW-Authenticate': 'Basic realm="lazy-layers-cache observability"',
         'Content-Type': 'application/json',
@@ -89,6 +101,13 @@ export function createObservabilityHandler(
         case `${base}/api/overview`:
           sendJson(res, 200, collector.overview());
           return;
+        case `${base}/api/gauges`:
+          sendJson(res, 200, {
+            ...(await inspector.gauges()),
+            loaderLatency: collector.loaderLatency(),
+            staleHitsByReason: collector.staleHitsByReason(),
+          });
+          return;
         case `${base}/api/reset`:
           collector.reset();
           sendJson(res, 200, { message: 'metrics reset', ok: true });
@@ -108,14 +127,16 @@ export function createObservabilityHandler(
             return;
           }
           activeStreams += 1;
-          streamEvents(req, res, collector, maxStreamEventBytes, () => { activeStreams -= 1; });
+          streamEvents(req, res, collector, maxStreamEventBytes, () => {
+            activeStreams -= 1;
+          });
           return;
         case metricsPath: {
           if (!options.prometheus.enabled) {
             sendJson(res, 404, { error: 'prometheus disabled' });
             return;
           }
-          const gauges = await inspector.sizes();
+          const gauges = await inspector.gauges();
           res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
           res.end(renderPrometheus(collector, options.prometheus.prefix, gauges));
           return;
@@ -162,10 +183,15 @@ function streamEvents(
     res.off('drain', onDrain);
     release();
   };
-  const onDrain = (): void => { if (!closed) blocked = res.writableNeedDrain; };
+  const onDrain = (): void => {
+    if (!closed) blocked = res.writableNeedDrain;
+  };
   const canWrite = (): boolean => {
     if (closed) return false;
-    if (res.writableEnded || res.destroyed || !res.writable) { cleanup(); return false; }
+    if (res.writableEnded || res.destroyed || !res.writable) {
+      cleanup();
+      return false;
+    }
     if (res.writableNeedDrain) blocked = true;
     return !blocked;
   };
@@ -210,7 +236,9 @@ function streamEvents(
     }
     if (closed) return;
     unsubscribe = collector.subscribe(writeEvent);
-    heartbeat = setInterval(() => { write(': ping\n\n'); }, 25_000);
+    heartbeat = setInterval(() => {
+      write(': ping\n\n');
+    }, 25_000);
     heartbeat.unref?.();
   } catch (error) {
     cleanup();
@@ -223,41 +251,55 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function isAuthorized(
+type Authorization = 'open' | 'public' | 'query-token' | 'token' | 'basic' | 'denied';
+
+function authorize(
   req: IncomingMessage,
   url: URL,
   options: ResolvedObservabilityOptions,
-): boolean {
+): Authorization {
   const { auth } = options;
   if (auth.disabled) {
-    return true;
+    return 'open';
   }
 
   const header = req.headers.authorization;
 
   if (auth.token) {
     const queryToken = url.searchParams.get('token');
-    if (queryToken && safeEqual(queryToken, auth.token)) {
-      return true;
-    }
-    if (header?.startsWith('Bearer ') && safeEqual(header.slice(7), auth.token)) {
-      return true;
-    }
+    if (queryToken && safeEqual(queryToken, auth.token)) return 'query-token';
+    if (header?.startsWith('Bearer ') && safeEqual(header.slice(7), auth.token)) return 'token';
+    const cookieToken = readCookie(req.headers.cookie, OBSERVABILITY_SESSION_COOKIE);
+    if (cookieToken !== undefined && safeEqual(cookieToken, auth.token)) return 'token';
   }
 
-  if (header?.startsWith('Basic ')) {
+  if (auth.username !== undefined && auth.password !== undefined && header?.startsWith('Basic ')) {
     const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
     const separator = decoded.indexOf(':');
     if (separator >= 0) {
       const user = decoded.slice(0, separator);
       const pass = decoded.slice(separator + 1);
       if (safeEqual(user, auth.username) && safeEqual(pass, auth.password)) {
-        return true;
+        return 'basic';
       }
     }
   }
 
-  return false;
+  return 'denied';
+}
+
+function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0 || part.slice(0, separator).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(separator + 1).trim());
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** Constant-time-ish string compare (length-safe). */

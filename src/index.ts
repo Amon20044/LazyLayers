@@ -29,12 +29,16 @@ export type {
   BaseInvalidationEvent,
   AtomicPublicationResult,
   AtomicPublishStore,
+  LeaseReadResult,
+  LeaseReleaseResult,
+  LeaseReadStore,
   CacheEntry,
   CacheCodecOptions,
   CacheKey,
   CacheLevel,
   CacheLevelOptions,
   CacheLoader,
+  CacheLoaderContext,
   CacheOptions,
   CacheStore,
   EncodedCacheStore,
@@ -49,10 +53,12 @@ export type {
   KeyInspection,
   PatternEvent,
   SetEvent,
+  StoreDescription,
+  DescribableStore,
   StoreInspectOptions,
   StoreInspection,
 } from './types/index.js';
-export { isInspectableStore } from './types/index.js';
+export { describeStore, isInspectableStore } from './types/index.js';
 export type {
   CacheLayer,
   RedisCapabilityClient,
@@ -70,6 +76,8 @@ export type {
   DistributedLock,
   DistributedLockOptions,
   HybridCacheOptions,
+  BatchLoader,
+  BatchLoaderResult,
   HybridCacheResilienceOptions,
   LazyLayersCacheOptions,
   RedisStoreOptions,
@@ -82,11 +90,21 @@ export type {
   RedisInfoClient,
   RedisServerVersion,
   L2OperationGateOptions,
+  MemoryBudgetClient,
   MemoryBudgetOptions,
   MemoryBudgetSnapshot,
   MemoryCategory,
+  PressureCause,
   MemoryLimit,
   MemoryStoreStats,
+  EncodedEntry,
+  L1ValueMode,
+  BuiltInEvictionPolicyName,
+  EvictionPolicy,
+  EvictionPolicyFactory,
+  EvictionPolicyOption,
+  SievePolicyOptions,
+  S3FifoPolicyOptions,
 } from './cache/index.js';
 export {
   CircuitBreaker,
@@ -98,12 +116,27 @@ export {
   DEFAULT_L1_MAX_ENTRIES,
   CacheClosedError,
   HybridCache,
+  CacheNamespace,
+  NAMESPACE_SEPARATOR,
   InflightOverloadError,
   LazyLayersCache,
   OriginLoadClosedError,
   OriginLoadGate,
   OriginLoadOverloadError,
   MemoryStore,
+  DEFAULT_EVICTION_POLICY,
+  FifoPolicy,
+  fifoPolicy,
+  LruPolicy,
+  lruPolicy,
+  MAX_SIEVE_VISITS,
+  SievePolicy,
+  sievePolicy,
+  S3FifoPolicy,
+  s3fifoPolicy,
+  evictionPolicyNames,
+  registerEvictionPolicy,
+  resolveEvictionPolicy,
   RedisStore,
   CloudflareKVStore,
   CloudflareKVRestNamespace,
@@ -118,6 +151,7 @@ export {
   classifyRedisError,
   getRedisCoreHealth,
   parseRedisServerVersion,
+  MAX_MEMORY_SHARE,
   MemoryBudget,
   getDefaultMemoryBudget,
   resetDefaultMemoryBudget,
@@ -136,12 +170,24 @@ export {
   attachRedisReconnectInvalidation,
 } from './cache/index.js';
 export type { CacheLoggerOptions, CacheRuntimeEnv } from './utils/debugLog.js';
-export type { BufferInspection, CacheEncoding, SerializedCacheValue, DeserializeOptions, DecodedCacheRecord } from './utils/serializer.js';
+export type { CacheLogger, LogFields, LogMethod } from './utils/logger.js';
+export { ms } from './utils/duration.js';
+export { MissingPeerDependencyError } from './utils/optionalPeer.js';
+export type { Duration, DurationString, DurationUnit } from './utils/duration.js';
+export type {
+  BufferInspection,
+  CacheEncoding,
+  SerializedCacheValue,
+  DeserializeOptions,
+  DecodedCacheRecord,
+} from './utils/serializer.js';
 export {
   CacheSerializationError,
   configureCompression,
   getCompressionTiers,
   LZ4_AVAILABLE,
+  nativeCodecsReady,
+  registerNativeCodecs,
   NULL_SENTINEL,
   SNAPPY_AVAILABLE,
   ZSTD_AVAILABLE,
@@ -167,14 +213,14 @@ export {
 } from './utils/cacheSerializer.js';
 export type { CacheSerializer } from './utils/cacheSerializer.js';
 export {
-  ALIAS_OBSERVABILITY_ROUTE,
   DEFAULT_OBSERVABILITY_MAX_EVENTS,
   DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES,
-  DEFAULT_OBSERVABILITY_PASSWORD,
   DEFAULT_OBSERVABILITY_PORT,
   DEFAULT_OBSERVABILITY_ROUTE,
-  DEFAULT_OBSERVABILITY_USERNAME,
+  OBSERVABILITY_SESSION_COOKIE,
   ObservabilityCollector,
+  Histogram,
+  LATENCY_BUCKETS_SECONDS,
   ObservabilityInspector,
   TELEMETRY_CHANNEL_NAME,
   createObservabilityHandler,
@@ -219,4 +265,10 @@ export type {
 } from './event-bus/index.js';
 export { NatsEventBus, RabbitMQEventBus, RedisEventBus } from './event-bus/index.js';
 
-export type { CodecName, CompressionMode, CompressionTier, SerializeOptions } from './utils/serializer.js';
+export type {
+  CodecName,
+  CompressionMode,
+  CompressionTier,
+  NativeCodec,
+  SerializeOptions,
+} from './utils/serializer.js';

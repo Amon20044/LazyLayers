@@ -1,6 +1,7 @@
 ---
 title: "API"
 description: "Managed production setup, every LazyLayersCache method, and the complete export surface."
+seoTitle: "API reference: setupCache, getOrSet, invalidate, invalidateTags"
 ---
 
 `setupCache` is the production entry point. It returns a managed `LazyLayersCache`, which is the only object application code needs after startup.
@@ -12,8 +13,12 @@ description: "Managed production setup, every LazyLayersCache method, and the co
 | Create and connect a managed cache | [`setupCache`](#production-setup) |
 | Read through the cache | [`getOrSet`](#getorset) |
 | Warm a key | [`prewarm`](#prewarm) |
+| Read or load many keys | [`getMany`](#getmany-setmany-deletemany), [`getOrSetMany`](#getorsetmany) |
+| Read L1 without awaiting | [`peekLocal`](#peeklocal) |
+| Group keys to clear together | [`namespace`](#namespace) |
 | Invalidate after a write | [`invalidate`](#invalidate) |
 | Invalidate a key family | [`invalidateByPattern`](#invalidatebypattern) |
+| Invalidate every value carrying a tag | [`invalidateTags`](#invalidatetags) |
 | Release resources | [`close`](#lifecycle-methods) |
 
 See [configuration](/docs/reference/configuration) for option defaults and the [quickstart](/docs/quickstart) for an application example.
@@ -140,7 +145,7 @@ The read-through path, and the method to reach for in almost all code. It checks
 </ParamField>
 
 <ParamField path="options" type="CacheOptions">
-  Per-call overrides for `ttlMs`, `levels`, `inflight`, `negativeCache`, `failSafe`, `timeouts` and `distributedLock`. Falls back to the constructor options for anything you leave out.
+  Per-call overrides for `ttlMs`, `levels`, `inflight`, `originLoad`, `negativeCache`, `failSafe`, `timeouts`, `distributedLock`, `ttlJitter`, `staleWhileRevalidate` and `earlyRefresh`, plus `tags`, the tags to store the value under for [`invalidateTags`](#invalidatetags). Falls back to the constructor options for anything you leave out.
 </ParamField>
 
 Returns the cached or freshly loaded value. It returns `undefined` when the loader resolves `undefined` and no stale copy is available, and short-circuits to `undefined` without calling the loader at all while a negative entry for that key is live.
@@ -176,19 +181,19 @@ What happens on a miss, in order:
 
 <Steps>
   <Step title="Dedupe">
-    Concurrent callers for the same key join the in-flight promise, so the loader body runs once. If `inflight.maxEntries` is already full the call runs unregistered and emits `inflight:bypass`.
+    A built-in L1 hit returns without awaiting. On a miss, concurrent callers for the same key join the in-flight promise, which is registered before the L2 read, so the L2 read and the loader body run once per process. If `inflight.maxEntries` is already full the call runs unregistered and emits `inflight:bypass`.
   </Step>
   <Step title="Coordinate across instances">
-    Redis L2 automatically locks cold and expired keys and renews active leases. Waiters return the shared value or retry a released lock. The cache is checked again after acquisition before another loader can run.
+    Redis L2 automatically locks cold and expired keys and renews active leases. With RedisStore's v2 key layout, the L2 read takes the lease in the same script when the key is empty, so a miss costs two Redis round trips: that read, and one that publishes the value and releases the lease. Waiters are woken by the event bus when the load finishes, or poll without one, and return the shared value or take over a released lease.
   </Step>
   <Step title="Load">
     The loader runs under your `timeouts` with an `AbortSignal`. A failure serves the stale copy when fail-safe is on and one exists, and rethrows otherwise.
   </Step>
   <Step title="Store">
-    The value is written to L1 and L2, remembered as the stale copy, and any negative entry for the key is cleared.
+    The value is written to L1 and L2, and any negative entry for the key is cleared. The built-in L1 keeps a fail-safe snapshot when the value later expires or is evicted by the entry limit.
   </Step>
   <Step title="Broadcast">
-    With an event bus configured, the value is published as a `set` event. Every peer writes it into its own L1, so their first read of that key is already a local hit. One server pays for the query.
+    With an event bus configured, an untagged value is published as a `set` event. Every peer writes it into its own L1, so their first read of that key is already a local hit. One server pays for the query. Tagged values are not broadcast; peers read them from L2.
   </Step>
 </Steps>
 
@@ -311,6 +316,48 @@ Reach for `getOrSet` unless you have a specific reason not to. `get` is for the 
   This is the only page in these docs that uses `get` and `set` in an example. Everywhere else, a read is `getOrSet`, a warm-up is `prewarm`, and an invalidation is `invalidate` or `invalidateByPattern`.
 </Note>
 
+### peekLocal
+
+```ts
+peekLocal(key: K): V | undefined
+```
+
+Reads the built-in L1 synchronously: no promise, no L2, no network. Returns `undefined` on a miss, while invalidation is not trusted, for a remembered miss, and when L1 is a custom store (only the built-in one can be read synchronously). A hit is counted and reported like a `get()` hit.
+
+```js
+const flags = cache.peekLocal('feature-flags') ?? (await cache.getOrSet('feature-flags', loadFlags))
+```
+
+### getMany, setMany, deleteMany
+
+```ts
+getMany(keys: readonly K[]): Promise<(V | undefined)[]>
+setMany(entries: Iterable<readonly [K, V]>, options?: CacheOptions): Promise<void>
+deleteMany(keys: readonly K[]): Promise<void>
+```
+
+Batch versions of `get`, `set` and `delete`, with the same guarantees per key. Results follow the order of `keys`. At most 64 operations run at once, so a large batch cannot flood L2.
+
+### getOrSetMany
+
+```ts
+getOrSetMany(
+  keys: readonly K[],
+  loader: (missing: K[], context: { signal: AbortSignal }) => Promise<Map<K, V | undefined> | (V | undefined)[]>,
+  options?: CacheOptions,
+): Promise<(V | undefined)[]>
+```
+
+Reads every key and loads all misses with one `loader` call. The loader returns a Map, or an array in the order of `missing`. Keys it leaves out are misses and are remembered by the negative cache. Keys already loading in this process are joined; concurrent `getOrSet` calls for keys in the batch join it. A batch never overwrites a write or delete that happened while it loaded. It takes one origin slot and no cross-process lease. See [batches](/docs/guides/batches-and-freshness#batch-reads-and-loads).
+
+### namespace
+
+```ts
+namespace(name: string): CacheNamespace<V>
+```
+
+A view in which every key is prefixed with `name:`, sharing this cache's layers, budget and connections. It has `get`, `peekLocal`, `set`, `getOrSet`, `prewarm`, `has`, `delete`, `invalidate`, the batch methods, `deleteByPattern`, `clear()` (invalidates only this namespace, here and on peers) and `namespace()` for nesting. The name cannot contain `*`.
+
 ### has
 
 ```ts
@@ -407,6 +454,24 @@ invalidateByPattern(pattern: string): Promise<void>
 ```
 
 The application-facing name for `deleteByPattern`. It performs the same namespace scan and publishes the same pattern event.
+
+### invalidateTags
+
+```ts
+invalidateTags(tags: readonly string[]): Promise<void>
+```
+
+Invalidates every value stored with any of `tags`, in every layer and on every instance, without scanning keys. Store values with tags through the `tags` option of `set`, `getOrSet`, `setMany` or `getOrSetMany`.
+
+```js title="src/products/repository.js"
+await cache.getOrSet(`product:${id}`, () => db.products.find(id), {
+  tags: ['products', `store:${storeId}`],
+})
+
+await cache.invalidateTags([`store:${storeId}`])
+```
+
+Each tag has a token; invalidating gives it a new one, and an entry loaded under an older token reads as a miss. A load that started before the call cannot bring its value back. Without an event bus, other instances notice within `tagCheckMs` (1 second by default). Emits a `delete-tags` event and is counted in `lazycache_deletes_total{kind="tags"}`. See [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag) for limits and rolling-upgrade behaviour.
 
 ### clear
 
@@ -568,7 +633,7 @@ Everything below is a runtime export of `lazy-layers-cache`.
 
     Telemetry rides Node's `diagnostics_channel`: `subscribeTelemetry`, `publishTelemetry`, `hasTelemetrySubscribers`, and `TELEMETRY_CHANNEL_NAME`, which is `lazycache:cache:event`.
 
-    Constants: `DEFAULT_OBSERVABILITY_PORT` (`7077`), `DEFAULT_OBSERVABILITY_ROUTE` (`/__lazylayers`), `DEFAULT_OBSERVABILITY_MAX_EVENTS` (`1000`), `DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES` (`262_144`), `DEFAULT_OBSERVABILITY_USERNAME` and `DEFAULT_OBSERVABILITY_PASSWORD` (both `lazydev`).
+    Constants: `DEFAULT_OBSERVABILITY_PORT` (`7077`), `DEFAULT_OBSERVABILITY_ROUTE` (`/__lazylayers`), `DEFAULT_OBSERVABILITY_MAX_EVENTS` (`1000`), `DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES` (`262_144`), `OBSERVABILITY_SESSION_COOKIE` (`lazylayers_obs`, the cookie set after `?token=`). There are no default credentials.
   </Accordion>
 </AccordionGroup>
 
