@@ -4,17 +4,17 @@ import { test } from 'node:test';
 import { pack } from 'msgpackr';
 
 const { serialize, deserialize, NULL_SENTINEL } = await import('../dist/index.js');
-const {
-  serializeCacheValue,
-  deserializeCacheValue,
-  serializePortable,
-  deserializePortable,
-} = await import('../dist/utils/cacheSerializer.js');
+const { serializeCacheValue, deserializeCacheValue, serializePortable, deserializePortable } =
+  await import('../dist/utils/cacheSerializer.js');
 
 const SENTINEL = pack(NULL_SENTINEL);
 
 test('Node gzip policy and the Worker facade emit the same HC1 bytes', async () => {
-  const small = { id: 1, when: new Date('2026-01-01T00:00:00.000Z'), bytes: Uint8Array.from([1, 2, 3]) };
+  const small = {
+    id: 1,
+    when: new Date('2026-01-01T00:00:00.000Z'),
+    bytes: Uint8Array.from([1, 2, 3]),
+  };
   const nodeSmall = serialize(small, { compression: 'gzip' });
   const workerSmall = await serializeCacheValue(small, 'auto');
   assert.deepEqual(Buffer.from(workerSmall), nodeSmall);
@@ -39,7 +39,10 @@ test('Node gzip policy and the Worker facade emit the same HC1 bytes', async () 
 test('portable serializer keeps null, sentinel, and earlier JSON records distinct', async () => {
   assert.equal(await deserializeCacheValue(await serializeCacheValue(null)), null);
   assert.equal(await deserializeCacheValue(await serializeCacheValue(undefined)), null);
-  assert.equal(await deserializeCacheValue(await serializeCacheValue(NULL_SENTINEL)), NULL_SENTINEL);
+  assert.equal(
+    await deserializeCacheValue(await serializeCacheValue(NULL_SENTINEL)),
+    NULL_SENTINEL,
+  );
   const legacyJson = Buffer.concat([
     Buffer.from('HC1J'),
     Buffer.from(JSON.stringify({ ok: true })),

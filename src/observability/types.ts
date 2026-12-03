@@ -1,9 +1,9 @@
+import { randomBytes } from 'node:crypto';
 import type { CacheEvent } from '../cache/events.js';
+import type { StoreDescription } from '../types/index.js';
 
 /** Default route the dashboard is served under. */
 export const DEFAULT_OBSERVABILITY_ROUTE = '/__lazylayers';
-/** Historical/playful alias route for backward compatibility. */
-export const ALIAS_OBSERVABILITY_ROUTE = '/observelazyily';
 /** Default standalone server binding — localhost only, opt into wider exposure. */
 export const DEFAULT_OBSERVABILITY_HOST = '127.0.0.1';
 export const DEFAULT_OBSERVABILITY_PORT = 7077;
@@ -15,9 +15,11 @@ export const DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES = 256 * 1024;
 export const DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES = 64 * 1024;
 /** Default maximum concurrent SSE clients per shared request handler. */
 export const DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS = 64;
-/** Default dashboard credentials. Override via options or env vars. */
-export const DEFAULT_OBSERVABILITY_USERNAME = 'lazydev';
-export const DEFAULT_OBSERVABILITY_PASSWORD = 'lazydev';
+/**
+ * Cookie that keeps a browser signed in after it opened the dashboard with
+ * `?token=`, so the page's own API and event-stream requests are authorized.
+ */
+export const OBSERVABILITY_SESSION_COOKIE = 'lazylayers_obs';
 
 export interface ObservabilityServerOptions {
   /** Interface to bind. Defaults to 127.0.0.1. */
@@ -29,11 +31,15 @@ export interface ObservabilityServerOptions {
 }
 
 export interface ObservabilityAuthOptions {
-  /** Basic-auth username. Defaults to `lazydev` (or LAZY_OBS_USER). */
+  /** Basic-auth username (or LAZY_OBS_USER). Basic auth needs both username and password. */
   username?: string;
-  /** Basic-auth password. Defaults to `lazydev` (or LAZY_OBS_PASSWORD). */
+  /** Basic-auth password (or LAZY_OBS_PASSWORD). */
   password?: string;
-  /** Optional shared token; when set, `?token=` or `Authorization: Bearer` also works. */
+  /**
+   * Shared token (or LAZY_OBS_TOKEN), accepted as `?token=` or `Authorization:
+   * Bearer`. When no credentials or token are configured, a random token is
+   * generated and printed once at startup; there are no built-in credentials.
+   */
   token?: string;
   /** Disable all auth (NOT recommended). */
   disabled?: boolean;
@@ -51,7 +57,7 @@ export interface ObservabilityPrometheusOptions {
 export interface ObservabilityOptions {
   /** Master switch. Also enabled when env LAZY_OBS_ENABLED is truthy. */
   enabled?: boolean;
-  /** Base route for the dashboard. Defaults to `/observelazyily`. */
+  /** Base route for the dashboard. Defaults to `/__lazylayers`. */
   route?: string;
   /** Max events held in the in-memory ring buffer (never persisted). */
   maxEvents?: number;
@@ -82,7 +88,14 @@ export interface ResolvedObservabilityOptions {
   maxStreamEventBytes?: number;
   /** `null` when no standalone server should be started. */
   server: { host: string; port: number; autoStart: boolean } | null;
-  auth: { username: string; password: string; token?: string; disabled: boolean };
+  auth: {
+    username?: string;
+    password?: string;
+    token?: string;
+    disabled: boolean;
+    /** True when `token` was generated because nothing was configured. */
+    generatedToken: boolean;
+  };
   prometheus: { enabled: boolean; prefix: string; public: boolean };
   quiet: boolean;
 }
@@ -117,20 +130,27 @@ function envInt(name: string): number | undefined {
 export function resolveObservabilityOptions(
   input: boolean | ObservabilityOptions | undefined,
 ): ResolvedObservabilityOptions {
-  const options: ObservabilityOptions = typeof input === 'boolean' ? { enabled: input } : input ?? {};
+  const options: ObservabilityOptions =
+    typeof input === 'boolean' ? { enabled: input } : (input ?? {});
 
   const enabled = options.enabled ?? envBool('LAZY_OBS_ENABLED') ?? false;
   const route = options.route ?? envString('LAZY_OBS_ROUTE') ?? DEFAULT_OBSERVABILITY_ROUTE;
   const maxEvents =
     options.maxEvents ?? envInt('LAZY_OBS_MAX_EVENTS') ?? DEFAULT_OBSERVABILITY_MAX_EVENTS;
   const maxValueBytes =
-    options.maxValueBytes ?? envInt('LAZY_OBS_MAX_VALUE_BYTES') ?? DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES;
+    options.maxValueBytes ??
+    envInt('LAZY_OBS_MAX_VALUE_BYTES') ??
+    DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES;
   const maxStreamClients = positiveLimit(
-    options.maxStreamClients ?? envInt('LAZY_OBS_MAX_STREAM_CLIENTS') ?? DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
+    options.maxStreamClients ??
+      envInt('LAZY_OBS_MAX_STREAM_CLIENTS') ??
+      DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS,
     'maxStreamClients',
   );
   const maxStreamEventBytes = positiveLimit(
-    options.maxStreamEventBytes ?? envInt('LAZY_OBS_MAX_STREAM_EVENT_BYTES') ?? DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
+    options.maxStreamEventBytes ??
+      envInt('LAZY_OBS_MAX_STREAM_EVENT_BYTES') ??
+      DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
     'maxStreamEventBytes',
   );
 
@@ -144,17 +164,12 @@ export function resolveObservabilityOptions(
         autoStart: serverInput.autoStart ?? true,
       };
 
-  const auth = {
-    username:
-      options.auth?.username ?? envString('LAZY_OBS_USER') ?? DEFAULT_OBSERVABILITY_USERNAME,
-    password:
-      options.auth?.password ?? envString('LAZY_OBS_PASSWORD') ?? DEFAULT_OBSERVABILITY_PASSWORD,
-    token: options.auth?.token ?? envString('LAZY_OBS_TOKEN'),
-    disabled: options.auth?.disabled ?? envBool('LAZY_OBS_NO_AUTH') ?? false,
-  };
+  const auth = resolveAuth(options.auth);
 
   const promInput: ObservabilityPrometheusOptions =
-    typeof options.prometheus === 'boolean' ? { enabled: options.prometheus } : options.prometheus ?? {};
+    typeof options.prometheus === 'boolean'
+      ? { enabled: options.prometheus }
+      : (options.prometheus ?? {});
   const prometheus = {
     enabled: promInput.enabled ?? envBool('LAZY_OBS_PROMETHEUS') ?? false,
     prefix: promInput.prefix ?? envString('LAZY_OBS_PROMETHEUS_PREFIX') ?? 'lazycache',
@@ -175,6 +190,21 @@ export function resolveObservabilityOptions(
     prometheus,
     quiet,
   };
+}
+
+function resolveAuth(
+  input: ObservabilityAuthOptions | undefined,
+): ResolvedObservabilityOptions['auth'] {
+  const username = input?.username ?? envString('LAZY_OBS_USER');
+  const password = input?.password ?? envString('LAZY_OBS_PASSWORD');
+  const disabled = input?.disabled ?? envBool('LAZY_OBS_NO_AUTH') ?? false;
+  if ((username === undefined) !== (password === undefined)) {
+    throw new TypeError('Observability basic auth needs both a username and a password');
+  }
+  let token = input?.token ?? envString('LAZY_OBS_TOKEN');
+  const generatedToken = !disabled && token === undefined && username === undefined;
+  if (generatedToken) token = randomBytes(24).toString('base64url');
+  return { username, password, token, disabled, generatedToken };
 }
 
 function positiveLimit(value: number, name: string): number {
@@ -210,12 +240,14 @@ export interface ObservabilityCounters {
   sets: number;
   deletes: number;
   deletePatterns: number;
+  deleteTags: number;
   loaderStart: number;
   loaderSuccess: number;
   loaderError: number;
   loaderTimeout: number;
   inflightReuse: number;
   inflightBypass: number;
+  earlyRefresh: number;
   staleHit: number;
   negativeSet: number;
   l2Error: number;
@@ -251,8 +283,21 @@ export interface ConfigSnapshot {
   source: string;
   route: string;
   layers: {
-    l1: { enabled: boolean; inspectable: boolean; maxEntries?: number; ttlMs?: number };
-    l2: { enabled: boolean; inspectable: boolean; prefix?: string; ttlMs?: number; useIndex?: boolean };
+    l1: {
+      enabled: boolean;
+      inspectable: boolean;
+      description?: StoreDescription;
+      maxEntries?: number;
+      ttlMs?: number;
+    };
+    l2: {
+      enabled: boolean;
+      inspectable: boolean;
+      description?: StoreDescription;
+      prefix?: string;
+      ttlMs?: number;
+      useIndex?: boolean;
+    };
   };
   features: {
     inflight?: unknown;

@@ -72,8 +72,10 @@ export function classifyRedisError(error: unknown): RedisHealthIssue {
   }
 
   if (
-    code !== undefined
-    || /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ENOTFOUND|socket|connection (?:is )?(?:closed|lost|reset)|network)\b/i.test(message)
+    code !== undefined ||
+    /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ENOTFOUND|socket|connection (?:is )?(?:closed|lost|reset)|network)\b/i.test(
+      message,
+    )
   ) {
     return redisHealthIssue('transport', code);
   }

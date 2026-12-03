@@ -35,6 +35,10 @@
     {
       "source": "/llms-full.txt",
       "destination": "https://documentation-liard-two.vercel.app/llms-full.txt"
+    },
+    {
+      "source": "/llms.mdx/:path*",
+      "destination": "https://documentation-liard-two.vercel.app/llms.mdx/:path*"
     }
   ],
   "headers": [

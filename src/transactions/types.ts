@@ -77,7 +77,10 @@ export class OperationUnknownError extends OperationError {
   readonly code = 'OPERATION_UNKNOWN' as const;
   readonly beforeDispatch = false as const;
 
-  constructor(message = 'Transaction coordination outcome is unknown; reconcile authoritative state', cause?: unknown) {
+  constructor(
+    message = 'Transaction coordination outcome is unknown; reconcile authoritative state',
+    cause?: unknown,
+  ) {
     super('OPERATION_UNKNOWN', message, cause);
     this.name = 'OperationUnknownError';
   }

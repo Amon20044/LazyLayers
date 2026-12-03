@@ -1,14 +1,72 @@
 # Benchmarks
 
+Every result, the comparison with other caches and the feature table are collected in
+[BENCHMARKS.md](../BENCHMARKS.md). Add new results there; this file describes how to run each
+benchmark.
+
+## Comparing two builds
+
+```bash
+npm run build
+node scripts/build-baseline.mjs 0.7.0   # or keep any other build to compare against
+node --expose-gc benchmarks/ab/read-through.mjs before=$PWD/.baseline/0.7.0/dist/index.js after=$PWD/dist/index.js
+node --expose-gc benchmarks/ab/insert.mjs before=... after=... [policy:lru] [mode:encoded]
+node --expose-gc benchmarks/ab/memory.mjs $PWD/dist/index.js s3fifo
+```
+
+The builds run side by side in one process, interleaved, so machine load affects both alike:
+compare them with each other, not with numbers from another session. `MODE=encoded` switches the
+read-through comparison to encoded L1s.
+
+## Waiting for another server's load
+
+```bash
+npm run build
+node benchmarks/lease-wait.mjs [--rounds=200]
+```
+
+Two caches share an in-memory Redis double. One loads a key; the other waits for it. Reports the
+delay from the load finishing to the waiter having the value, when it polls and when an event bus
+wakes it.
+
 For the cache-system correctness, memory, load and fault audit, use the [audit reproduction guide](../audit/README.md) and [paired results](../audit/10-before-after-comparison.md). It includes regressions and unmeasured limits alongside improvements.
 
 These are the reproducible numbers published on <https://lazy-layers-cache.vercel.app>.
 
 They compare `lazy-layers-cache`'s serializer (MessagePack + size-tiered LZ4/Zstd compression) against:
+
 1. **Raw JSON.stringify(value)**: Pure serialization baseline.
 2. **BentoCache default Redis payload**: BentoCache 1.6.1's default L2 storage format (`JSON.stringify`), which wraps each value in a `CacheEntry` envelope (`{ value, createdAt, logicalExpiration }`) as written to Redis.
 
 > **Note on metadata envelopes**: BentoCache's measurement includes its `CacheEntry` envelope because that metadata is part of what it writes to Redis. LazyLayers manages cache metadata and generation counters differently and does not include an equivalent envelope in the serialized payload.
+
+## Eviction policies
+
+```bash
+npm run build
+node --expose-gc benchmarks/policies.mjs [--quick] [--output=path.json]
+```
+
+Replays nine synthetic workloads (Zipf at four skews, uniform, one-time keys, scans, a loop, a shifting hot set) at five cache sizes through LRU, SIEVE, SIEVE with three visits, S3-FIFO (promoting after one hit and after two), and FIFO, next to Bélády's offline optimum, and measures CPU per request for the policy alone and through `MemoryStore`. Results and the default-policy decision: [`results/8.0.0-dev/policies.md`](results/8.0.0-dev/policies.md).
+
+```bash
+node benchmarks/policies-store.mjs [--quick] [--output=path.json]
+```
+
+Replays the same traces (`traces.mjs`) through the real `MemoryStore` with admission on and off, to confirm the default policy is still best once admission control sits in front of it: [`results/8.0.0-dev/policies-store.md`](results/8.0.0-dev/policies-store.md).
+
+## Competitors
+
+```bash
+npm run build
+cd benchmarks/competitors && npm ci
+node run.mjs [--repeats=5] [--only=sync:hit,async:herd]
+node report.mjs ../results/8.0.0-dev/competitors.json > ../results/8.0.0-dev/competitors.md
+```
+
+Every library is pinned in [`competitors/package.json`](competitors/package.json) and configured as its documentation shows; faster non-default settings appear as separate rows. Each measurement runs in a fresh process, libraries are interleaved within every round, and the machine's load average is recorded with the results. Scenarios: in-memory hit, insert with eviction, skewed traffic and memory per entry; read-through hit, a 10,000-caller herd, and skewed traffic with a loader. Set `LAZY_LAYERS_MODULE` to measure another build of this package, for example a release from `scripts/build-baseline.mjs`.
+
+If a number does not reproduce, open a [benchmark dispute](https://github.com/Amon20044/LazyLayers/issues/new?template=benchmark_dispute.yml).
 
 ## Running them
 

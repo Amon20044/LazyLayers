@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "lazy-layers-coordination",
+  "main": "worker.ts",
+  "compatibility_date": "2026-09-25",
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "COORDINATOR", "class_name": "Coordinator" }]
+  },
+  // SQLite-backed Durable Objects (also available on the Workers Free plan).
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Coordinator"] }]
+}

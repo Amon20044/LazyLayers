@@ -2,9 +2,29 @@
 title: "Node.js cache quickstart"
 description: "Install a TypeScript cache npm package, start with in-memory L1, then add Redis L2, read-through loading, and invalidation."
 icon: "rocket"
+seoTitle: "Node.js cache quickstart: in-memory L1, Redis L2 and getOrSet"
+howto:
+  name: "Add a Redis-backed L1/L2 cache to a Node.js service"
+  description: "Install lazy-layers-cache, read through it with getOrSet, share values through Redis, invalidate after writes, and close it on shutdown."
+  steps:
+    - name: "Install the package"
+      text: "Run npm install lazy-layers-cache. Add ioredis when you connect Redis."
+    - name: "Run your first cached read"
+      text: "Create a cache with setupCache({ namespace: 'demo', redis: false }) and call getOrSet twice with the same key: the loader runs once."
+    - name: "Share values across instances"
+      text: "Set REDIS_URL and create one cache per process with setupCache({ namespace: 'users-api', redis: { required: true } }), which adds Redis L2 and Redis Pub/Sub."
+    - name: "Connect your database reads and writes"
+      text: "Wrap each read in getOrSet(key, loader) and call invalidate(key) after the database write commits."
+    - name: "Close the cache on shutdown"
+      text: "After the server drains active work, call await cache.close() to disconnect the event bus and the Redis client setupCache created."
+faq:
+  - q: "Which packages do I install to use Redis?"
+    a: "`lazy-layers-cache` and `ioredis`. Since 8.0, `ioredis` is an optional peer dependency: install it when you use Redis L2 or Redis Pub/Sub. Without it, `setupCache({ redis })` raises `MissingPeerDependencyError` with the install command."
+  - q: "Can I start without Redis and add it later?"
+    a: "Yes. `setupCache({ namespace, redis: false })` runs an in-memory L1 only. Switching to `redis: { required: true }` adds Redis L2 and Redis Pub/Sub without changing the code that calls `getOrSet` and `invalidate`."
 ---
 
-Install the `lazy-layers-cache` npm package to start with a runnable in-memory L1 cache, then connect the same API to Redis L2 when multiple Node.js instances need to share data. You need Node.js 20 or 22+. The first example needs no database or Redis.
+To cache with Redis and an in-memory L1 in Node.js, install `lazy-layers-cache`, create one cache per process with `setupCache({ namespace, redis: { required: true } })`, read through it with `getOrSet(key, loader)`, and call `invalidate(key)` after each committed database write. This page builds that up in five steps, starting from an in-memory example that needs no database or Redis. You need Node.js 20 or 22+.
 
 <Steps>
 <Step title="Install the package">
@@ -46,6 +66,12 @@ The first read runs the loader. The second reuses the value. Invalidating the ke
 
 </Step>
 <Step title="Share values across instances">
+
+Install the Redis client, an optional peer dependency:
+
+```bash
+npm install ioredis
+```
 
 Set `REDIS_URL` to your Redis 6+ service. Create one cache per application process:
 

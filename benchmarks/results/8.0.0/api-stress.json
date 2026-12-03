@@ -1,0 +1,7094 @@
+{
+  "metadata": {
+    "date": "2026-12-03T19:45:41.092Z",
+    "node": "v24.22.2",
+    "cpu": "Apple M5",
+    "cpus": 10,
+    "memoryGB": 16,
+    "platform": "darwin 27.0.0",
+    "config": {
+      "requests": 1000000,
+      "keys": 100000,
+      "zipf": 0.99,
+      "writeRatio": 0.01,
+      "loaders": 4,
+      "connections": 64,
+      "dbPool": 10,
+      "dbMs": 2,
+      "l1Entries": 20000,
+      "redisUrl": "redis://127.0.0.1:6390"
+    },
+    "notes": "One API server process; simulated database with a fixed connection pool; Redis 7 in Docker; load generators on the same machine."
+  },
+  "runs": [
+    {
+      "mode": "lazylayers",
+      "requests": 1000000,
+      "failed": 369,
+      "failures": [
+        {
+          "500": 103
+        },
+        {
+          "500": 89
+        },
+        {
+          "500": 81
+        },
+        {
+          "500": 96
+        }
+      ],
+      "wallMs": 21250,
+      "rps": 47058,
+      "latencyMs": {
+        "p50": 2.01,
+        "p90": 15,
+        "p99": 44.72,
+        "p999": 50.3
+      },
+      "hitsByLayer": {
+        "joined": 70683,
+        "L1": 726388,
+        "L2": 104384
+      },
+      "dbQueries": 98515,
+      "dbReads": 88363,
+      "dbWrites": 10152,
+      "readsServedWithoutDb": 0.9107,
+      "server": {
+        "wallMs": 21250,
+        "served": 999631,
+        "errors": 369,
+        "cpu": {
+          "userMs": 11711,
+          "systemMs": 4327,
+          "avgPctOfOneCore": 75.5,
+          "p95PctOfOneCore": 104.6,
+          "microsPerRequest": 16
+        },
+        "memory": {
+          "peakRssMB": 286.5,
+          "peakHeapMB": 128.2,
+          "endRssMB": 283
+        },
+        "db": {
+          "queries": 98515,
+          "reads": 88363,
+          "writes": 10152,
+          "maxWaiting": 43
+        },
+        "hits": {
+          "joined": 70683,
+          "L1": 726388,
+          "L2": 104384
+        },
+        "samples": [
+          {
+            "t": 258,
+            "cpuPct": 52.5,
+            "rssMB": 154.3,
+            "heapMB": 32.9,
+            "served": 2247
+          },
+          {
+            "t": 509,
+            "cpuPct": 59.8,
+            "rssMB": 183.9,
+            "heapMB": 52.4,
+            "served": 5436
+          },
+          {
+            "t": 760,
+            "cpuPct": 65.5,
+            "rssMB": 202.1,
+            "heapMB": 53.1,
+            "served": 8941
+          },
+          {
+            "t": 1009,
+            "cpuPct": 53.3,
+            "rssMB": 212.5,
+            "heapMB": 51.5,
+            "served": 12572
+          },
+          {
+            "t": 1259,
+            "cpuPct": 40.5,
+            "rssMB": 217.9,
+            "heapMB": 91.2,
+            "served": 16505
+          },
+          {
+            "t": 1509,
+            "cpuPct": 45.3,
+            "rssMB": 229.2,
+            "heapMB": 89.6,
+            "served": 20459
+          },
+          {
+            "t": 1760,
+            "cpuPct": 58,
+            "rssMB": 239.2,
+            "heapMB": 90.9,
+            "served": 24703
+          },
+          {
+            "t": 2009,
+            "cpuPct": 69.3,
+            "rssMB": 246.7,
+            "heapMB": 46.4,
+            "served": 29296
+          },
+          {
+            "t": 2259,
+            "cpuPct": 46.7,
+            "rssMB": 246.4,
+            "heapMB": 43.9,
+            "served": 33953
+          },
+          {
+            "t": 2509,
+            "cpuPct": 48.2,
+            "rssMB": 246.5,
+            "heapMB": 43.5,
+            "served": 38796
+          },
+          {
+            "t": 2759,
+            "cpuPct": 44.9,
+            "rssMB": 246.5,
+            "heapMB": 88.7,
+            "served": 43993
+          },
+          {
+            "t": 3009,
+            "cpuPct": 44,
+            "rssMB": 247.1,
+            "heapMB": 92.1,
+            "served": 49254
+          },
+          {
+            "t": 3260,
+            "cpuPct": 51,
+            "rssMB": 248.1,
+            "heapMB": 96,
+            "served": 54628
+          },
+          {
+            "t": 3510,
+            "cpuPct": 47,
+            "rssMB": 248,
+            "heapMB": 99.2,
+            "served": 60061
+          },
+          {
+            "t": 3759,
+            "cpuPct": 55,
+            "rssMB": 250.2,
+            "heapMB": 65.3,
+            "served": 65712
+          },
+          {
+            "t": 4009,
+            "cpuPct": 56.2,
+            "rssMB": 251.4,
+            "heapMB": 66.3,
+            "served": 71340
+          },
+          {
+            "t": 4259,
+            "cpuPct": 52.9,
+            "rssMB": 251.6,
+            "heapMB": 74.7,
+            "served": 77349
+          },
+          {
+            "t": 4509,
+            "cpuPct": 50.8,
+            "rssMB": 251.9,
+            "heapMB": 83.2,
+            "served": 83552
+          },
+          {
+            "t": 4759,
+            "cpuPct": 54.5,
+            "rssMB": 252,
+            "heapMB": 96.1,
+            "served": 89903
+          },
+          {
+            "t": 5010,
+            "cpuPct": 53.7,
+            "rssMB": 252.1,
+            "heapMB": 109.6,
+            "served": 96495
+          },
+          {
+            "t": 5259,
+            "cpuPct": 53.2,
+            "rssMB": 252.1,
+            "heapMB": 121,
+            "served": 102935
+          },
+          {
+            "t": 5509,
+            "cpuPct": 61.9,
+            "rssMB": 263.3,
+            "heapMB": 94.7,
+            "served": 109776
+          },
+          {
+            "t": 5760,
+            "cpuPct": 64.1,
+            "rssMB": 271.9,
+            "heapMB": 36.3,
+            "served": 116996
+          },
+          {
+            "t": 6009,
+            "cpuPct": 66.3,
+            "rssMB": 273.4,
+            "heapMB": 54.9,
+            "served": 124254
+          },
+          {
+            "t": 6260,
+            "cpuPct": 60.7,
+            "rssMB": 274.7,
+            "heapMB": 75.4,
+            "served": 131668
+          },
+          {
+            "t": 6509,
+            "cpuPct": 62.4,
+            "rssMB": 276,
+            "heapMB": 88.2,
+            "served": 138452
+          },
+          {
+            "t": 6759,
+            "cpuPct": 56.3,
+            "rssMB": 276.1,
+            "heapMB": 64.8,
+            "served": 145879
+          },
+          {
+            "t": 7010,
+            "cpuPct": 57.4,
+            "rssMB": 276.2,
+            "heapMB": 91.4,
+            "served": 153790
+          },
+          {
+            "t": 7259,
+            "cpuPct": 53.4,
+            "rssMB": 276.5,
+            "heapMB": 117.5,
+            "served": 161767
+          },
+          {
+            "t": 7510,
+            "cpuPct": 55.7,
+            "rssMB": 275.8,
+            "heapMB": 102.7,
+            "served": 170030
+          },
+          {
+            "t": 7759,
+            "cpuPct": 64.2,
+            "rssMB": 275.6,
+            "heapMB": 42.6,
+            "served": 178837
+          },
+          {
+            "t": 8010,
+            "cpuPct": 55.9,
+            "rssMB": 276,
+            "heapMB": 77,
+            "served": 187692
+          },
+          {
+            "t": 8259,
+            "cpuPct": 57.3,
+            "rssMB": 276.4,
+            "heapMB": 65.9,
+            "served": 196446
+          },
+          {
+            "t": 8509,
+            "cpuPct": 57.4,
+            "rssMB": 276.2,
+            "heapMB": 100.1,
+            "served": 205351
+          },
+          {
+            "t": 8759,
+            "cpuPct": 59,
+            "rssMB": 276.2,
+            "heapMB": 93.1,
+            "served": 214407
+          },
+          {
+            "t": 9009,
+            "cpuPct": 63.1,
+            "rssMB": 276.4,
+            "heapMB": 95.2,
+            "served": 224518
+          },
+          {
+            "t": 9259,
+            "cpuPct": 63.8,
+            "rssMB": 276.6,
+            "heapMB": 95.9,
+            "served": 234461
+          },
+          {
+            "t": 9509,
+            "cpuPct": 72,
+            "rssMB": 276.9,
+            "heapMB": 68.1,
+            "served": 245152
+          },
+          {
+            "t": 9759,
+            "cpuPct": 68.2,
+            "rssMB": 278,
+            "heapMB": 75.7,
+            "served": 255809
+          },
+          {
+            "t": 10009,
+            "cpuPct": 65.8,
+            "rssMB": 278.5,
+            "heapMB": 88.5,
+            "served": 266627
+          },
+          {
+            "t": 10259,
+            "cpuPct": 86.2,
+            "rssMB": 277.8,
+            "heapMB": 105.4,
+            "served": 277779
+          },
+          {
+            "t": 10509,
+            "cpuPct": 69.1,
+            "rssMB": 278,
+            "heapMB": 117.1,
+            "served": 288486
+          },
+          {
+            "t": 10760,
+            "cpuPct": 64.3,
+            "rssMB": 278.3,
+            "heapMB": 128.2,
+            "served": 299043
+          },
+          {
+            "t": 11010,
+            "cpuPct": 75.1,
+            "rssMB": 278.6,
+            "heapMB": 107.5,
+            "served": 310809
+          },
+          {
+            "t": 11260,
+            "cpuPct": 77.7,
+            "rssMB": 281.2,
+            "heapMB": 54.9,
+            "served": 323023
+          },
+          {
+            "t": 11511,
+            "cpuPct": 68,
+            "rssMB": 281.3,
+            "heapMB": 80.7,
+            "served": 334864
+          },
+          {
+            "t": 11760,
+            "cpuPct": 76.7,
+            "rssMB": 281.5,
+            "heapMB": 72.6,
+            "served": 347902
+          },
+          {
+            "t": 12011,
+            "cpuPct": 80.1,
+            "rssMB": 282.1,
+            "heapMB": 102.4,
+            "served": 360651
+          },
+          {
+            "t": 12260,
+            "cpuPct": 75.5,
+            "rssMB": 281.8,
+            "heapMB": 97.4,
+            "served": 373933
+          },
+          {
+            "t": 12510,
+            "cpuPct": 79.8,
+            "rssMB": 285.5,
+            "heapMB": 97.6,
+            "served": 387884
+          },
+          {
+            "t": 12760,
+            "cpuPct": 86.4,
+            "rssMB": 283.6,
+            "heapMB": 69.7,
+            "served": 402160
+          },
+          {
+            "t": 13011,
+            "cpuPct": 77.3,
+            "rssMB": 284.1,
+            "heapMB": 73.5,
+            "served": 416642
+          },
+          {
+            "t": 13260,
+            "cpuPct": 84.7,
+            "rssMB": 284.8,
+            "heapMB": 82.4,
+            "served": 431875
+          },
+          {
+            "t": 13510,
+            "cpuPct": 80.8,
+            "rssMB": 285,
+            "heapMB": 94,
+            "served": 447279
+          },
+          {
+            "t": 13760,
+            "cpuPct": 81.7,
+            "rssMB": 283.7,
+            "heapMB": 101.1,
+            "served": 462253
+          },
+          {
+            "t": 14010,
+            "cpuPct": 92.1,
+            "rssMB": 284.6,
+            "heapMB": 34.3,
+            "served": 477780
+          },
+          {
+            "t": 14261,
+            "cpuPct": 85.4,
+            "rssMB": 285.5,
+            "heapMB": 45.5,
+            "served": 493489
+          },
+          {
+            "t": 14511,
+            "cpuPct": 81.1,
+            "rssMB": 285.5,
+            "heapMB": 61.4,
+            "served": 509246
+          },
+          {
+            "t": 14761,
+            "cpuPct": 88.7,
+            "rssMB": 285.7,
+            "heapMB": 93.7,
+            "served": 526872
+          },
+          {
+            "t": 15010,
+            "cpuPct": 91.5,
+            "rssMB": 285.7,
+            "heapMB": 127.3,
+            "served": 544500
+          },
+          {
+            "t": 15261,
+            "cpuPct": 99.2,
+            "rssMB": 285.9,
+            "heapMB": 34.3,
+            "served": 561698
+          },
+          {
+            "t": 15510,
+            "cpuPct": 93.3,
+            "rssMB": 286.5,
+            "heapMB": 70,
+            "served": 579811
+          },
+          {
+            "t": 15761,
+            "cpuPct": 98.3,
+            "rssMB": 286.4,
+            "heapMB": 65.6,
+            "served": 598349
+          },
+          {
+            "t": 16029,
+            "cpuPct": 86.8,
+            "rssMB": 286.5,
+            "heapMB": 78.3,
+            "served": 614807
+          },
+          {
+            "t": 16279,
+            "cpuPct": 97,
+            "rssMB": 271.4,
+            "heapMB": 109.7,
+            "served": 629287
+          },
+          {
+            "t": 16529,
+            "cpuPct": 100.2,
+            "rssMB": 275.8,
+            "heapMB": 105.2,
+            "served": 644477
+          },
+          {
+            "t": 16779,
+            "cpuPct": 111.2,
+            "rssMB": 281,
+            "heapMB": 64.1,
+            "served": 662930
+          },
+          {
+            "t": 17029,
+            "cpuPct": 103.1,
+            "rssMB": 282.9,
+            "heapMB": 53.2,
+            "served": 681567
+          },
+          {
+            "t": 17279,
+            "cpuPct": 104.6,
+            "rssMB": 283.6,
+            "heapMB": 93.9,
+            "served": 700904
+          },
+          {
+            "t": 17529,
+            "cpuPct": 100.7,
+            "rssMB": 284.1,
+            "heapMB": 70.7,
+            "served": 718619
+          },
+          {
+            "t": 17780,
+            "cpuPct": 103,
+            "rssMB": 284.3,
+            "heapMB": 115.4,
+            "served": 738175
+          },
+          {
+            "t": 18029,
+            "cpuPct": 104,
+            "rssMB": 280.1,
+            "heapMB": 107.5,
+            "served": 757762
+          },
+          {
+            "t": 18280,
+            "cpuPct": 110.4,
+            "rssMB": 280.9,
+            "heapMB": 57.7,
+            "served": 776226
+          },
+          {
+            "t": 18530,
+            "cpuPct": 102.1,
+            "rssMB": 280.7,
+            "heapMB": 93.6,
+            "served": 795623
+          },
+          {
+            "t": 18781,
+            "cpuPct": 103.5,
+            "rssMB": 278.5,
+            "heapMB": 76.6,
+            "served": 814337
+          },
+          {
+            "t": 19030,
+            "cpuPct": 102,
+            "rssMB": 279.2,
+            "heapMB": 85.9,
+            "served": 831579
+          },
+          {
+            "t": 19281,
+            "cpuPct": 102.7,
+            "rssMB": 279.5,
+            "heapMB": 113.9,
+            "served": 850376
+          },
+          {
+            "t": 19531,
+            "cpuPct": 105.8,
+            "rssMB": 280,
+            "heapMB": 59.7,
+            "served": 868747
+          },
+          {
+            "t": 19781,
+            "cpuPct": 102,
+            "rssMB": 280.8,
+            "heapMB": 85.7,
+            "served": 887439
+          },
+          {
+            "t": 20032,
+            "cpuPct": 104.2,
+            "rssMB": 280.8,
+            "heapMB": 76.6,
+            "served": 907049
+          },
+          {
+            "t": 20282,
+            "cpuPct": 104.1,
+            "rssMB": 282.6,
+            "heapMB": 70.4,
+            "served": 926541
+          },
+          {
+            "t": 20532,
+            "cpuPct": 103.3,
+            "rssMB": 282.6,
+            "heapMB": 108.3,
+            "served": 946223
+          },
+          {
+            "t": 20784,
+            "cpuPct": 110.6,
+            "rssMB": 281,
+            "heapMB": 26.8,
+            "served": 965758
+          },
+          {
+            "t": 21033,
+            "cpuPct": 102.7,
+            "rssMB": 283,
+            "heapMB": 56.5,
+            "served": 985128
+          }
+        ]
+      },
+      "loaderCpuMs": [
+        4844,
+        4888,
+        4851,
+        4851
+      ]
+    },
+    {
+      "mode": "no-cache",
+      "requests": 1000000,
+      "failed": 0,
+      "failures": [
+        {},
+        {},
+        {},
+        {}
+      ],
+      "wallMs": 227572,
+      "rps": 4394,
+      "latencyMs": {
+        "p50": 58.02,
+        "p90": 61.85,
+        "p99": 66.02,
+        "p999": 88.41
+      },
+      "hitsByLayer": {
+        "joined": 0
+      },
+      "dbQueries": 1000000,
+      "dbReads": 989848,
+      "dbWrites": 10152,
+      "readsServedWithoutDb": 0,
+      "server": {
+        "wallMs": 227574,
+        "served": 1000000,
+        "errors": 0,
+        "cpu": {
+          "userMs": 31700,
+          "systemMs": 18395,
+          "avgPctOfOneCore": 22,
+          "p95PctOfOneCore": 29.1,
+          "microsPerRequest": 50.1
+        },
+        "memory": {
+          "peakRssMB": 170.2,
+          "peakHeapMB": 62.6,
+          "endRssMB": 133.7
+        },
+        "db": {
+          "queries": 1000000,
+          "reads": 989848,
+          "writes": 10152,
+          "maxWaiting": 246
+        },
+        "hits": {
+          "joined": 0
+        },
+        "samples": [
+          {
+            "t": 250,
+            "cpuPct": 20.2,
+            "rssMB": 80.2,
+            "heapMB": 13.7,
+            "served": 761
+          },
+          {
+            "t": 501,
+            "cpuPct": 13.6,
+            "rssMB": 85.7,
+            "heapMB": 12.1,
+            "served": 1867
+          },
+          {
+            "t": 751,
+            "cpuPct": 20.1,
+            "rssMB": 85.8,
+            "heapMB": 15.7,
+            "served": 3006
+          },
+          {
+            "t": 1001,
+            "cpuPct": 21,
+            "rssMB": 85.8,
+            "heapMB": 13.2,
+            "served": 4140
+          },
+          {
+            "t": 1250,
+            "cpuPct": 35.7,
+            "rssMB": 85.8,
+            "heapMB": 10.5,
+            "served": 5253
+          },
+          {
+            "t": 1500,
+            "cpuPct": 56.7,
+            "rssMB": 86.4,
+            "heapMB": 13.2,
+            "served": 6356
+          },
+          {
+            "t": 1750,
+            "cpuPct": 24.9,
+            "rssMB": 86.5,
+            "heapMB": 14.8,
+            "served": 7378
+          },
+          {
+            "t": 2001,
+            "cpuPct": 22.5,
+            "rssMB": 87.9,
+            "heapMB": 15.9,
+            "served": 8500
+          },
+          {
+            "t": 2251,
+            "cpuPct": 29,
+            "rssMB": 93.7,
+            "heapMB": 12,
+            "served": 9616
+          },
+          {
+            "t": 2501,
+            "cpuPct": 47.7,
+            "rssMB": 98,
+            "heapMB": 19.7,
+            "served": 10689
+          },
+          {
+            "t": 2750,
+            "cpuPct": 30.2,
+            "rssMB": 100.3,
+            "heapMB": 16.1,
+            "served": 11831
+          },
+          {
+            "t": 3000,
+            "cpuPct": 11.9,
+            "rssMB": 100.3,
+            "heapMB": 12.5,
+            "served": 13032
+          },
+          {
+            "t": 3250,
+            "cpuPct": 18.1,
+            "rssMB": 100.3,
+            "heapMB": 20.5,
+            "served": 14158
+          },
+          {
+            "t": 3500,
+            "cpuPct": 29.7,
+            "rssMB": 100.4,
+            "heapMB": 16,
+            "served": 15233
+          },
+          {
+            "t": 3750,
+            "cpuPct": 25.5,
+            "rssMB": 100.4,
+            "heapMB": 11.7,
+            "served": 16344
+          },
+          {
+            "t": 4001,
+            "cpuPct": 20.4,
+            "rssMB": 100.4,
+            "heapMB": 19.7,
+            "served": 17475
+          },
+          {
+            "t": 4251,
+            "cpuPct": 27.3,
+            "rssMB": 100.5,
+            "heapMB": 15.4,
+            "served": 18575
+          },
+          {
+            "t": 4501,
+            "cpuPct": 29,
+            "rssMB": 100.5,
+            "heapMB": 11.3,
+            "served": 19702
+          },
+          {
+            "t": 4752,
+            "cpuPct": 20.3,
+            "rssMB": 100.5,
+            "heapMB": 19.2,
+            "served": 20822
+          },
+          {
+            "t": 5003,
+            "cpuPct": 20.2,
+            "rssMB": 100.5,
+            "heapMB": 15.3,
+            "served": 21976
+          },
+          {
+            "t": 5253,
+            "cpuPct": 28.8,
+            "rssMB": 100.5,
+            "heapMB": 11.1,
+            "served": 23087
+          },
+          {
+            "t": 5503,
+            "cpuPct": 29.9,
+            "rssMB": 100.5,
+            "heapMB": 19.1,
+            "served": 24223
+          },
+          {
+            "t": 5752,
+            "cpuPct": 26.6,
+            "rssMB": 100.5,
+            "heapMB": 14.7,
+            "served": 25311
+          },
+          {
+            "t": 6002,
+            "cpuPct": 13.3,
+            "rssMB": 100.5,
+            "heapMB": 10.7,
+            "served": 26469
+          },
+          {
+            "t": 6252,
+            "cpuPct": 19.4,
+            "rssMB": 100.5,
+            "heapMB": 18.9,
+            "served": 27619
+          },
+          {
+            "t": 6503,
+            "cpuPct": 33.6,
+            "rssMB": 100.5,
+            "heapMB": 14.7,
+            "served": 28745
+          },
+          {
+            "t": 6753,
+            "cpuPct": 20.8,
+            "rssMB": 100.5,
+            "heapMB": 22.6,
+            "served": 29857
+          },
+          {
+            "t": 7003,
+            "cpuPct": 24.9,
+            "rssMB": 100.5,
+            "heapMB": 18.4,
+            "served": 30975
+          },
+          {
+            "t": 7252,
+            "cpuPct": 25.8,
+            "rssMB": 100.5,
+            "heapMB": 13.9,
+            "served": 32045
+          },
+          {
+            "t": 7502,
+            "cpuPct": 27.3,
+            "rssMB": 100.5,
+            "heapMB": 21.7,
+            "served": 33148
+          },
+          {
+            "t": 7753,
+            "cpuPct": 26.7,
+            "rssMB": 100.5,
+            "heapMB": 17.4,
+            "served": 34246
+          },
+          {
+            "t": 8002,
+            "cpuPct": 25.4,
+            "rssMB": 100.5,
+            "heapMB": 13.2,
+            "served": 35355
+          },
+          {
+            "t": 8252,
+            "cpuPct": 21.3,
+            "rssMB": 100.5,
+            "heapMB": 21.2,
+            "served": 36489
+          },
+          {
+            "t": 8502,
+            "cpuPct": 24.8,
+            "rssMB": 100.5,
+            "heapMB": 17,
+            "served": 37603
+          },
+          {
+            "t": 8753,
+            "cpuPct": 7.1,
+            "rssMB": 100.5,
+            "heapMB": 12.8,
+            "served": 38716
+          },
+          {
+            "t": 9003,
+            "cpuPct": 7.2,
+            "rssMB": 100.1,
+            "heapMB": 20.7,
+            "served": 39849
+          },
+          {
+            "t": 9253,
+            "cpuPct": 16.9,
+            "rssMB": 100.1,
+            "heapMB": 16.6,
+            "served": 40968
+          },
+          {
+            "t": 9504,
+            "cpuPct": 27.1,
+            "rssMB": 100.1,
+            "heapMB": 12.1,
+            "served": 42050
+          },
+          {
+            "t": 9754,
+            "cpuPct": 10.8,
+            "rssMB": 100.1,
+            "heapMB": 20.5,
+            "served": 43241
+          },
+          {
+            "t": 10004,
+            "cpuPct": 22.3,
+            "rssMB": 100.1,
+            "heapMB": 16.4,
+            "served": 44370
+          },
+          {
+            "t": 10254,
+            "cpuPct": 26.3,
+            "rssMB": 102.8,
+            "heapMB": 10.7,
+            "served": 45499
+          },
+          {
+            "t": 10503,
+            "cpuPct": 8.5,
+            "rssMB": 102.8,
+            "heapMB": 18.7,
+            "served": 46622
+          },
+          {
+            "t": 10753,
+            "cpuPct": 13.7,
+            "rssMB": 106.9,
+            "heapMB": 26.5,
+            "served": 47730
+          },
+          {
+            "t": 11003,
+            "cpuPct": 26.8,
+            "rssMB": 113.7,
+            "heapMB": 34.1,
+            "served": 48802
+          },
+          {
+            "t": 11253,
+            "cpuPct": 22.3,
+            "rssMB": 114.4,
+            "heapMB": 17.4,
+            "served": 49915
+          },
+          {
+            "t": 11504,
+            "cpuPct": 25.9,
+            "rssMB": 117.7,
+            "heapMB": 24.9,
+            "served": 50983
+          },
+          {
+            "t": 11755,
+            "cpuPct": 27.3,
+            "rssMB": 124.9,
+            "heapMB": 32.6,
+            "served": 52070
+          },
+          {
+            "t": 12006,
+            "cpuPct": 20.4,
+            "rssMB": 127.1,
+            "heapMB": 15.8,
+            "served": 53183
+          },
+          {
+            "t": 12256,
+            "cpuPct": 13,
+            "rssMB": 126.4,
+            "heapMB": 23.7,
+            "served": 54304
+          },
+          {
+            "t": 12505,
+            "cpuPct": 12.6,
+            "rssMB": 124.6,
+            "heapMB": 31.7,
+            "served": 55431
+          },
+          {
+            "t": 12756,
+            "cpuPct": 28,
+            "rssMB": 124.6,
+            "heapMB": 14.2,
+            "served": 56469
+          },
+          {
+            "t": 13005,
+            "cpuPct": 27.8,
+            "rssMB": 124.5,
+            "heapMB": 21.6,
+            "served": 57516
+          },
+          {
+            "t": 13256,
+            "cpuPct": 20.4,
+            "rssMB": 124.5,
+            "heapMB": 29.6,
+            "served": 58656
+          },
+          {
+            "t": 13507,
+            "cpuPct": 28.1,
+            "rssMB": 124.5,
+            "heapMB": 12.6,
+            "served": 59762
+          },
+          {
+            "t": 13757,
+            "cpuPct": 27.5,
+            "rssMB": 124.5,
+            "heapMB": 20,
+            "served": 60805
+          },
+          {
+            "t": 14008,
+            "cpuPct": 25.3,
+            "rssMB": 124.5,
+            "heapMB": 27.6,
+            "served": 61881
+          },
+          {
+            "t": 14258,
+            "cpuPct": 22.2,
+            "rssMB": 117.8,
+            "heapMB": 10.4,
+            "served": 62975
+          },
+          {
+            "t": 14508,
+            "cpuPct": 23.7,
+            "rssMB": 117.8,
+            "heapMB": 17.9,
+            "served": 64025
+          },
+          {
+            "t": 14759,
+            "cpuPct": 20.6,
+            "rssMB": 117.8,
+            "heapMB": 25.8,
+            "served": 65149
+          },
+          {
+            "t": 15009,
+            "cpuPct": 24.3,
+            "rssMB": 117.8,
+            "heapMB": 33.4,
+            "served": 66227
+          },
+          {
+            "t": 15260,
+            "cpuPct": 18.1,
+            "rssMB": 117.8,
+            "heapMB": 16.8,
+            "served": 67385
+          },
+          {
+            "t": 15510,
+            "cpuPct": 22,
+            "rssMB": 117.8,
+            "heapMB": 24.8,
+            "served": 68525
+          },
+          {
+            "t": 15759,
+            "cpuPct": 26.8,
+            "rssMB": 117.8,
+            "heapMB": 32.2,
+            "served": 69573
+          },
+          {
+            "t": 16009,
+            "cpuPct": 25.2,
+            "rssMB": 117.8,
+            "heapMB": 14.9,
+            "served": 70648
+          },
+          {
+            "t": 16260,
+            "cpuPct": 25.5,
+            "rssMB": 117.8,
+            "heapMB": 22.4,
+            "served": 71716
+          },
+          {
+            "t": 16510,
+            "cpuPct": 21.3,
+            "rssMB": 117.8,
+            "heapMB": 30.3,
+            "served": 72836
+          },
+          {
+            "t": 16759,
+            "cpuPct": 29.6,
+            "rssMB": 117.8,
+            "heapMB": 13.1,
+            "served": 73912
+          },
+          {
+            "t": 17010,
+            "cpuPct": 29.3,
+            "rssMB": 117.8,
+            "heapMB": 20.6,
+            "served": 74977
+          },
+          {
+            "t": 17259,
+            "cpuPct": 28.3,
+            "rssMB": 117.8,
+            "heapMB": 28.1,
+            "served": 76038
+          },
+          {
+            "t": 17510,
+            "cpuPct": 20.3,
+            "rssMB": 117.8,
+            "heapMB": 11.5,
+            "served": 77196
+          },
+          {
+            "t": 17760,
+            "cpuPct": 28.6,
+            "rssMB": 117.8,
+            "heapMB": 19.4,
+            "served": 78322
+          },
+          {
+            "t": 18010,
+            "cpuPct": 29.4,
+            "rssMB": 117.8,
+            "heapMB": 27.2,
+            "served": 79428
+          },
+          {
+            "t": 18261,
+            "cpuPct": 10.4,
+            "rssMB": 117.8,
+            "heapMB": 35.2,
+            "served": 80553
+          },
+          {
+            "t": 18511,
+            "cpuPct": 14,
+            "rssMB": 117.8,
+            "heapMB": 18.7,
+            "served": 81745
+          },
+          {
+            "t": 18761,
+            "cpuPct": 25.3,
+            "rssMB": 117.8,
+            "heapMB": 26.3,
+            "served": 82821
+          },
+          {
+            "t": 19011,
+            "cpuPct": 28.3,
+            "rssMB": 117.8,
+            "heapMB": 33.7,
+            "served": 83866
+          },
+          {
+            "t": 19262,
+            "cpuPct": 25.5,
+            "rssMB": 117.8,
+            "heapMB": 16.4,
+            "served": 84936
+          },
+          {
+            "t": 19513,
+            "cpuPct": 21.8,
+            "rssMB": 117.8,
+            "heapMB": 24.4,
+            "served": 86069
+          },
+          {
+            "t": 19762,
+            "cpuPct": 21,
+            "rssMB": 117.8,
+            "heapMB": 32.1,
+            "served": 87159
+          },
+          {
+            "t": 20013,
+            "cpuPct": 27.8,
+            "rssMB": 117.8,
+            "heapMB": 14.9,
+            "served": 88241
+          },
+          {
+            "t": 20263,
+            "cpuPct": 27.9,
+            "rssMB": 117.8,
+            "heapMB": 22.4,
+            "served": 89302
+          },
+          {
+            "t": 20512,
+            "cpuPct": 24.1,
+            "rssMB": 117.8,
+            "heapMB": 30.2,
+            "served": 90397
+          },
+          {
+            "t": 20763,
+            "cpuPct": 19.8,
+            "rssMB": 117.8,
+            "heapMB": 13.2,
+            "served": 91512
+          },
+          {
+            "t": 21013,
+            "cpuPct": 26.8,
+            "rssMB": 117.8,
+            "heapMB": 20.9,
+            "served": 92608
+          },
+          {
+            "t": 21262,
+            "cpuPct": 17.9,
+            "rssMB": 117.8,
+            "heapMB": 29,
+            "served": 93748
+          },
+          {
+            "t": 21512,
+            "cpuPct": 28,
+            "rssMB": 117.8,
+            "heapMB": 11.7,
+            "served": 94829
+          },
+          {
+            "t": 21762,
+            "cpuPct": 10.2,
+            "rssMB": 117.8,
+            "heapMB": 19.7,
+            "served": 95964
+          },
+          {
+            "t": 22013,
+            "cpuPct": 12.3,
+            "rssMB": 117.8,
+            "heapMB": 27.8,
+            "served": 97099
+          },
+          {
+            "t": 22263,
+            "cpuPct": 28.1,
+            "rssMB": 117.8,
+            "heapMB": 35.2,
+            "served": 98152
+          },
+          {
+            "t": 22514,
+            "cpuPct": 28.4,
+            "rssMB": 117.8,
+            "heapMB": 17.7,
+            "served": 99188
+          },
+          {
+            "t": 22764,
+            "cpuPct": 19.4,
+            "rssMB": 117.8,
+            "heapMB": 25.8,
+            "served": 100346
+          },
+          {
+            "t": 23014,
+            "cpuPct": 8.4,
+            "rssMB": 117.8,
+            "heapMB": 32.8,
+            "served": 101326
+          },
+          {
+            "t": 23264,
+            "cpuPct": 6.7,
+            "rssMB": 117.8,
+            "heapMB": 15.9,
+            "served": 102453
+          },
+          {
+            "t": 23515,
+            "cpuPct": 11.1,
+            "rssMB": 117.8,
+            "heapMB": 24,
+            "served": 103605
+          },
+          {
+            "t": 23764,
+            "cpuPct": 17.9,
+            "rssMB": 117.8,
+            "heapMB": 31.9,
+            "served": 104727
+          },
+          {
+            "t": 24015,
+            "cpuPct": 25.6,
+            "rssMB": 117.8,
+            "heapMB": 14.5,
+            "served": 105786
+          },
+          {
+            "t": 24264,
+            "cpuPct": 16.6,
+            "rssMB": 117.8,
+            "heapMB": 22.8,
+            "served": 106960
+          },
+          {
+            "t": 24514,
+            "cpuPct": 23.4,
+            "rssMB": 117.8,
+            "heapMB": 30.7,
+            "served": 108075
+          },
+          {
+            "t": 24765,
+            "cpuPct": 14.9,
+            "rssMB": 117.8,
+            "heapMB": 14,
+            "served": 109233
+          },
+          {
+            "t": 25014,
+            "cpuPct": 25.5,
+            "rssMB": 117.8,
+            "heapMB": 21.7,
+            "served": 110322
+          },
+          {
+            "t": 25265,
+            "cpuPct": 24.8,
+            "rssMB": 117.8,
+            "heapMB": 29.6,
+            "served": 111440
+          },
+          {
+            "t": 25514,
+            "cpuPct": 30,
+            "rssMB": 117.8,
+            "heapMB": 12.4,
+            "served": 112533
+          },
+          {
+            "t": 25764,
+            "cpuPct": 20.4,
+            "rssMB": 117.8,
+            "heapMB": 20.2,
+            "served": 113638
+          },
+          {
+            "t": 26015,
+            "cpuPct": 14.9,
+            "rssMB": 117.8,
+            "heapMB": 28.2,
+            "served": 114762
+          },
+          {
+            "t": 26265,
+            "cpuPct": 17.8,
+            "rssMB": 117.8,
+            "heapMB": 11.4,
+            "served": 115915
+          },
+          {
+            "t": 26514,
+            "cpuPct": 27.3,
+            "rssMB": 117.8,
+            "heapMB": 18.7,
+            "served": 116943
+          },
+          {
+            "t": 26765,
+            "cpuPct": 25.3,
+            "rssMB": 117.8,
+            "heapMB": 26.5,
+            "served": 118041
+          },
+          {
+            "t": 27015,
+            "cpuPct": 16.3,
+            "rssMB": 117.8,
+            "heapMB": 34.6,
+            "served": 119191
+          },
+          {
+            "t": 27264,
+            "cpuPct": 7.5,
+            "rssMB": 117.8,
+            "heapMB": 17.6,
+            "served": 120307
+          },
+          {
+            "t": 27514,
+            "cpuPct": 13.6,
+            "rssMB": 117.8,
+            "heapMB": 25.8,
+            "served": 121467
+          },
+          {
+            "t": 27765,
+            "cpuPct": 27.3,
+            "rssMB": 117.8,
+            "heapMB": 33.4,
+            "served": 122547
+          },
+          {
+            "t": 28016,
+            "cpuPct": 20,
+            "rssMB": 117.8,
+            "heapMB": 16.5,
+            "served": 123677
+          },
+          {
+            "t": 28266,
+            "cpuPct": 27.9,
+            "rssMB": 117.8,
+            "heapMB": 24.3,
+            "served": 124779
+          },
+          {
+            "t": 28515,
+            "cpuPct": 29.1,
+            "rssMB": 117.8,
+            "heapMB": 32,
+            "served": 125866
+          },
+          {
+            "t": 28766,
+            "cpuPct": 30.1,
+            "rssMB": 117.8,
+            "heapMB": 14.8,
+            "served": 126944
+          },
+          {
+            "t": 29016,
+            "cpuPct": 19.7,
+            "rssMB": 117.8,
+            "heapMB": 22.7,
+            "served": 128062
+          },
+          {
+            "t": 29266,
+            "cpuPct": 23.1,
+            "rssMB": 117.8,
+            "heapMB": 30.6,
+            "served": 129185
+          },
+          {
+            "t": 29516,
+            "cpuPct": 30.9,
+            "rssMB": 117.8,
+            "heapMB": 13.5,
+            "served": 130290
+          },
+          {
+            "t": 29765,
+            "cpuPct": 27,
+            "rssMB": 117.8,
+            "heapMB": 21.1,
+            "served": 131369
+          },
+          {
+            "t": 30016,
+            "cpuPct": 20.1,
+            "rssMB": 117.8,
+            "heapMB": 29,
+            "served": 132474
+          },
+          {
+            "t": 30266,
+            "cpuPct": 25.5,
+            "rssMB": 117.8,
+            "heapMB": 11.9,
+            "served": 133584
+          },
+          {
+            "t": 30516,
+            "cpuPct": 17,
+            "rssMB": 117.8,
+            "heapMB": 20.1,
+            "served": 134747
+          },
+          {
+            "t": 30766,
+            "cpuPct": 27.2,
+            "rssMB": 117.8,
+            "heapMB": 27.5,
+            "served": 135788
+          },
+          {
+            "t": 31016,
+            "cpuPct": 23,
+            "rssMB": 117.8,
+            "heapMB": 35.7,
+            "served": 136950
+          },
+          {
+            "t": 31267,
+            "cpuPct": 25.3,
+            "rssMB": 117.8,
+            "heapMB": 18.5,
+            "served": 138036
+          },
+          {
+            "t": 31517,
+            "cpuPct": 29.3,
+            "rssMB": 117.8,
+            "heapMB": 26.2,
+            "served": 139123
+          },
+          {
+            "t": 31766,
+            "cpuPct": 27.3,
+            "rssMB": 117.8,
+            "heapMB": 33.7,
+            "served": 140188
+          },
+          {
+            "t": 32017,
+            "cpuPct": 26.2,
+            "rssMB": 117.8,
+            "heapMB": 17,
+            "served": 141342
+          },
+          {
+            "t": 32267,
+            "cpuPct": 20.8,
+            "rssMB": 117.8,
+            "heapMB": 24.7,
+            "served": 142443
+          },
+          {
+            "t": 32517,
+            "cpuPct": 26.6,
+            "rssMB": 117.8,
+            "heapMB": 32.3,
+            "served": 143509
+          },
+          {
+            "t": 32767,
+            "cpuPct": 28.8,
+            "rssMB": 117.8,
+            "heapMB": 15.1,
+            "served": 144599
+          },
+          {
+            "t": 33017,
+            "cpuPct": 27.3,
+            "rssMB": 117.8,
+            "heapMB": 22.7,
+            "served": 145667
+          },
+          {
+            "t": 33266,
+            "cpuPct": 20,
+            "rssMB": 117.8,
+            "heapMB": 30.7,
+            "served": 146800
+          },
+          {
+            "t": 33517,
+            "cpuPct": 17.2,
+            "rssMB": 117.8,
+            "heapMB": 14.1,
+            "served": 147975
+          },
+          {
+            "t": 33766,
+            "cpuPct": 27.6,
+            "rssMB": 117.8,
+            "heapMB": 21.5,
+            "served": 149019
+          },
+          {
+            "t": 34016,
+            "cpuPct": 28.4,
+            "rssMB": 117.8,
+            "heapMB": 29.3,
+            "served": 150118
+          },
+          {
+            "t": 34267,
+            "cpuPct": 22.1,
+            "rssMB": 117.8,
+            "heapMB": 12.3,
+            "served": 151234
+          },
+          {
+            "t": 34517,
+            "cpuPct": 17.9,
+            "rssMB": 117.8,
+            "heapMB": 20.1,
+            "served": 152342
+          },
+          {
+            "t": 34767,
+            "cpuPct": 7.3,
+            "rssMB": 117.5,
+            "heapMB": 28,
+            "served": 153458
+          },
+          {
+            "t": 35019,
+            "cpuPct": 18.2,
+            "rssMB": 107.4,
+            "heapMB": 11.1,
+            "served": 154585
+          },
+          {
+            "t": 35269,
+            "cpuPct": 19.9,
+            "rssMB": 109.4,
+            "heapMB": 19.2,
+            "served": 155723
+          },
+          {
+            "t": 35520,
+            "cpuPct": 22.5,
+            "rssMB": 109.5,
+            "heapMB": 27.1,
+            "served": 156842
+          },
+          {
+            "t": 35770,
+            "cpuPct": 23.6,
+            "rssMB": 109.5,
+            "heapMB": 34.7,
+            "served": 157913
+          },
+          {
+            "t": 36020,
+            "cpuPct": 24.8,
+            "rssMB": 109.6,
+            "heapMB": 17.4,
+            "served": 158996
+          },
+          {
+            "t": 36270,
+            "cpuPct": 20.3,
+            "rssMB": 109.6,
+            "heapMB": 25.6,
+            "served": 160154
+          },
+          {
+            "t": 36520,
+            "cpuPct": 14.9,
+            "rssMB": 109.6,
+            "heapMB": 33.8,
+            "served": 161313
+          },
+          {
+            "t": 36769,
+            "cpuPct": 26.4,
+            "rssMB": 109.7,
+            "heapMB": 16.6,
+            "served": 162420
+          },
+          {
+            "t": 37020,
+            "cpuPct": 7.5,
+            "rssMB": 109.7,
+            "heapMB": 24.6,
+            "served": 163541
+          },
+          {
+            "t": 37270,
+            "cpuPct": 10.9,
+            "rssMB": 109.8,
+            "heapMB": 33.1,
+            "served": 164741
+          },
+          {
+            "t": 37521,
+            "cpuPct": 24.2,
+            "rssMB": 109.8,
+            "heapMB": 15.9,
+            "served": 165835
+          },
+          {
+            "t": 37771,
+            "cpuPct": 27,
+            "rssMB": 109.8,
+            "heapMB": 23.4,
+            "served": 166901
+          },
+          {
+            "t": 38020,
+            "cpuPct": 28.5,
+            "rssMB": 109.8,
+            "heapMB": 30.9,
+            "served": 167960
+          },
+          {
+            "t": 38271,
+            "cpuPct": 23,
+            "rssMB": 109.8,
+            "heapMB": 13.9,
+            "served": 169073
+          },
+          {
+            "t": 38521,
+            "cpuPct": 24.3,
+            "rssMB": 109.8,
+            "heapMB": 21.5,
+            "served": 170142
+          },
+          {
+            "t": 38772,
+            "cpuPct": 27.2,
+            "rssMB": 109.8,
+            "heapMB": 29,
+            "served": 171206
+          },
+          {
+            "t": 39022,
+            "cpuPct": 28.5,
+            "rssMB": 109.8,
+            "heapMB": 11.6,
+            "served": 172267
+          },
+          {
+            "t": 39273,
+            "cpuPct": 24,
+            "rssMB": 109.8,
+            "heapMB": 19.3,
+            "served": 173352
+          },
+          {
+            "t": 39522,
+            "cpuPct": 14.6,
+            "rssMB": 109.9,
+            "heapMB": 27.4,
+            "served": 174506
+          },
+          {
+            "t": 39773,
+            "cpuPct": 20.6,
+            "rssMB": 109.9,
+            "heapMB": 35.2,
+            "served": 175601
+          },
+          {
+            "t": 40023,
+            "cpuPct": 28.4,
+            "rssMB": 109.9,
+            "heapMB": 17.9,
+            "served": 176679
+          },
+          {
+            "t": 40273,
+            "cpuPct": 20.1,
+            "rssMB": 109.9,
+            "heapMB": 25.7,
+            "served": 177792
+          },
+          {
+            "t": 40524,
+            "cpuPct": 16.5,
+            "rssMB": 109.9,
+            "heapMB": 33.8,
+            "served": 178935
+          },
+          {
+            "t": 40773,
+            "cpuPct": 19.6,
+            "rssMB": 110,
+            "heapMB": 17.2,
+            "served": 180108
+          },
+          {
+            "t": 41023,
+            "cpuPct": 12.2,
+            "rssMB": 109.9,
+            "heapMB": 25.1,
+            "served": 181229
+          },
+          {
+            "t": 41273,
+            "cpuPct": 8.5,
+            "rssMB": 109.9,
+            "heapMB": 33.2,
+            "served": 182379
+          },
+          {
+            "t": 41524,
+            "cpuPct": 16.6,
+            "rssMB": 110,
+            "heapMB": 16.5,
+            "served": 183522
+          },
+          {
+            "t": 41774,
+            "cpuPct": 24.3,
+            "rssMB": 110,
+            "heapMB": 24.1,
+            "served": 184601
+          },
+          {
+            "t": 42024,
+            "cpuPct": 19,
+            "rssMB": 110,
+            "heapMB": 31.9,
+            "served": 185704
+          },
+          {
+            "t": 42275,
+            "cpuPct": 28.4,
+            "rssMB": 110,
+            "heapMB": 14.4,
+            "served": 186743
+          },
+          {
+            "t": 42525,
+            "cpuPct": 17.9,
+            "rssMB": 110,
+            "heapMB": 22.4,
+            "served": 187881
+          },
+          {
+            "t": 42775,
+            "cpuPct": 17.8,
+            "rssMB": 110,
+            "heapMB": 30.6,
+            "served": 189043
+          },
+          {
+            "t": 43025,
+            "cpuPct": 29.6,
+            "rssMB": 110,
+            "heapMB": 13.1,
+            "served": 190087
+          },
+          {
+            "t": 43276,
+            "cpuPct": 29.4,
+            "rssMB": 110,
+            "heapMB": 20.7,
+            "served": 191170
+          },
+          {
+            "t": 43525,
+            "cpuPct": 21,
+            "rssMB": 110,
+            "heapMB": 28.6,
+            "served": 192277
+          },
+          {
+            "t": 43776,
+            "cpuPct": 9.5,
+            "rssMB": 110,
+            "heapMB": 11.9,
+            "served": 193440
+          },
+          {
+            "t": 44026,
+            "cpuPct": 8,
+            "rssMB": 110,
+            "heapMB": 20,
+            "served": 194579
+          },
+          {
+            "t": 44277,
+            "cpuPct": 22.5,
+            "rssMB": 110,
+            "heapMB": 27.8,
+            "served": 195681
+          },
+          {
+            "t": 44526,
+            "cpuPct": 20.1,
+            "rssMB": 110,
+            "heapMB": 35.2,
+            "served": 196739
+          },
+          {
+            "t": 44777,
+            "cpuPct": 16.8,
+            "rssMB": 110,
+            "heapMB": 18.6,
+            "served": 197910
+          },
+          {
+            "t": 45026,
+            "cpuPct": 20.6,
+            "rssMB": 110,
+            "heapMB": 25.8,
+            "served": 198930
+          },
+          {
+            "t": 45277,
+            "cpuPct": 24.6,
+            "rssMB": 110,
+            "heapMB": 33.4,
+            "served": 200001
+          },
+          {
+            "t": 45526,
+            "cpuPct": 23.4,
+            "rssMB": 110,
+            "heapMB": 16,
+            "served": 201064
+          },
+          {
+            "t": 45777,
+            "cpuPct": 13.6,
+            "rssMB": 110,
+            "heapMB": 24,
+            "served": 202191
+          },
+          {
+            "t": 46028,
+            "cpuPct": 24,
+            "rssMB": 110,
+            "heapMB": 31.7,
+            "served": 203288
+          },
+          {
+            "t": 46277,
+            "cpuPct": 41.5,
+            "rssMB": 121,
+            "heapMB": 12.5,
+            "served": 204330
+          },
+          {
+            "t": 46528,
+            "cpuPct": 28.4,
+            "rssMB": 121,
+            "heapMB": 20,
+            "served": 205387
+          },
+          {
+            "t": 46778,
+            "cpuPct": 19.6,
+            "rssMB": 121,
+            "heapMB": 28,
+            "served": 206525
+          },
+          {
+            "t": 47028,
+            "cpuPct": 26.5,
+            "rssMB": 121.1,
+            "heapMB": 35.5,
+            "served": 207584
+          },
+          {
+            "t": 47278,
+            "cpuPct": 20.8,
+            "rssMB": 128.5,
+            "heapMB": 43.4,
+            "served": 208700
+          },
+          {
+            "t": 47528,
+            "cpuPct": 28.4,
+            "rssMB": 135.7,
+            "heapMB": 50.9,
+            "served": 209763
+          },
+          {
+            "t": 47778,
+            "cpuPct": 17.7,
+            "rssMB": 143.3,
+            "heapMB": 58.9,
+            "served": 210893
+          },
+          {
+            "t": 48027,
+            "cpuPct": 29.2,
+            "rssMB": 145.2,
+            "heapMB": 16.5,
+            "served": 211986
+          },
+          {
+            "t": 48278,
+            "cpuPct": 25.2,
+            "rssMB": 145.2,
+            "heapMB": 24,
+            "served": 213047
+          },
+          {
+            "t": 48529,
+            "cpuPct": 28.9,
+            "rssMB": 145.2,
+            "heapMB": 31.6,
+            "served": 214125
+          },
+          {
+            "t": 48778,
+            "cpuPct": 15.2,
+            "rssMB": 150.2,
+            "heapMB": 39.7,
+            "served": 215279
+          },
+          {
+            "t": 49029,
+            "cpuPct": 26.2,
+            "rssMB": 157.5,
+            "heapMB": 47.5,
+            "served": 216373
+          },
+          {
+            "t": 49279,
+            "cpuPct": 26.5,
+            "rssMB": 164.7,
+            "heapMB": 55.2,
+            "served": 217467
+          },
+          {
+            "t": 49528,
+            "cpuPct": 31.3,
+            "rssMB": 170.2,
+            "heapMB": 12.6,
+            "served": 218532
+          },
+          {
+            "t": 49780,
+            "cpuPct": 19.8,
+            "rssMB": 170.2,
+            "heapMB": 20.5,
+            "served": 219657
+          },
+          {
+            "t": 50030,
+            "cpuPct": 25.2,
+            "rssMB": 170.2,
+            "heapMB": 27.7,
+            "served": 220672
+          },
+          {
+            "t": 50279,
+            "cpuPct": 25.3,
+            "rssMB": 170.2,
+            "heapMB": 35.2,
+            "served": 221728
+          },
+          {
+            "t": 50530,
+            "cpuPct": 26.8,
+            "rssMB": 170.2,
+            "heapMB": 42.6,
+            "served": 222781
+          },
+          {
+            "t": 50780,
+            "cpuPct": 19.5,
+            "rssMB": 170.2,
+            "heapMB": 50.6,
+            "served": 223904
+          },
+          {
+            "t": 51031,
+            "cpuPct": 22.9,
+            "rssMB": 170.2,
+            "heapMB": 58.3,
+            "served": 224999
+          },
+          {
+            "t": 51281,
+            "cpuPct": 27.6,
+            "rssMB": 170.2,
+            "heapMB": 15.6,
+            "served": 226089
+          },
+          {
+            "t": 51530,
+            "cpuPct": 23.1,
+            "rssMB": 170.2,
+            "heapMB": 23.4,
+            "served": 227189
+          },
+          {
+            "t": 51781,
+            "cpuPct": 16.8,
+            "rssMB": 170.2,
+            "heapMB": 31.5,
+            "served": 228330
+          },
+          {
+            "t": 52031,
+            "cpuPct": 20.2,
+            "rssMB": 170.2,
+            "heapMB": 39.3,
+            "served": 229445
+          },
+          {
+            "t": 52281,
+            "cpuPct": 28.6,
+            "rssMB": 170.2,
+            "heapMB": 47,
+            "served": 230532
+          },
+          {
+            "t": 52531,
+            "cpuPct": 26.5,
+            "rssMB": 170.2,
+            "heapMB": 54.7,
+            "served": 231615
+          },
+          {
+            "t": 52781,
+            "cpuPct": 27.8,
+            "rssMB": 170.2,
+            "heapMB": 12,
+            "served": 232720
+          },
+          {
+            "t": 53032,
+            "cpuPct": 22.5,
+            "rssMB": 170.2,
+            "heapMB": 19.6,
+            "served": 233790
+          },
+          {
+            "t": 53282,
+            "cpuPct": 27.1,
+            "rssMB": 170.2,
+            "heapMB": 27.3,
+            "served": 234878
+          },
+          {
+            "t": 53532,
+            "cpuPct": 27.2,
+            "rssMB": 170.2,
+            "heapMB": 34.7,
+            "served": 235923
+          },
+          {
+            "t": 53782,
+            "cpuPct": 28,
+            "rssMB": 170.2,
+            "heapMB": 42.2,
+            "served": 236992
+          },
+          {
+            "t": 54033,
+            "cpuPct": 17.9,
+            "rssMB": 170.2,
+            "heapMB": 50.3,
+            "served": 238138
+          },
+          {
+            "t": 54283,
+            "cpuPct": 24.2,
+            "rssMB": 165.7,
+            "heapMB": 58.1,
+            "served": 239240
+          },
+          {
+            "t": 54534,
+            "cpuPct": 24.5,
+            "rssMB": 165.7,
+            "heapMB": 15.1,
+            "served": 240291
+          },
+          {
+            "t": 54784,
+            "cpuPct": 13,
+            "rssMB": 165.7,
+            "heapMB": 23.2,
+            "served": 241442
+          },
+          {
+            "t": 55034,
+            "cpuPct": 17.7,
+            "rssMB": 165.7,
+            "heapMB": 31.2,
+            "served": 242574
+          },
+          {
+            "t": 55285,
+            "cpuPct": 25,
+            "rssMB": 165.7,
+            "heapMB": 38.7,
+            "served": 243637
+          },
+          {
+            "t": 55534,
+            "cpuPct": 25.4,
+            "rssMB": 165.7,
+            "heapMB": 46,
+            "served": 244659
+          },
+          {
+            "t": 55784,
+            "cpuPct": 26.1,
+            "rssMB": 165.7,
+            "heapMB": 53.4,
+            "served": 245717
+          },
+          {
+            "t": 56035,
+            "cpuPct": 21.1,
+            "rssMB": 165.8,
+            "heapMB": 11.1,
+            "served": 246865
+          },
+          {
+            "t": 56284,
+            "cpuPct": 26.9,
+            "rssMB": 165.8,
+            "heapMB": 18.8,
+            "served": 247957
+          },
+          {
+            "t": 56535,
+            "cpuPct": 26.2,
+            "rssMB": 165.8,
+            "heapMB": 26.5,
+            "served": 249046
+          },
+          {
+            "t": 56785,
+            "cpuPct": 27.9,
+            "rssMB": 165.8,
+            "heapMB": 34.2,
+            "served": 250127
+          },
+          {
+            "t": 57035,
+            "cpuPct": 19.5,
+            "rssMB": 165.8,
+            "heapMB": 42.2,
+            "served": 251256
+          },
+          {
+            "t": 57286,
+            "cpuPct": 26.9,
+            "rssMB": 165.8,
+            "heapMB": 49.6,
+            "served": 252309
+          },
+          {
+            "t": 57537,
+            "cpuPct": 28.4,
+            "rssMB": 165.8,
+            "heapMB": 57.2,
+            "served": 253386
+          },
+          {
+            "t": 57787,
+            "cpuPct": 25.2,
+            "rssMB": 165.8,
+            "heapMB": 14.4,
+            "served": 254469
+          },
+          {
+            "t": 58037,
+            "cpuPct": 14.9,
+            "rssMB": 165.8,
+            "heapMB": 22.8,
+            "served": 255649
+          },
+          {
+            "t": 58287,
+            "cpuPct": 25.4,
+            "rssMB": 165.8,
+            "heapMB": 30.3,
+            "served": 256710
+          },
+          {
+            "t": 58537,
+            "cpuPct": 25.6,
+            "rssMB": 165.8,
+            "heapMB": 38.1,
+            "served": 257822
+          },
+          {
+            "t": 58788,
+            "cpuPct": 28.2,
+            "rssMB": 165.8,
+            "heapMB": 45.6,
+            "served": 258887
+          },
+          {
+            "t": 59038,
+            "cpuPct": 25.6,
+            "rssMB": 165.8,
+            "heapMB": 53.5,
+            "served": 259994
+          },
+          {
+            "t": 59288,
+            "cpuPct": 21.4,
+            "rssMB": 165.8,
+            "heapMB": 61.4,
+            "served": 261111
+          },
+          {
+            "t": 59537,
+            "cpuPct": 26.5,
+            "rssMB": 165.9,
+            "heapMB": 18.5,
+            "served": 262186
+          },
+          {
+            "t": 59787,
+            "cpuPct": 25.1,
+            "rssMB": 165.9,
+            "heapMB": 26,
+            "served": 263248
+          },
+          {
+            "t": 60038,
+            "cpuPct": 28.6,
+            "rssMB": 165.9,
+            "heapMB": 33.8,
+            "served": 264344
+          },
+          {
+            "t": 60288,
+            "cpuPct": 19.2,
+            "rssMB": 165.9,
+            "heapMB": 41.6,
+            "served": 265460
+          },
+          {
+            "t": 60539,
+            "cpuPct": 25.7,
+            "rssMB": 165.9,
+            "heapMB": 49.2,
+            "served": 266523
+          },
+          {
+            "t": 60789,
+            "cpuPct": 26.3,
+            "rssMB": 165.9,
+            "heapMB": 56.7,
+            "served": 267583
+          },
+          {
+            "t": 61039,
+            "cpuPct": 16.3,
+            "rssMB": 165.8,
+            "heapMB": 14.5,
+            "served": 268763
+          },
+          {
+            "t": 61292,
+            "cpuPct": 19.6,
+            "rssMB": 165.8,
+            "heapMB": 22.1,
+            "served": 269852
+          },
+          {
+            "t": 61543,
+            "cpuPct": 15.7,
+            "rssMB": 165.8,
+            "heapMB": 30.1,
+            "served": 270967
+          },
+          {
+            "t": 61793,
+            "cpuPct": 24.6,
+            "rssMB": 165.8,
+            "heapMB": 37.9,
+            "served": 272068
+          },
+          {
+            "t": 62044,
+            "cpuPct": 27.6,
+            "rssMB": 165.8,
+            "heapMB": 45.7,
+            "served": 273170
+          },
+          {
+            "t": 62294,
+            "cpuPct": 21,
+            "rssMB": 165.8,
+            "heapMB": 53.7,
+            "served": 274307
+          },
+          {
+            "t": 62545,
+            "cpuPct": 26.9,
+            "rssMB": 165.8,
+            "heapMB": 61.4,
+            "served": 275392
+          },
+          {
+            "t": 62795,
+            "cpuPct": 29.8,
+            "rssMB": 165.8,
+            "heapMB": 18.7,
+            "served": 276487
+          },
+          {
+            "t": 63045,
+            "cpuPct": 26.7,
+            "rssMB": 165.8,
+            "heapMB": 26.3,
+            "served": 277568
+          },
+          {
+            "t": 63295,
+            "cpuPct": 22,
+            "rssMB": 165.8,
+            "heapMB": 34.2,
+            "served": 278683
+          },
+          {
+            "t": 63545,
+            "cpuPct": 25.4,
+            "rssMB": 165.8,
+            "heapMB": 41.6,
+            "served": 279736
+          },
+          {
+            "t": 63796,
+            "cpuPct": 26,
+            "rssMB": 165.8,
+            "heapMB": 49.1,
+            "served": 280792
+          },
+          {
+            "t": 64047,
+            "cpuPct": 14.7,
+            "rssMB": 165.8,
+            "heapMB": 57.4,
+            "served": 281974
+          },
+          {
+            "t": 64297,
+            "cpuPct": 22.7,
+            "rssMB": 165.8,
+            "heapMB": 14.8,
+            "served": 283088
+          },
+          {
+            "t": 64547,
+            "cpuPct": 18,
+            "rssMB": 165.8,
+            "heapMB": 22.9,
+            "served": 284233
+          },
+          {
+            "t": 64797,
+            "cpuPct": 17.7,
+            "rssMB": 165.8,
+            "heapMB": 30.8,
+            "served": 285353
+          },
+          {
+            "t": 65047,
+            "cpuPct": 23.4,
+            "rssMB": 165.8,
+            "heapMB": 38.5,
+            "served": 286443
+          },
+          {
+            "t": 65297,
+            "cpuPct": 6.7,
+            "rssMB": 165.8,
+            "heapMB": 46.4,
+            "served": 287563
+          },
+          {
+            "t": 65547,
+            "cpuPct": 10.7,
+            "rssMB": 165.8,
+            "heapMB": 54.6,
+            "served": 288720
+          },
+          {
+            "t": 65797,
+            "cpuPct": 27,
+            "rssMB": 165.8,
+            "heapMB": 11.8,
+            "served": 289809
+          },
+          {
+            "t": 66048,
+            "cpuPct": 23,
+            "rssMB": 165.8,
+            "heapMB": 19.5,
+            "served": 290897
+          },
+          {
+            "t": 66298,
+            "cpuPct": 26.3,
+            "rssMB": 165.8,
+            "heapMB": 27.1,
+            "served": 291974
+          },
+          {
+            "t": 66549,
+            "cpuPct": 17.8,
+            "rssMB": 165.8,
+            "heapMB": 35.1,
+            "served": 293105
+          },
+          {
+            "t": 66799,
+            "cpuPct": 11,
+            "rssMB": 165.8,
+            "heapMB": 42.6,
+            "served": 294171
+          },
+          {
+            "t": 67048,
+            "cpuPct": 8.6,
+            "rssMB": 165.8,
+            "heapMB": 50.5,
+            "served": 295291
+          },
+          {
+            "t": 67299,
+            "cpuPct": 22.1,
+            "rssMB": 165.8,
+            "heapMB": 58.3,
+            "served": 296389
+          },
+          {
+            "t": 67548,
+            "cpuPct": 13.1,
+            "rssMB": 165.8,
+            "heapMB": 16.1,
+            "served": 297552
+          },
+          {
+            "t": 67799,
+            "cpuPct": 8.7,
+            "rssMB": 165.8,
+            "heapMB": 24.2,
+            "served": 298703
+          },
+          {
+            "t": 68049,
+            "cpuPct": 21.6,
+            "rssMB": 165.8,
+            "heapMB": 32.1,
+            "served": 299823
+          },
+          {
+            "t": 68300,
+            "cpuPct": 27.8,
+            "rssMB": 165.8,
+            "heapMB": 39.6,
+            "served": 300885
+          },
+          {
+            "t": 68551,
+            "cpuPct": 17.3,
+            "rssMB": 165.8,
+            "heapMB": 47.7,
+            "served": 302026
+          },
+          {
+            "t": 68801,
+            "cpuPct": 27.4,
+            "rssMB": 165.8,
+            "heapMB": 55.5,
+            "served": 303127
+          },
+          {
+            "t": 69051,
+            "cpuPct": 27.8,
+            "rssMB": 165.8,
+            "heapMB": 12.8,
+            "served": 304221
+          },
+          {
+            "t": 69302,
+            "cpuPct": 25,
+            "rssMB": 165.8,
+            "heapMB": 20.4,
+            "served": 305308
+          },
+          {
+            "t": 69551,
+            "cpuPct": 20.8,
+            "rssMB": 165.8,
+            "heapMB": 28.3,
+            "served": 306423
+          },
+          {
+            "t": 69802,
+            "cpuPct": 28,
+            "rssMB": 165.8,
+            "heapMB": 36.1,
+            "served": 307528
+          },
+          {
+            "t": 70052,
+            "cpuPct": 20.2,
+            "rssMB": 165.8,
+            "heapMB": 44.1,
+            "served": 308657
+          },
+          {
+            "t": 70301,
+            "cpuPct": 14.8,
+            "rssMB": 165.8,
+            "heapMB": 52.3,
+            "served": 309819
+          },
+          {
+            "t": 70551,
+            "cpuPct": 7.9,
+            "rssMB": 165.8,
+            "heapMB": 60.3,
+            "served": 310954
+          },
+          {
+            "t": 70801,
+            "cpuPct": 17.5,
+            "rssMB": 165.8,
+            "heapMB": 17.9,
+            "served": 312087
+          },
+          {
+            "t": 71052,
+            "cpuPct": 25.9,
+            "rssMB": 165.8,
+            "heapMB": 25.4,
+            "served": 313158
+          },
+          {
+            "t": 71302,
+            "cpuPct": 24.3,
+            "rssMB": 165.8,
+            "heapMB": 33.1,
+            "served": 314236
+          },
+          {
+            "t": 71552,
+            "cpuPct": 19,
+            "rssMB": 165.8,
+            "heapMB": 41.2,
+            "served": 315383
+          },
+          {
+            "t": 71801,
+            "cpuPct": 24.5,
+            "rssMB": 165.8,
+            "heapMB": 48.7,
+            "served": 316450
+          },
+          {
+            "t": 72052,
+            "cpuPct": 26.8,
+            "rssMB": 165.8,
+            "heapMB": 56.2,
+            "served": 317506
+          },
+          {
+            "t": 72302,
+            "cpuPct": 30.1,
+            "rssMB": 165.8,
+            "heapMB": 13.3,
+            "served": 318587
+          },
+          {
+            "t": 72551,
+            "cpuPct": 24.8,
+            "rssMB": 165.8,
+            "heapMB": 21.2,
+            "served": 319706
+          },
+          {
+            "t": 72801,
+            "cpuPct": 22.7,
+            "rssMB": 165.8,
+            "heapMB": 29,
+            "served": 320807
+          },
+          {
+            "t": 73052,
+            "cpuPct": 22.9,
+            "rssMB": 165.8,
+            "heapMB": 36.7,
+            "served": 321902
+          },
+          {
+            "t": 73301,
+            "cpuPct": 20.3,
+            "rssMB": 165.8,
+            "heapMB": 44.7,
+            "served": 323027
+          },
+          {
+            "t": 73551,
+            "cpuPct": 20.9,
+            "rssMB": 165.8,
+            "heapMB": 52.3,
+            "served": 324106
+          },
+          {
+            "t": 73802,
+            "cpuPct": 18.2,
+            "rssMB": 165.8,
+            "heapMB": 60.3,
+            "served": 325238
+          },
+          {
+            "t": 74052,
+            "cpuPct": 27.5,
+            "rssMB": 165.9,
+            "heapMB": 17.4,
+            "served": 326300
+          },
+          {
+            "t": 74302,
+            "cpuPct": 27.4,
+            "rssMB": 165.9,
+            "heapMB": 25.1,
+            "served": 327398
+          },
+          {
+            "t": 74552,
+            "cpuPct": 26.7,
+            "rssMB": 165.9,
+            "heapMB": 32.7,
+            "served": 328474
+          },
+          {
+            "t": 74803,
+            "cpuPct": 17.3,
+            "rssMB": 165.9,
+            "heapMB": 40.7,
+            "served": 329609
+          },
+          {
+            "t": 75053,
+            "cpuPct": 27.7,
+            "rssMB": 165.9,
+            "heapMB": 48.3,
+            "served": 330683
+          },
+          {
+            "t": 75303,
+            "cpuPct": 19.2,
+            "rssMB": 165.9,
+            "heapMB": 56.4,
+            "served": 331834
+          },
+          {
+            "t": 75553,
+            "cpuPct": 27,
+            "rssMB": 165.9,
+            "heapMB": 13.6,
+            "served": 332919
+          },
+          {
+            "t": 75804,
+            "cpuPct": 20.1,
+            "rssMB": 165.9,
+            "heapMB": 21.5,
+            "served": 334033
+          },
+          {
+            "t": 76055,
+            "cpuPct": 26.1,
+            "rssMB": 165.9,
+            "heapMB": 28.9,
+            "served": 335083
+          },
+          {
+            "t": 76306,
+            "cpuPct": 13.9,
+            "rssMB": 165.9,
+            "heapMB": 37.1,
+            "served": 336246
+          },
+          {
+            "t": 76556,
+            "cpuPct": 26.4,
+            "rssMB": 165.9,
+            "heapMB": 44.9,
+            "served": 337343
+          },
+          {
+            "t": 76806,
+            "cpuPct": 20.9,
+            "rssMB": 165.9,
+            "heapMB": 53.2,
+            "served": 338517
+          },
+          {
+            "t": 77056,
+            "cpuPct": 25.2,
+            "rssMB": 165.9,
+            "heapMB": 60.9,
+            "served": 339607
+          },
+          {
+            "t": 77306,
+            "cpuPct": 29.3,
+            "rssMB": 165.9,
+            "heapMB": 17.8,
+            "served": 340647
+          },
+          {
+            "t": 77555,
+            "cpuPct": 26.5,
+            "rssMB": 165.9,
+            "heapMB": 25.6,
+            "served": 341755
+          },
+          {
+            "t": 77805,
+            "cpuPct": 20,
+            "rssMB": 165.9,
+            "heapMB": 33.6,
+            "served": 342881
+          },
+          {
+            "t": 78056,
+            "cpuPct": 26.4,
+            "rssMB": 165.9,
+            "heapMB": 41.2,
+            "served": 343953
+          },
+          {
+            "t": 78305,
+            "cpuPct": 28,
+            "rssMB": 165.9,
+            "heapMB": 48.7,
+            "served": 345016
+          },
+          {
+            "t": 78556,
+            "cpuPct": 27.2,
+            "rssMB": 165.9,
+            "heapMB": 56.5,
+            "served": 346125
+          },
+          {
+            "t": 78806,
+            "cpuPct": 26.1,
+            "rssMB": 165.9,
+            "heapMB": 13.6,
+            "served": 347198
+          },
+          {
+            "t": 79056,
+            "cpuPct": 23.1,
+            "rssMB": 165.9,
+            "heapMB": 21.3,
+            "served": 348287
+          },
+          {
+            "t": 79306,
+            "cpuPct": 15.7,
+            "rssMB": 165.9,
+            "heapMB": 29.5,
+            "served": 349445
+          },
+          {
+            "t": 79557,
+            "cpuPct": 24.7,
+            "rssMB": 165.9,
+            "heapMB": 37.2,
+            "served": 350538
+          },
+          {
+            "t": 79808,
+            "cpuPct": 27.9,
+            "rssMB": 165.9,
+            "heapMB": 44.9,
+            "served": 351622
+          },
+          {
+            "t": 80057,
+            "cpuPct": 20.7,
+            "rssMB": 165.9,
+            "heapMB": 52.8,
+            "served": 352747
+          },
+          {
+            "t": 80308,
+            "cpuPct": 26.3,
+            "rssMB": 165.9,
+            "heapMB": 60.4,
+            "served": 353823
+          },
+          {
+            "t": 80559,
+            "cpuPct": 27.6,
+            "rssMB": 165.3,
+            "heapMB": 17.7,
+            "served": 354912
+          },
+          {
+            "t": 80809,
+            "cpuPct": 26.9,
+            "rssMB": 165.3,
+            "heapMB": 25.3,
+            "served": 355989
+          },
+          {
+            "t": 81059,
+            "cpuPct": 18,
+            "rssMB": 165.3,
+            "heapMB": 33.2,
+            "served": 357106
+          },
+          {
+            "t": 81310,
+            "cpuPct": 24.7,
+            "rssMB": 165.3,
+            "heapMB": 40.7,
+            "served": 358179
+          },
+          {
+            "t": 81559,
+            "cpuPct": 27.9,
+            "rssMB": 165.3,
+            "heapMB": 48.3,
+            "served": 359243
+          },
+          {
+            "t": 81810,
+            "cpuPct": 26.9,
+            "rssMB": 165.3,
+            "heapMB": 55.8,
+            "served": 360306
+          },
+          {
+            "t": 82060,
+            "cpuPct": 19.9,
+            "rssMB": 165.3,
+            "heapMB": 13.1,
+            "served": 361400
+          },
+          {
+            "t": 82310,
+            "cpuPct": 20.4,
+            "rssMB": 165.3,
+            "heapMB": 21.1,
+            "served": 362537
+          },
+          {
+            "t": 82560,
+            "cpuPct": 24.4,
+            "rssMB": 165.3,
+            "heapMB": 29,
+            "served": 363650
+          },
+          {
+            "t": 82811,
+            "cpuPct": 28.1,
+            "rssMB": 165.3,
+            "heapMB": 36.4,
+            "served": 364708
+          },
+          {
+            "t": 83061,
+            "cpuPct": 20.9,
+            "rssMB": 165.3,
+            "heapMB": 44.4,
+            "served": 365826
+          },
+          {
+            "t": 83312,
+            "cpuPct": 25.6,
+            "rssMB": 165.3,
+            "heapMB": 51.6,
+            "served": 366850
+          },
+          {
+            "t": 83562,
+            "cpuPct": 28.7,
+            "rssMB": 165.3,
+            "heapMB": 59,
+            "served": 367897
+          },
+          {
+            "t": 83812,
+            "cpuPct": 28.2,
+            "rssMB": 165.3,
+            "heapMB": 15.7,
+            "served": 368917
+          },
+          {
+            "t": 84061,
+            "cpuPct": 21.7,
+            "rssMB": 165.3,
+            "heapMB": 23.4,
+            "served": 369998
+          },
+          {
+            "t": 84311,
+            "cpuPct": 25.3,
+            "rssMB": 165.2,
+            "heapMB": 31,
+            "served": 371071
+          },
+          {
+            "t": 84562,
+            "cpuPct": 28.9,
+            "rssMB": 165.2,
+            "heapMB": 38.6,
+            "served": 372158
+          },
+          {
+            "t": 84811,
+            "cpuPct": 26.4,
+            "rssMB": 165.2,
+            "heapMB": 46.2,
+            "served": 373230
+          },
+          {
+            "t": 85061,
+            "cpuPct": 25.3,
+            "rssMB": 165.2,
+            "heapMB": 53.9,
+            "served": 374309
+          },
+          {
+            "t": 85311,
+            "cpuPct": 16.5,
+            "rssMB": 165.2,
+            "heapMB": 61.9,
+            "served": 375455
+          },
+          {
+            "t": 85562,
+            "cpuPct": 18.2,
+            "rssMB": 165.3,
+            "heapMB": 19.4,
+            "served": 376574
+          },
+          {
+            "t": 85812,
+            "cpuPct": 28.8,
+            "rssMB": 165.3,
+            "heapMB": 27.2,
+            "served": 377670
+          },
+          {
+            "t": 86062,
+            "cpuPct": 26.8,
+            "rssMB": 165.3,
+            "heapMB": 34.7,
+            "served": 378738
+          },
+          {
+            "t": 86312,
+            "cpuPct": 20.4,
+            "rssMB": 165.3,
+            "heapMB": 42.6,
+            "served": 379851
+          },
+          {
+            "t": 86562,
+            "cpuPct": 28.6,
+            "rssMB": 165.3,
+            "heapMB": 50.1,
+            "served": 380918
+          },
+          {
+            "t": 86812,
+            "cpuPct": 26.7,
+            "rssMB": 165.3,
+            "heapMB": 57.7,
+            "served": 381991
+          },
+          {
+            "t": 87061,
+            "cpuPct": 28.8,
+            "rssMB": 165.3,
+            "heapMB": 15,
+            "served": 383097
+          },
+          {
+            "t": 87312,
+            "cpuPct": 20,
+            "rssMB": 165.3,
+            "heapMB": 23.1,
+            "served": 384232
+          },
+          {
+            "t": 87563,
+            "cpuPct": 27.4,
+            "rssMB": 165.3,
+            "heapMB": 30.4,
+            "served": 385276
+          },
+          {
+            "t": 87813,
+            "cpuPct": 27.4,
+            "rssMB": 165.3,
+            "heapMB": 38,
+            "served": 386350
+          },
+          {
+            "t": 88063,
+            "cpuPct": 28.1,
+            "rssMB": 165.3,
+            "heapMB": 45.5,
+            "served": 387407
+          },
+          {
+            "t": 88313,
+            "cpuPct": 20.4,
+            "rssMB": 165.3,
+            "heapMB": 53.6,
+            "served": 388555
+          },
+          {
+            "t": 88563,
+            "cpuPct": 13.5,
+            "rssMB": 165.3,
+            "heapMB": 61.7,
+            "served": 389708
+          },
+          {
+            "t": 88813,
+            "cpuPct": 27.7,
+            "rssMB": 165.3,
+            "heapMB": 18.8,
+            "served": 390777
+          },
+          {
+            "t": 89062,
+            "cpuPct": 26.5,
+            "rssMB": 165.4,
+            "heapMB": 26.3,
+            "served": 391833
+          },
+          {
+            "t": 89312,
+            "cpuPct": 20.1,
+            "rssMB": 165.4,
+            "heapMB": 34.3,
+            "served": 392971
+          },
+          {
+            "t": 89562,
+            "cpuPct": 27.9,
+            "rssMB": 165.4,
+            "heapMB": 42.1,
+            "served": 394069
+          },
+          {
+            "t": 89812,
+            "cpuPct": 28.9,
+            "rssMB": 165.4,
+            "heapMB": 49.5,
+            "served": 395121
+          },
+          {
+            "t": 90063,
+            "cpuPct": 26.8,
+            "rssMB": 165.4,
+            "heapMB": 57,
+            "served": 396187
+          },
+          {
+            "t": 90312,
+            "cpuPct": 24.3,
+            "rssMB": 165.5,
+            "heapMB": 14.5,
+            "served": 397309
+          },
+          {
+            "t": 90563,
+            "cpuPct": 24.6,
+            "rssMB": 165.5,
+            "heapMB": 22.2,
+            "served": 398391
+          },
+          {
+            "t": 90813,
+            "cpuPct": 27,
+            "rssMB": 165.5,
+            "heapMB": 29.6,
+            "served": 399446
+          },
+          {
+            "t": 91062,
+            "cpuPct": 29.2,
+            "rssMB": 165.5,
+            "heapMB": 37.3,
+            "served": 400531
+          },
+          {
+            "t": 91312,
+            "cpuPct": 25.5,
+            "rssMB": 165.5,
+            "heapMB": 45.1,
+            "served": 401638
+          },
+          {
+            "t": 91563,
+            "cpuPct": 12,
+            "rssMB": 165.5,
+            "heapMB": 53.4,
+            "served": 402816
+          },
+          {
+            "t": 91813,
+            "cpuPct": 25.7,
+            "rssMB": 165.5,
+            "heapMB": 61,
+            "served": 403882
+          },
+          {
+            "t": 92064,
+            "cpuPct": 28.6,
+            "rssMB": 165.5,
+            "heapMB": 17.9,
+            "served": 404931
+          },
+          {
+            "t": 92313,
+            "cpuPct": 27.2,
+            "rssMB": 165.5,
+            "heapMB": 25.6,
+            "served": 406018
+          },
+          {
+            "t": 92564,
+            "cpuPct": 19.9,
+            "rssMB": 165.5,
+            "heapMB": 33.7,
+            "served": 407166
+          },
+          {
+            "t": 92814,
+            "cpuPct": 26.2,
+            "rssMB": 165.5,
+            "heapMB": 41.2,
+            "served": 408235
+          },
+          {
+            "t": 93064,
+            "cpuPct": 26.8,
+            "rssMB": 165.5,
+            "heapMB": 48.9,
+            "served": 409322
+          },
+          {
+            "t": 93315,
+            "cpuPct": 28.5,
+            "rssMB": 165.5,
+            "heapMB": 56.6,
+            "served": 410409
+          },
+          {
+            "t": 93565,
+            "cpuPct": 20.1,
+            "rssMB": 165.5,
+            "heapMB": 14,
+            "served": 411526
+          },
+          {
+            "t": 93815,
+            "cpuPct": 27.4,
+            "rssMB": 165.5,
+            "heapMB": 21.4,
+            "served": 412576
+          },
+          {
+            "t": 94065,
+            "cpuPct": 27.1,
+            "rssMB": 165.5,
+            "heapMB": 29,
+            "served": 413647
+          },
+          {
+            "t": 94314,
+            "cpuPct": 27,
+            "rssMB": 165.5,
+            "heapMB": 36.6,
+            "served": 414715
+          },
+          {
+            "t": 94564,
+            "cpuPct": 19.4,
+            "rssMB": 165.5,
+            "heapMB": 44.7,
+            "served": 415871
+          },
+          {
+            "t": 94814,
+            "cpuPct": 25,
+            "rssMB": 165.5,
+            "heapMB": 52.2,
+            "served": 416940
+          },
+          {
+            "t": 95064,
+            "cpuPct": 24.5,
+            "rssMB": 165.1,
+            "heapMB": 59.7,
+            "served": 418000
+          },
+          {
+            "t": 95315,
+            "cpuPct": 27.3,
+            "rssMB": 165.1,
+            "heapMB": 16.5,
+            "served": 419016
+          },
+          {
+            "t": 95564,
+            "cpuPct": 20.7,
+            "rssMB": 165.1,
+            "heapMB": 24.5,
+            "served": 420148
+          },
+          {
+            "t": 95814,
+            "cpuPct": 10.7,
+            "rssMB": 165,
+            "heapMB": 32.6,
+            "served": 421291
+          },
+          {
+            "t": 96064,
+            "cpuPct": 6.7,
+            "rssMB": 165,
+            "heapMB": 40.4,
+            "served": 422410
+          },
+          {
+            "t": 96315,
+            "cpuPct": 13.5,
+            "rssMB": 165,
+            "heapMB": 48.4,
+            "served": 423527
+          },
+          {
+            "t": 96564,
+            "cpuPct": 24.7,
+            "rssMB": 165,
+            "heapMB": 56,
+            "served": 424612
+          },
+          {
+            "t": 96815,
+            "cpuPct": 19,
+            "rssMB": 165,
+            "heapMB": 13.7,
+            "served": 425760
+          },
+          {
+            "t": 97066,
+            "cpuPct": 26.5,
+            "rssMB": 165,
+            "heapMB": 21.2,
+            "served": 426829
+          },
+          {
+            "t": 97315,
+            "cpuPct": 27.4,
+            "rssMB": 165,
+            "heapMB": 28.9,
+            "served": 427909
+          },
+          {
+            "t": 97566,
+            "cpuPct": 20.8,
+            "rssMB": 165.1,
+            "heapMB": 36.9,
+            "served": 429047
+          },
+          {
+            "t": 97815,
+            "cpuPct": 16.3,
+            "rssMB": 165.1,
+            "heapMB": 45,
+            "served": 430196
+          },
+          {
+            "t": 98066,
+            "cpuPct": 27.5,
+            "rssMB": 165.1,
+            "heapMB": 52.5,
+            "served": 431246
+          },
+          {
+            "t": 98317,
+            "cpuPct": 6.8,
+            "rssMB": 165.1,
+            "heapMB": 60.6,
+            "served": 432402
+          },
+          {
+            "t": 98566,
+            "cpuPct": 6.1,
+            "rssMB": 165.1,
+            "heapMB": 18.2,
+            "served": 433540
+          },
+          {
+            "t": 98817,
+            "cpuPct": 7.9,
+            "rssMB": 165.1,
+            "heapMB": 26.3,
+            "served": 434683
+          },
+          {
+            "t": 99068,
+            "cpuPct": 7.3,
+            "rssMB": 165,
+            "heapMB": 33.9,
+            "served": 435750
+          },
+          {
+            "t": 99317,
+            "cpuPct": 9.5,
+            "rssMB": 165,
+            "heapMB": 42,
+            "served": 436900
+          },
+          {
+            "t": 99568,
+            "cpuPct": 23.5,
+            "rssMB": 163.1,
+            "heapMB": 49.5,
+            "served": 437964
+          },
+          {
+            "t": 99818,
+            "cpuPct": 18.3,
+            "rssMB": 154.8,
+            "heapMB": 57.6,
+            "served": 439112
+          },
+          {
+            "t": 100068,
+            "cpuPct": 22.2,
+            "rssMB": 158.1,
+            "heapMB": 15.1,
+            "served": 440232
+          },
+          {
+            "t": 100318,
+            "cpuPct": 18.1,
+            "rssMB": 158.1,
+            "heapMB": 23.2,
+            "served": 441374
+          },
+          {
+            "t": 100567,
+            "cpuPct": 23.7,
+            "rssMB": 157.9,
+            "heapMB": 30.9,
+            "served": 442469
+          },
+          {
+            "t": 100818,
+            "cpuPct": 9.7,
+            "rssMB": 148.9,
+            "heapMB": 39,
+            "served": 443621
+          },
+          {
+            "t": 101068,
+            "cpuPct": 8.9,
+            "rssMB": 152.4,
+            "heapMB": 47.1,
+            "served": 444765
+          },
+          {
+            "t": 101318,
+            "cpuPct": 21.5,
+            "rssMB": 159.8,
+            "heapMB": 55.3,
+            "served": 445916
+          },
+          {
+            "t": 101569,
+            "cpuPct": 32.8,
+            "rssMB": 164,
+            "heapMB": 12.7,
+            "served": 447030
+          },
+          {
+            "t": 101818,
+            "cpuPct": 19,
+            "rssMB": 164,
+            "heapMB": 20.6,
+            "served": 448146
+          },
+          {
+            "t": 102068,
+            "cpuPct": 22.4,
+            "rssMB": 164,
+            "heapMB": 28.2,
+            "served": 449225
+          },
+          {
+            "t": 102319,
+            "cpuPct": 27.5,
+            "rssMB": 164.2,
+            "heapMB": 35.6,
+            "served": 450277
+          },
+          {
+            "t": 102568,
+            "cpuPct": 28.6,
+            "rssMB": 164.5,
+            "heapMB": 43.1,
+            "served": 451328
+          },
+          {
+            "t": 102818,
+            "cpuPct": 21.7,
+            "rssMB": 164.7,
+            "heapMB": 51.1,
+            "served": 452470
+          },
+          {
+            "t": 103069,
+            "cpuPct": 27.4,
+            "rssMB": 164.7,
+            "heapMB": 58.5,
+            "served": 453521
+          },
+          {
+            "t": 103319,
+            "cpuPct": 30.3,
+            "rssMB": 164.7,
+            "heapMB": 15.7,
+            "served": 454593
+          },
+          {
+            "t": 103568,
+            "cpuPct": 27.8,
+            "rssMB": 164.7,
+            "heapMB": 23.4,
+            "served": 455681
+          },
+          {
+            "t": 103818,
+            "cpuPct": 12.5,
+            "rssMB": 164.7,
+            "heapMB": 31.7,
+            "served": 456867
+          },
+          {
+            "t": 104069,
+            "cpuPct": 13.3,
+            "rssMB": 164.7,
+            "heapMB": 40,
+            "served": 458040
+          },
+          {
+            "t": 104319,
+            "cpuPct": 28.2,
+            "rssMB": 164.8,
+            "heapMB": 47.7,
+            "served": 459131
+          },
+          {
+            "t": 104570,
+            "cpuPct": 27.5,
+            "rssMB": 164.8,
+            "heapMB": 55.5,
+            "served": 460222
+          },
+          {
+            "t": 104819,
+            "cpuPct": 27.3,
+            "rssMB": 164.8,
+            "heapMB": 12.9,
+            "served": 461333
+          },
+          {
+            "t": 105070,
+            "cpuPct": 19.3,
+            "rssMB": 164.8,
+            "heapMB": 20.7,
+            "served": 462448
+          },
+          {
+            "t": 105320,
+            "cpuPct": 27.4,
+            "rssMB": 164.8,
+            "heapMB": 28.3,
+            "served": 463519
+          },
+          {
+            "t": 105571,
+            "cpuPct": 26.4,
+            "rssMB": 164.8,
+            "heapMB": 35.9,
+            "served": 464588
+          },
+          {
+            "t": 105822,
+            "cpuPct": 24.4,
+            "rssMB": 164.8,
+            "heapMB": 43.7,
+            "served": 465694
+          },
+          {
+            "t": 106071,
+            "cpuPct": 16.1,
+            "rssMB": 164.8,
+            "heapMB": 51.7,
+            "served": 466829
+          },
+          {
+            "t": 106321,
+            "cpuPct": 25.9,
+            "rssMB": 164.8,
+            "heapMB": 59.1,
+            "served": 467877
+          },
+          {
+            "t": 106571,
+            "cpuPct": 25.6,
+            "rssMB": 164.8,
+            "heapMB": 16.6,
+            "served": 469007
+          },
+          {
+            "t": 106822,
+            "cpuPct": 8.4,
+            "rssMB": 164.8,
+            "heapMB": 24.6,
+            "served": 470139
+          },
+          {
+            "t": 107072,
+            "cpuPct": 14.2,
+            "rssMB": 164.8,
+            "heapMB": 32.8,
+            "served": 471297
+          },
+          {
+            "t": 107321,
+            "cpuPct": 28.8,
+            "rssMB": 164.8,
+            "heapMB": 40.3,
+            "served": 472366
+          },
+          {
+            "t": 107571,
+            "cpuPct": 30.1,
+            "rssMB": 164.8,
+            "heapMB": 48.3,
+            "served": 473485
+          },
+          {
+            "t": 107821,
+            "cpuPct": 27,
+            "rssMB": 164.8,
+            "heapMB": 55.7,
+            "served": 474538
+          },
+          {
+            "t": 108071,
+            "cpuPct": 18.7,
+            "rssMB": 164.8,
+            "heapMB": 13.3,
+            "served": 475686
+          },
+          {
+            "t": 108321,
+            "cpuPct": 28.2,
+            "rssMB": 164.8,
+            "heapMB": 20.8,
+            "served": 476733
+          },
+          {
+            "t": 108572,
+            "cpuPct": 29.1,
+            "rssMB": 164.8,
+            "heapMB": 28.6,
+            "served": 477847
+          },
+          {
+            "t": 108821,
+            "cpuPct": 27.9,
+            "rssMB": 164.8,
+            "heapMB": 36.3,
+            "served": 478939
+          },
+          {
+            "t": 109071,
+            "cpuPct": 21.2,
+            "rssMB": 164.8,
+            "heapMB": 44.3,
+            "served": 480073
+          },
+          {
+            "t": 109321,
+            "cpuPct": 27.3,
+            "rssMB": 164.8,
+            "heapMB": 52.3,
+            "served": 481194
+          },
+          {
+            "t": 109572,
+            "cpuPct": 27.4,
+            "rssMB": 164.8,
+            "heapMB": 60.1,
+            "served": 482303
+          },
+          {
+            "t": 109822,
+            "cpuPct": 19.1,
+            "rssMB": 164.9,
+            "heapMB": 17.8,
+            "served": 483460
+          },
+          {
+            "t": 110072,
+            "cpuPct": 19.1,
+            "rssMB": 164.9,
+            "heapMB": 25.7,
+            "served": 484580
+          },
+          {
+            "t": 110322,
+            "cpuPct": 26.5,
+            "rssMB": 164.9,
+            "heapMB": 33.4,
+            "served": 485658
+          },
+          {
+            "t": 110572,
+            "cpuPct": 26.7,
+            "rssMB": 164.8,
+            "heapMB": 41,
+            "served": 486738
+          },
+          {
+            "t": 110822,
+            "cpuPct": 28.7,
+            "rssMB": 164.8,
+            "heapMB": 48.6,
+            "served": 487809
+          },
+          {
+            "t": 111072,
+            "cpuPct": 18.3,
+            "rssMB": 164.8,
+            "heapMB": 56.6,
+            "served": 488949
+          },
+          {
+            "t": 111323,
+            "cpuPct": 7.1,
+            "rssMB": 164.9,
+            "heapMB": 14.3,
+            "served": 490097
+          },
+          {
+            "t": 111574,
+            "cpuPct": 10.3,
+            "rssMB": 164.3,
+            "heapMB": 22.4,
+            "served": 491249
+          },
+          {
+            "t": 111823,
+            "cpuPct": 22.8,
+            "rssMB": 164.2,
+            "heapMB": 30.1,
+            "served": 492333
+          },
+          {
+            "t": 112074,
+            "cpuPct": 23.1,
+            "rssMB": 164.2,
+            "heapMB": 37.7,
+            "served": 493414
+          },
+          {
+            "t": 112324,
+            "cpuPct": 22,
+            "rssMB": 164.2,
+            "heapMB": 45.4,
+            "served": 494500
+          },
+          {
+            "t": 112573,
+            "cpuPct": 29,
+            "rssMB": 164.2,
+            "heapMB": 52.9,
+            "served": 495559
+          },
+          {
+            "t": 112823,
+            "cpuPct": 22.9,
+            "rssMB": 164.2,
+            "heapMB": 60.6,
+            "served": 496654
+          },
+          {
+            "t": 113073,
+            "cpuPct": 18.9,
+            "rssMB": 164.2,
+            "heapMB": 18.2,
+            "served": 497797
+          },
+          {
+            "t": 113324,
+            "cpuPct": 21.2,
+            "rssMB": 164.2,
+            "heapMB": 26.3,
+            "served": 498939
+          },
+          {
+            "t": 113573,
+            "cpuPct": 27,
+            "rssMB": 164.2,
+            "heapMB": 33.8,
+            "served": 500008
+          },
+          {
+            "t": 113824,
+            "cpuPct": 27.4,
+            "rssMB": 164.2,
+            "heapMB": 41.5,
+            "served": 501095
+          },
+          {
+            "t": 114074,
+            "cpuPct": 18.5,
+            "rssMB": 164.2,
+            "heapMB": 49.6,
+            "served": 502240
+          },
+          {
+            "t": 114323,
+            "cpuPct": 20.7,
+            "rssMB": 164.2,
+            "heapMB": 57.8,
+            "served": 503402
+          },
+          {
+            "t": 114573,
+            "cpuPct": 21.8,
+            "rssMB": 164.3,
+            "heapMB": 15.2,
+            "served": 504513
+          },
+          {
+            "t": 114832,
+            "cpuPct": 16.6,
+            "rssMB": 164.3,
+            "heapMB": 22.7,
+            "served": 505590
+          },
+          {
+            "t": 115083,
+            "cpuPct": 6.5,
+            "rssMB": 164.2,
+            "heapMB": 30.6,
+            "served": 506696
+          },
+          {
+            "t": 115334,
+            "cpuPct": 14.9,
+            "rssMB": 163.1,
+            "heapMB": 38.6,
+            "served": 507834
+          },
+          {
+            "t": 115584,
+            "cpuPct": 27.3,
+            "rssMB": 163.2,
+            "heapMB": 46.5,
+            "served": 508947
+          },
+          {
+            "t": 115835,
+            "cpuPct": 22.2,
+            "rssMB": 163.2,
+            "heapMB": 54.1,
+            "served": 510027
+          },
+          {
+            "t": 116085,
+            "cpuPct": 17.5,
+            "rssMB": 163.2,
+            "heapMB": 61.9,
+            "served": 511131
+          },
+          {
+            "t": 116335,
+            "cpuPct": 21,
+            "rssMB": 164.3,
+            "heapMB": 19.5,
+            "served": 512276
+          },
+          {
+            "t": 116585,
+            "cpuPct": 28.5,
+            "rssMB": 164.3,
+            "heapMB": 27.2,
+            "served": 513363
+          },
+          {
+            "t": 116836,
+            "cpuPct": 30.9,
+            "rssMB": 164.3,
+            "heapMB": 35.3,
+            "served": 514508
+          },
+          {
+            "t": 117086,
+            "cpuPct": 28,
+            "rssMB": 164.3,
+            "heapMB": 43.3,
+            "served": 515639
+          },
+          {
+            "t": 117335,
+            "cpuPct": 8.9,
+            "rssMB": 164.3,
+            "heapMB": 51.1,
+            "served": 516749
+          },
+          {
+            "t": 117586,
+            "cpuPct": 14.4,
+            "rssMB": 164.3,
+            "heapMB": 59.2,
+            "served": 517887
+          },
+          {
+            "t": 117836,
+            "cpuPct": 28.9,
+            "rssMB": 164,
+            "heapMB": 16.3,
+            "served": 518964
+          },
+          {
+            "t": 118086,
+            "cpuPct": 23.4,
+            "rssMB": 164,
+            "heapMB": 24,
+            "served": 520058
+          },
+          {
+            "t": 118337,
+            "cpuPct": 22.2,
+            "rssMB": 164,
+            "heapMB": 32,
+            "served": 521188
+          },
+          {
+            "t": 118587,
+            "cpuPct": 26.7,
+            "rssMB": 164.1,
+            "heapMB": 39.6,
+            "served": 522260
+          },
+          {
+            "t": 118837,
+            "cpuPct": 29.9,
+            "rssMB": 164.2,
+            "heapMB": 47.3,
+            "served": 523349
+          },
+          {
+            "t": 119088,
+            "cpuPct": 9,
+            "rssMB": 164.1,
+            "heapMB": 55.3,
+            "served": 524488
+          },
+          {
+            "t": 119337,
+            "cpuPct": 9.9,
+            "rssMB": 164.2,
+            "heapMB": 13.1,
+            "served": 525654
+          },
+          {
+            "t": 119588,
+            "cpuPct": 21.3,
+            "rssMB": 164.1,
+            "heapMB": 20.7,
+            "served": 526731
+          },
+          {
+            "t": 119838,
+            "cpuPct": 24.3,
+            "rssMB": 164.1,
+            "heapMB": 28.2,
+            "served": 527789
+          },
+          {
+            "t": 120087,
+            "cpuPct": 28.2,
+            "rssMB": 164.1,
+            "heapMB": 36.1,
+            "served": 528916
+          },
+          {
+            "t": 120338,
+            "cpuPct": 24.6,
+            "rssMB": 164.1,
+            "heapMB": 43.7,
+            "served": 529983
+          },
+          {
+            "t": 120587,
+            "cpuPct": 7.8,
+            "rssMB": 164.1,
+            "heapMB": 51.8,
+            "served": 531135
+          },
+          {
+            "t": 120837,
+            "cpuPct": 14.4,
+            "rssMB": 164.1,
+            "heapMB": 59.7,
+            "served": 532253
+          },
+          {
+            "t": 121088,
+            "cpuPct": 28.5,
+            "rssMB": 164.1,
+            "heapMB": 17.1,
+            "served": 533367
+          },
+          {
+            "t": 121338,
+            "cpuPct": 24.8,
+            "rssMB": 164.1,
+            "heapMB": 24.9,
+            "served": 534480
+          },
+          {
+            "t": 121588,
+            "cpuPct": 18.3,
+            "rssMB": 164.1,
+            "heapMB": 33.1,
+            "served": 535633
+          },
+          {
+            "t": 121838,
+            "cpuPct": 27,
+            "rssMB": 164.1,
+            "heapMB": 40.7,
+            "served": 536716
+          },
+          {
+            "t": 122088,
+            "cpuPct": 17.7,
+            "rssMB": 164.2,
+            "heapMB": 49.1,
+            "served": 537898
+          },
+          {
+            "t": 122339,
+            "cpuPct": 24.5,
+            "rssMB": 164.2,
+            "heapMB": 57,
+            "served": 539012
+          },
+          {
+            "t": 122589,
+            "cpuPct": 21.4,
+            "rssMB": 164.2,
+            "heapMB": 14.8,
+            "served": 540171
+          },
+          {
+            "t": 122840,
+            "cpuPct": 27.5,
+            "rssMB": 164.2,
+            "heapMB": 22.6,
+            "served": 541286
+          },
+          {
+            "t": 123090,
+            "cpuPct": 28.9,
+            "rssMB": 164.2,
+            "heapMB": 30.5,
+            "served": 542395
+          },
+          {
+            "t": 123340,
+            "cpuPct": 26.2,
+            "rssMB": 164.2,
+            "heapMB": 38.1,
+            "served": 543475
+          },
+          {
+            "t": 123590,
+            "cpuPct": 14.2,
+            "rssMB": 164.2,
+            "heapMB": 46.3,
+            "served": 544638
+          },
+          {
+            "t": 123840,
+            "cpuPct": 21.6,
+            "rssMB": 164,
+            "heapMB": 54.1,
+            "served": 545740
+          },
+          {
+            "t": 124090,
+            "cpuPct": 26,
+            "rssMB": 164,
+            "heapMB": 61.5,
+            "served": 546791
+          },
+          {
+            "t": 124341,
+            "cpuPct": 26.8,
+            "rssMB": 164,
+            "heapMB": 19,
+            "served": 547913
+          },
+          {
+            "t": 124590,
+            "cpuPct": 22.8,
+            "rssMB": 164,
+            "heapMB": 26.9,
+            "served": 549036
+          },
+          {
+            "t": 124841,
+            "cpuPct": 24.7,
+            "rssMB": 164,
+            "heapMB": 34.7,
+            "served": 550138
+          },
+          {
+            "t": 125091,
+            "cpuPct": 19.6,
+            "rssMB": 163.9,
+            "heapMB": 42.8,
+            "served": 551287
+          },
+          {
+            "t": 125340,
+            "cpuPct": 27.7,
+            "rssMB": 162.3,
+            "heapMB": 50.8,
+            "served": 552414
+          },
+          {
+            "t": 125591,
+            "cpuPct": 24.8,
+            "rssMB": 163.8,
+            "heapMB": 58.7,
+            "served": 553531
+          },
+          {
+            "t": 125841,
+            "cpuPct": 16.7,
+            "rssMB": 163.3,
+            "heapMB": 16.2,
+            "served": 554652
+          },
+          {
+            "t": 126091,
+            "cpuPct": 23.7,
+            "rssMB": 162.9,
+            "heapMB": 23.7,
+            "served": 555718
+          },
+          {
+            "t": 126342,
+            "cpuPct": 26.2,
+            "rssMB": 162.9,
+            "heapMB": 31.5,
+            "served": 556830
+          },
+          {
+            "t": 126591,
+            "cpuPct": 22.5,
+            "rssMB": 163.9,
+            "heapMB": 39.2,
+            "served": 557916
+          },
+          {
+            "t": 126841,
+            "cpuPct": 19.3,
+            "rssMB": 163.9,
+            "heapMB": 47.1,
+            "served": 559032
+          },
+          {
+            "t": 127091,
+            "cpuPct": 28.4,
+            "rssMB": 163.9,
+            "heapMB": 54.8,
+            "served": 560117
+          },
+          {
+            "t": 127342,
+            "cpuPct": 28.2,
+            "rssMB": 164,
+            "heapMB": 62.5,
+            "served": 561210
+          },
+          {
+            "t": 127591,
+            "cpuPct": 28.9,
+            "rssMB": 164.2,
+            "heapMB": 19.8,
+            "served": 562309
+          },
+          {
+            "t": 127841,
+            "cpuPct": 17.7,
+            "rssMB": 164.6,
+            "heapMB": 28,
+            "served": 563465
+          },
+          {
+            "t": 128092,
+            "cpuPct": 18.8,
+            "rssMB": 165.1,
+            "heapMB": 35.9,
+            "served": 564580
+          },
+          {
+            "t": 128342,
+            "cpuPct": 20.1,
+            "rssMB": 165.1,
+            "heapMB": 43.7,
+            "served": 565692
+          },
+          {
+            "t": 128594,
+            "cpuPct": 28.9,
+            "rssMB": 165.1,
+            "heapMB": 51.4,
+            "served": 566776
+          },
+          {
+            "t": 128844,
+            "cpuPct": 19.4,
+            "rssMB": 165.1,
+            "heapMB": 59.3,
+            "served": 567906
+          },
+          {
+            "t": 129094,
+            "cpuPct": 28.3,
+            "rssMB": 165.1,
+            "heapMB": 16.6,
+            "served": 568993
+          },
+          {
+            "t": 129343,
+            "cpuPct": 25.6,
+            "rssMB": 165.1,
+            "heapMB": 24.3,
+            "served": 570083
+          },
+          {
+            "t": 129593,
+            "cpuPct": 26.9,
+            "rssMB": 165.1,
+            "heapMB": 32,
+            "served": 571176
+          },
+          {
+            "t": 129844,
+            "cpuPct": 21,
+            "rssMB": 165.1,
+            "heapMB": 40,
+            "served": 572305
+          },
+          {
+            "t": 130093,
+            "cpuPct": 28.8,
+            "rssMB": 165.2,
+            "heapMB": 47.8,
+            "served": 573409
+          },
+          {
+            "t": 130344,
+            "cpuPct": 29.4,
+            "rssMB": 165.2,
+            "heapMB": 55.5,
+            "served": 574502
+          },
+          {
+            "t": 130594,
+            "cpuPct": 29.4,
+            "rssMB": 165.8,
+            "heapMB": 13,
+            "served": 575628
+          },
+          {
+            "t": 130843,
+            "cpuPct": 22.1,
+            "rssMB": 165.8,
+            "heapMB": 20.7,
+            "served": 576714
+          },
+          {
+            "t": 131094,
+            "cpuPct": 25.1,
+            "rssMB": 165.8,
+            "heapMB": 28.4,
+            "served": 577804
+          },
+          {
+            "t": 131344,
+            "cpuPct": 16.1,
+            "rssMB": 165.8,
+            "heapMB": 36.5,
+            "served": 578959
+          },
+          {
+            "t": 131594,
+            "cpuPct": 25.6,
+            "rssMB": 165.8,
+            "heapMB": 44,
+            "served": 580013
+          },
+          {
+            "t": 131845,
+            "cpuPct": 21.3,
+            "rssMB": 165.8,
+            "heapMB": 51.8,
+            "served": 581116
+          },
+          {
+            "t": 132095,
+            "cpuPct": 22.7,
+            "rssMB": 165.8,
+            "heapMB": 59.6,
+            "served": 582225
+          },
+          {
+            "t": 132346,
+            "cpuPct": 28.2,
+            "rssMB": 165.9,
+            "heapMB": 16.8,
+            "served": 583313
+          },
+          {
+            "t": 132596,
+            "cpuPct": 28.6,
+            "rssMB": 165.9,
+            "heapMB": 24.3,
+            "served": 584372
+          },
+          {
+            "t": 132846,
+            "cpuPct": 25.8,
+            "rssMB": 165.9,
+            "heapMB": 32,
+            "served": 585459
+          },
+          {
+            "t": 133096,
+            "cpuPct": 18.7,
+            "rssMB": 165.9,
+            "heapMB": 39.9,
+            "served": 586576
+          },
+          {
+            "t": 133347,
+            "cpuPct": 29.3,
+            "rssMB": 165.9,
+            "heapMB": 47.8,
+            "served": 587696
+          },
+          {
+            "t": 133596,
+            "cpuPct": 28.7,
+            "rssMB": 165.9,
+            "heapMB": 55.5,
+            "served": 588794
+          },
+          {
+            "t": 133847,
+            "cpuPct": 30.7,
+            "rssMB": 165.9,
+            "heapMB": 13.1,
+            "served": 589937
+          },
+          {
+            "t": 134096,
+            "cpuPct": 16.4,
+            "rssMB": 165.9,
+            "heapMB": 20.9,
+            "served": 591041
+          },
+          {
+            "t": 134346,
+            "cpuPct": 15.6,
+            "rssMB": 165.9,
+            "heapMB": 29,
+            "served": 592183
+          },
+          {
+            "t": 134596,
+            "cpuPct": 26.9,
+            "rssMB": 165.9,
+            "heapMB": 36.6,
+            "served": 593260
+          },
+          {
+            "t": 134847,
+            "cpuPct": 27.4,
+            "rssMB": 165.9,
+            "heapMB": 44.2,
+            "served": 594336
+          },
+          {
+            "t": 135096,
+            "cpuPct": 19.2,
+            "rssMB": 165.9,
+            "heapMB": 52.1,
+            "served": 595458
+          },
+          {
+            "t": 135346,
+            "cpuPct": 27.5,
+            "rssMB": 165.9,
+            "heapMB": 59.9,
+            "served": 596555
+          },
+          {
+            "t": 135597,
+            "cpuPct": 25.5,
+            "rssMB": 165.9,
+            "heapMB": 17.3,
+            "served": 597663
+          },
+          {
+            "t": 135848,
+            "cpuPct": 6.5,
+            "rssMB": 165.3,
+            "heapMB": 25.3,
+            "served": 598796
+          },
+          {
+            "t": 136097,
+            "cpuPct": 8.9,
+            "rssMB": 165,
+            "heapMB": 33.4,
+            "served": 599945
+          },
+          {
+            "t": 136347,
+            "cpuPct": 12.2,
+            "rssMB": 165,
+            "heapMB": 41.1,
+            "served": 601042
+          },
+          {
+            "t": 136598,
+            "cpuPct": 18.4,
+            "rssMB": 165,
+            "heapMB": 49.1,
+            "served": 602168
+          },
+          {
+            "t": 136848,
+            "cpuPct": 28.5,
+            "rssMB": 165,
+            "heapMB": 56.7,
+            "served": 603241
+          },
+          {
+            "t": 137097,
+            "cpuPct": 22.2,
+            "rssMB": 165,
+            "heapMB": 14.1,
+            "served": 604361
+          },
+          {
+            "t": 137348,
+            "cpuPct": 12.4,
+            "rssMB": 164.6,
+            "heapMB": 21.9,
+            "served": 605467
+          },
+          {
+            "t": 137597,
+            "cpuPct": 7.4,
+            "rssMB": 164.5,
+            "heapMB": 29.7,
+            "served": 606568
+          },
+          {
+            "t": 137847,
+            "cpuPct": 10.8,
+            "rssMB": 164.5,
+            "heapMB": 38,
+            "served": 607736
+          },
+          {
+            "t": 138097,
+            "cpuPct": 11.2,
+            "rssMB": 164.6,
+            "heapMB": 46.2,
+            "served": 608911
+          },
+          {
+            "t": 138347,
+            "cpuPct": 9.7,
+            "rssMB": 164.5,
+            "heapMB": 54.4,
+            "served": 610070
+          },
+          {
+            "t": 138598,
+            "cpuPct": 8.2,
+            "rssMB": 164.5,
+            "heapMB": 62.5,
+            "served": 611218
+          },
+          {
+            "t": 138847,
+            "cpuPct": 13.6,
+            "rssMB": 164.6,
+            "heapMB": 20.3,
+            "served": 612369
+          },
+          {
+            "t": 139098,
+            "cpuPct": 22.6,
+            "rssMB": 164.6,
+            "heapMB": 28.4,
+            "served": 613519
+          },
+          {
+            "t": 139348,
+            "cpuPct": 14.6,
+            "rssMB": 164.6,
+            "heapMB": 36.7,
+            "served": 614686
+          },
+          {
+            "t": 139598,
+            "cpuPct": 25.7,
+            "rssMB": 164.6,
+            "heapMB": 44.4,
+            "served": 615780
+          },
+          {
+            "t": 139848,
+            "cpuPct": 28.5,
+            "rssMB": 164.7,
+            "heapMB": 52.3,
+            "served": 616894
+          },
+          {
+            "t": 140097,
+            "cpuPct": 28.7,
+            "rssMB": 164.7,
+            "heapMB": 60.1,
+            "served": 618005
+          },
+          {
+            "t": 140348,
+            "cpuPct": 14.6,
+            "rssMB": 164.7,
+            "heapMB": 17.9,
+            "served": 619169
+          },
+          {
+            "t": 140598,
+            "cpuPct": 21,
+            "rssMB": 164.7,
+            "heapMB": 25.8,
+            "served": 620288
+          },
+          {
+            "t": 140848,
+            "cpuPct": 27.4,
+            "rssMB": 164.7,
+            "heapMB": 33.7,
+            "served": 621400
+          },
+          {
+            "t": 141099,
+            "cpuPct": 8.9,
+            "rssMB": 164.6,
+            "heapMB": 41.8,
+            "served": 622547
+          },
+          {
+            "t": 141348,
+            "cpuPct": 11.6,
+            "rssMB": 164.6,
+            "heapMB": 49.8,
+            "served": 623687
+          },
+          {
+            "t": 141599,
+            "cpuPct": 18.8,
+            "rssMB": 164.6,
+            "heapMB": 57.9,
+            "served": 624829
+          },
+          {
+            "t": 141849,
+            "cpuPct": 20.7,
+            "rssMB": 164.7,
+            "heapMB": 15.4,
+            "served": 625966
+          },
+          {
+            "t": 142098,
+            "cpuPct": 26.6,
+            "rssMB": 164.7,
+            "heapMB": 23.1,
+            "served": 627047
+          },
+          {
+            "t": 142348,
+            "cpuPct": 15,
+            "rssMB": 164.7,
+            "heapMB": 31.2,
+            "served": 628194
+          },
+          {
+            "t": 142598,
+            "cpuPct": 25.3,
+            "rssMB": 164.7,
+            "heapMB": 38.6,
+            "served": 629236
+          },
+          {
+            "t": 142849,
+            "cpuPct": 27.9,
+            "rssMB": 164.8,
+            "heapMB": 46.4,
+            "served": 630347
+          },
+          {
+            "t": 143099,
+            "cpuPct": 20.7,
+            "rssMB": 164.8,
+            "heapMB": 54.5,
+            "served": 631492
+          },
+          {
+            "t": 143349,
+            "cpuPct": 7.4,
+            "rssMB": 164.8,
+            "heapMB": 62.5,
+            "served": 632619
+          },
+          {
+            "t": 143600,
+            "cpuPct": 12.1,
+            "rssMB": 164.8,
+            "heapMB": 20.4,
+            "served": 633805
+          },
+          {
+            "t": 143849,
+            "cpuPct": 27.9,
+            "rssMB": 164.8,
+            "heapMB": 28.3,
+            "served": 634924
+          },
+          {
+            "t": 144100,
+            "cpuPct": 22.6,
+            "rssMB": 164.8,
+            "heapMB": 36,
+            "served": 636016
+          },
+          {
+            "t": 144349,
+            "cpuPct": 19.9,
+            "rssMB": 164.8,
+            "heapMB": 43.9,
+            "served": 637140
+          },
+          {
+            "t": 144600,
+            "cpuPct": 26.5,
+            "rssMB": 164.8,
+            "heapMB": 51.6,
+            "served": 638227
+          },
+          {
+            "t": 144850,
+            "cpuPct": 27.7,
+            "rssMB": 164.8,
+            "heapMB": 59.2,
+            "served": 639301
+          },
+          {
+            "t": 145100,
+            "cpuPct": 29.5,
+            "rssMB": 164.9,
+            "heapMB": 16.5,
+            "served": 640396
+          },
+          {
+            "t": 145350,
+            "cpuPct": 22.3,
+            "rssMB": 164.9,
+            "heapMB": 24.6,
+            "served": 641544
+          },
+          {
+            "t": 145600,
+            "cpuPct": 21.6,
+            "rssMB": 164.9,
+            "heapMB": 32.4,
+            "served": 642642
+          },
+          {
+            "t": 145850,
+            "cpuPct": 22.5,
+            "rssMB": 164.9,
+            "heapMB": 40,
+            "served": 643722
+          },
+          {
+            "t": 146099,
+            "cpuPct": 25.4,
+            "rssMB": 164.9,
+            "heapMB": 47.6,
+            "served": 644795
+          },
+          {
+            "t": 146350,
+            "cpuPct": 11.9,
+            "rssMB": 164.9,
+            "heapMB": 55.7,
+            "served": 645941
+          },
+          {
+            "t": 146600,
+            "cpuPct": 10.3,
+            "rssMB": 164.8,
+            "heapMB": 12.8,
+            "served": 647016
+          },
+          {
+            "t": 146849,
+            "cpuPct": 7.6,
+            "rssMB": 164.8,
+            "heapMB": 20.7,
+            "served": 648136
+          },
+          {
+            "t": 147100,
+            "cpuPct": 15.4,
+            "rssMB": 164.8,
+            "heapMB": 28.8,
+            "served": 649280
+          },
+          {
+            "t": 147349,
+            "cpuPct": 25.6,
+            "rssMB": 164.8,
+            "heapMB": 36.8,
+            "served": 650414
+          },
+          {
+            "t": 147600,
+            "cpuPct": 15.3,
+            "rssMB": 164.8,
+            "heapMB": 44.8,
+            "served": 651551
+          },
+          {
+            "t": 147850,
+            "cpuPct": 27.6,
+            "rssMB": 164.8,
+            "heapMB": 52.7,
+            "served": 652659
+          },
+          {
+            "t": 148100,
+            "cpuPct": 28.7,
+            "rssMB": 164.8,
+            "heapMB": 60.7,
+            "served": 653793
+          },
+          {
+            "t": 148351,
+            "cpuPct": 22.7,
+            "rssMB": 164.9,
+            "heapMB": 18.2,
+            "served": 654911
+          },
+          {
+            "t": 148600,
+            "cpuPct": 17,
+            "rssMB": 164.9,
+            "heapMB": 26.2,
+            "served": 656044
+          },
+          {
+            "t": 148850,
+            "cpuPct": 26.4,
+            "rssMB": 164.9,
+            "heapMB": 33.8,
+            "served": 657127
+          },
+          {
+            "t": 149101,
+            "cpuPct": 29,
+            "rssMB": 165,
+            "heapMB": 41.6,
+            "served": 658226
+          },
+          {
+            "t": 149351,
+            "cpuPct": 22,
+            "rssMB": 165,
+            "heapMB": 48.9,
+            "served": 659259
+          },
+          {
+            "t": 149601,
+            "cpuPct": 11.7,
+            "rssMB": 165,
+            "heapMB": 57.2,
+            "served": 660431
+          },
+          {
+            "t": 149850,
+            "cpuPct": 22.8,
+            "rssMB": 165,
+            "heapMB": 14.8,
+            "served": 661570
+          },
+          {
+            "t": 150100,
+            "cpuPct": 15.9,
+            "rssMB": 159.3,
+            "heapMB": 22.8,
+            "served": 662706
+          },
+          {
+            "t": 150350,
+            "cpuPct": 9.7,
+            "rssMB": 161.4,
+            "heapMB": 30.9,
+            "served": 663850
+          },
+          {
+            "t": 150601,
+            "cpuPct": 15.3,
+            "rssMB": 161.4,
+            "heapMB": 39,
+            "served": 665002
+          },
+          {
+            "t": 150850,
+            "cpuPct": 21,
+            "rssMB": 161.4,
+            "heapMB": 46.9,
+            "served": 666121
+          },
+          {
+            "t": 151100,
+            "cpuPct": 19.2,
+            "rssMB": 161.4,
+            "heapMB": 54.6,
+            "served": 667211
+          },
+          {
+            "t": 151351,
+            "cpuPct": 16.9,
+            "rssMB": 161.3,
+            "heapMB": 62.6,
+            "served": 668334
+          },
+          {
+            "t": 151601,
+            "cpuPct": 19.6,
+            "rssMB": 162.4,
+            "heapMB": 20.2,
+            "served": 669466
+          },
+          {
+            "t": 151851,
+            "cpuPct": 24.3,
+            "rssMB": 164.2,
+            "heapMB": 28,
+            "served": 670576
+          },
+          {
+            "t": 152101,
+            "cpuPct": 29.9,
+            "rssMB": 163.8,
+            "heapMB": 36.1,
+            "served": 671722
+          },
+          {
+            "t": 152351,
+            "cpuPct": 28.9,
+            "rssMB": 163.8,
+            "heapMB": 43.8,
+            "served": 672813
+          },
+          {
+            "t": 152601,
+            "cpuPct": 16.3,
+            "rssMB": 163.8,
+            "heapMB": 51.9,
+            "served": 673957
+          },
+          {
+            "t": 152852,
+            "cpuPct": 41.1,
+            "rssMB": 70.4,
+            "heapMB": 11.6,
+            "served": 675027
+          },
+          {
+            "t": 153102,
+            "cpuPct": 34.9,
+            "rssMB": 75.2,
+            "heapMB": 13.9,
+            "served": 676127
+          },
+          {
+            "t": 153352,
+            "cpuPct": 32.6,
+            "rssMB": 75.8,
+            "heapMB": 11.9,
+            "served": 677243
+          },
+          {
+            "t": 153603,
+            "cpuPct": 31.7,
+            "rssMB": 78.8,
+            "heapMB": 10.5,
+            "served": 678359
+          },
+          {
+            "t": 153854,
+            "cpuPct": 25.5,
+            "rssMB": 82.5,
+            "heapMB": 12.9,
+            "served": 679475
+          },
+          {
+            "t": 154103,
+            "cpuPct": 27.8,
+            "rssMB": 82.5,
+            "heapMB": 9.3,
+            "served": 680578
+          },
+          {
+            "t": 154353,
+            "cpuPct": 32.6,
+            "rssMB": 82.5,
+            "heapMB": 11.5,
+            "served": 681693
+          },
+          {
+            "t": 154603,
+            "cpuPct": 27.3,
+            "rssMB": 82.5,
+            "heapMB": 13.8,
+            "served": 682825
+          },
+          {
+            "t": 154854,
+            "cpuPct": 19.2,
+            "rssMB": 82.5,
+            "heapMB": 10.3,
+            "served": 683932
+          },
+          {
+            "t": 155104,
+            "cpuPct": 27.5,
+            "rssMB": 82.5,
+            "heapMB": 12.3,
+            "served": 685023
+          },
+          {
+            "t": 155355,
+            "cpuPct": 32,
+            "rssMB": 82.5,
+            "heapMB": 14.6,
+            "served": 686156
+          },
+          {
+            "t": 155605,
+            "cpuPct": 30.4,
+            "rssMB": 84,
+            "heapMB": 15.4,
+            "served": 687264
+          },
+          {
+            "t": 155854,
+            "cpuPct": 13.3,
+            "rssMB": 89.2,
+            "heapMB": 11.9,
+            "served": 688443
+          },
+          {
+            "t": 156105,
+            "cpuPct": 27.4,
+            "rssMB": 94,
+            "heapMB": 19.5,
+            "served": 689521
+          },
+          {
+            "t": 156355,
+            "cpuPct": 25.3,
+            "rssMB": 95.3,
+            "heapMB": 15.5,
+            "served": 690615
+          },
+          {
+            "t": 156604,
+            "cpuPct": 23.2,
+            "rssMB": 95.3,
+            "heapMB": 10.9,
+            "served": 691683
+          },
+          {
+            "t": 156855,
+            "cpuPct": 19.8,
+            "rssMB": 95.3,
+            "heapMB": 18.9,
+            "served": 692809
+          },
+          {
+            "t": 157105,
+            "cpuPct": 32.5,
+            "rssMB": 95.3,
+            "heapMB": 14.8,
+            "served": 693937
+          },
+          {
+            "t": 157355,
+            "cpuPct": 25.3,
+            "rssMB": 94.1,
+            "heapMB": 10.3,
+            "served": 695005
+          },
+          {
+            "t": 157604,
+            "cpuPct": 28.2,
+            "rssMB": 94.1,
+            "heapMB": 17.9,
+            "served": 696076
+          },
+          {
+            "t": 157855,
+            "cpuPct": 19.3,
+            "rssMB": 93.2,
+            "heapMB": 13.8,
+            "served": 697216
+          },
+          {
+            "t": 158105,
+            "cpuPct": 28.8,
+            "rssMB": 93,
+            "heapMB": 9.4,
+            "served": 698297
+          },
+          {
+            "t": 158355,
+            "cpuPct": 31.5,
+            "rssMB": 93,
+            "heapMB": 17.4,
+            "served": 699426
+          },
+          {
+            "t": 158605,
+            "cpuPct": 24.4,
+            "rssMB": 93,
+            "heapMB": 13.1,
+            "served": 700520
+          },
+          {
+            "t": 158855,
+            "cpuPct": 12.4,
+            "rssMB": 93,
+            "heapMB": 9.3,
+            "served": 701690
+          },
+          {
+            "t": 159105,
+            "cpuPct": 24.4,
+            "rssMB": 93,
+            "heapMB": 17,
+            "served": 702777
+          },
+          {
+            "t": 159355,
+            "cpuPct": 25,
+            "rssMB": 93,
+            "heapMB": 12.7,
+            "served": 703885
+          },
+          {
+            "t": 159605,
+            "cpuPct": 23.2,
+            "rssMB": 93,
+            "heapMB": 20.2,
+            "served": 704939
+          },
+          {
+            "t": 159855,
+            "cpuPct": 22.7,
+            "rssMB": 93,
+            "heapMB": 16.3,
+            "served": 706099
+          },
+          {
+            "t": 160105,
+            "cpuPct": 25.9,
+            "rssMB": 93,
+            "heapMB": 11.8,
+            "served": 707179
+          },
+          {
+            "t": 160355,
+            "cpuPct": 21.6,
+            "rssMB": 92.2,
+            "heapMB": 19.5,
+            "served": 708280
+          },
+          {
+            "t": 160605,
+            "cpuPct": 14.1,
+            "rssMB": 92.8,
+            "heapMB": 15.5,
+            "served": 709421
+          },
+          {
+            "t": 160856,
+            "cpuPct": 24.6,
+            "rssMB": 92.8,
+            "heapMB": 11.2,
+            "served": 710517
+          },
+          {
+            "t": 161106,
+            "cpuPct": 23.4,
+            "rssMB": 92.8,
+            "heapMB": 19,
+            "served": 711634
+          },
+          {
+            "t": 161356,
+            "cpuPct": 29.2,
+            "rssMB": 92.7,
+            "heapMB": 14.9,
+            "served": 712750
+          },
+          {
+            "t": 161607,
+            "cpuPct": 26.7,
+            "rssMB": 92.7,
+            "heapMB": 10.4,
+            "served": 713831
+          },
+          {
+            "t": 161858,
+            "cpuPct": 11.6,
+            "rssMB": 92.7,
+            "heapMB": 18.5,
+            "served": 714971
+          },
+          {
+            "t": 162108,
+            "cpuPct": 16.6,
+            "rssMB": 92.7,
+            "heapMB": 14.5,
+            "served": 716127
+          },
+          {
+            "t": 162359,
+            "cpuPct": 19.4,
+            "rssMB": 92.7,
+            "heapMB": 10.3,
+            "served": 717236
+          },
+          {
+            "t": 162609,
+            "cpuPct": 22.1,
+            "rssMB": 92.7,
+            "heapMB": 17.8,
+            "served": 718304
+          },
+          {
+            "t": 162860,
+            "cpuPct": 19.5,
+            "rssMB": 92.7,
+            "heapMB": 13.5,
+            "served": 719411
+          },
+          {
+            "t": 163109,
+            "cpuPct": 15.9,
+            "rssMB": 92.7,
+            "heapMB": 9.8,
+            "served": 720589
+          },
+          {
+            "t": 163359,
+            "cpuPct": 25.7,
+            "rssMB": 92.7,
+            "heapMB": 17.1,
+            "served": 721624
+          },
+          {
+            "t": 163610,
+            "cpuPct": 22.5,
+            "rssMB": 92.7,
+            "heapMB": 12.6,
+            "served": 722694
+          },
+          {
+            "t": 163860,
+            "cpuPct": 26.6,
+            "rssMB": 92.7,
+            "heapMB": 20.3,
+            "served": 723783
+          },
+          {
+            "t": 164111,
+            "cpuPct": 30.1,
+            "rssMB": 94.7,
+            "heapMB": 14.9,
+            "served": 724926
+          },
+          {
+            "t": 164361,
+            "cpuPct": 27.3,
+            "rssMB": 96.1,
+            "heapMB": 22.6,
+            "served": 726022
+          },
+          {
+            "t": 164610,
+            "cpuPct": 26.7,
+            "rssMB": 101.3,
+            "heapMB": 29.7,
+            "served": 727027
+          },
+          {
+            "t": 164860,
+            "cpuPct": 16.9,
+            "rssMB": 99.5,
+            "heapMB": 12.7,
+            "served": 728097
+          },
+          {
+            "t": 165111,
+            "cpuPct": 15.3,
+            "rssMB": 97,
+            "heapMB": 20.5,
+            "served": 729202
+          },
+          {
+            "t": 165362,
+            "cpuPct": 26.7,
+            "rssMB": 103.7,
+            "heapMB": 28.5,
+            "served": 730324
+          },
+          {
+            "t": 165612,
+            "cpuPct": 23.3,
+            "rssMB": 109,
+            "heapMB": 11.8,
+            "served": 731441
+          },
+          {
+            "t": 165863,
+            "cpuPct": 19.6,
+            "rssMB": 109,
+            "heapMB": 19.6,
+            "served": 732539
+          },
+          {
+            "t": 166113,
+            "cpuPct": 20,
+            "rssMB": 112.9,
+            "heapMB": 27.1,
+            "served": 733599
+          },
+          {
+            "t": 166363,
+            "cpuPct": 24.7,
+            "rssMB": 114.9,
+            "heapMB": 10,
+            "served": 734701
+          },
+          {
+            "t": 166614,
+            "cpuPct": 22.6,
+            "rssMB": 114.9,
+            "heapMB": 17.8,
+            "served": 735804
+          },
+          {
+            "t": 166864,
+            "cpuPct": 24.5,
+            "rssMB": 114.9,
+            "heapMB": 25.4,
+            "served": 736888
+          },
+          {
+            "t": 167113,
+            "cpuPct": 19.7,
+            "rssMB": 114.8,
+            "heapMB": 33.4,
+            "served": 738022
+          },
+          {
+            "t": 167364,
+            "cpuPct": 21.5,
+            "rssMB": 114.6,
+            "heapMB": 16.5,
+            "served": 739140
+          },
+          {
+            "t": 167614,
+            "cpuPct": 21.9,
+            "rssMB": 114.6,
+            "heapMB": 24,
+            "served": 740194
+          },
+          {
+            "t": 167864,
+            "cpuPct": 19.3,
+            "rssMB": 114.5,
+            "heapMB": 32,
+            "served": 741324
+          },
+          {
+            "t": 168114,
+            "cpuPct": 24.5,
+            "rssMB": 114.6,
+            "heapMB": 14.9,
+            "served": 742424
+          },
+          {
+            "t": 168363,
+            "cpuPct": 19.4,
+            "rssMB": 114.6,
+            "heapMB": 22.7,
+            "served": 743529
+          },
+          {
+            "t": 168614,
+            "cpuPct": 24,
+            "rssMB": 114.6,
+            "heapMB": 29.9,
+            "served": 744555
+          },
+          {
+            "t": 168865,
+            "cpuPct": 25.3,
+            "rssMB": 114.6,
+            "heapMB": 12.6,
+            "served": 745627
+          },
+          {
+            "t": 169115,
+            "cpuPct": 23.7,
+            "rssMB": 114.6,
+            "heapMB": 20.2,
+            "served": 746701
+          },
+          {
+            "t": 169365,
+            "cpuPct": 21.8,
+            "rssMB": 114.6,
+            "heapMB": 27.7,
+            "served": 747764
+          },
+          {
+            "t": 169617,
+            "cpuPct": 26.1,
+            "rssMB": 114.7,
+            "heapMB": 10.6,
+            "served": 748860
+          },
+          {
+            "t": 169867,
+            "cpuPct": 24.1,
+            "rssMB": 114.7,
+            "heapMB": 18.2,
+            "served": 749937
+          },
+          {
+            "t": 170116,
+            "cpuPct": 26.1,
+            "rssMB": 114.7,
+            "heapMB": 25.9,
+            "served": 751017
+          },
+          {
+            "t": 170366,
+            "cpuPct": 19.8,
+            "rssMB": 114.7,
+            "heapMB": 33.7,
+            "served": 752120
+          },
+          {
+            "t": 170617,
+            "cpuPct": 26.2,
+            "rssMB": 114.7,
+            "heapMB": 16.3,
+            "served": 753184
+          },
+          {
+            "t": 170867,
+            "cpuPct": 20.9,
+            "rssMB": 114.7,
+            "heapMB": 24.3,
+            "served": 754309
+          },
+          {
+            "t": 171117,
+            "cpuPct": 17.6,
+            "rssMB": 114.7,
+            "heapMB": 32.3,
+            "served": 755444
+          },
+          {
+            "t": 171367,
+            "cpuPct": 20.5,
+            "rssMB": 114.7,
+            "heapMB": 15.1,
+            "served": 756539
+          },
+          {
+            "t": 171616,
+            "cpuPct": 13,
+            "rssMB": 114.7,
+            "heapMB": 23.2,
+            "served": 757685
+          },
+          {
+            "t": 171866,
+            "cpuPct": 24.4,
+            "rssMB": 114.7,
+            "heapMB": 30.7,
+            "served": 758751
+          },
+          {
+            "t": 172117,
+            "cpuPct": 26.4,
+            "rssMB": 114.7,
+            "heapMB": 13.6,
+            "served": 759851
+          },
+          {
+            "t": 172367,
+            "cpuPct": 22.4,
+            "rssMB": 114.7,
+            "heapMB": 21.2,
+            "served": 760927
+          },
+          {
+            "t": 172617,
+            "cpuPct": 25.7,
+            "rssMB": 114.7,
+            "heapMB": 28.8,
+            "served": 761997
+          },
+          {
+            "t": 172866,
+            "cpuPct": 25.7,
+            "rssMB": 114.8,
+            "heapMB": 11.7,
+            "served": 763091
+          },
+          {
+            "t": 173117,
+            "cpuPct": 28.3,
+            "rssMB": 114.8,
+            "heapMB": 19.4,
+            "served": 764184
+          },
+          {
+            "t": 173366,
+            "cpuPct": 27.2,
+            "rssMB": 114.8,
+            "heapMB": 27.2,
+            "served": 765291
+          },
+          {
+            "t": 173616,
+            "cpuPct": 21.5,
+            "rssMB": 114.8,
+            "heapMB": 10.1,
+            "served": 766386
+          },
+          {
+            "t": 173867,
+            "cpuPct": 26.5,
+            "rssMB": 114.8,
+            "heapMB": 17.7,
+            "served": 767471
+          },
+          {
+            "t": 174117,
+            "cpuPct": 15.8,
+            "rssMB": 114.8,
+            "heapMB": 25.7,
+            "served": 768590
+          },
+          {
+            "t": 174368,
+            "cpuPct": 22.1,
+            "rssMB": 114.8,
+            "heapMB": 33.4,
+            "served": 769690
+          },
+          {
+            "t": 174619,
+            "cpuPct": 19.2,
+            "rssMB": 114.8,
+            "heapMB": 16.3,
+            "served": 770785
+          },
+          {
+            "t": 174868,
+            "cpuPct": 18.8,
+            "rssMB": 114.8,
+            "heapMB": 24.2,
+            "served": 771897
+          },
+          {
+            "t": 175119,
+            "cpuPct": 20.3,
+            "rssMB": 114.8,
+            "heapMB": 31.6,
+            "served": 772954
+          },
+          {
+            "t": 175369,
+            "cpuPct": 22.1,
+            "rssMB": 114.8,
+            "heapMB": 14.4,
+            "served": 774038
+          },
+          {
+            "t": 175619,
+            "cpuPct": 20.5,
+            "rssMB": 114.8,
+            "heapMB": 22.2,
+            "served": 775133
+          },
+          {
+            "t": 175870,
+            "cpuPct": 22.6,
+            "rssMB": 114.8,
+            "heapMB": 29.9,
+            "served": 776226
+          },
+          {
+            "t": 176120,
+            "cpuPct": 24.9,
+            "rssMB": 114.8,
+            "heapMB": 12.7,
+            "served": 777312
+          },
+          {
+            "t": 176370,
+            "cpuPct": 24.1,
+            "rssMB": 114.8,
+            "heapMB": 20.6,
+            "served": 778422
+          },
+          {
+            "t": 176620,
+            "cpuPct": 20.6,
+            "rssMB": 114.8,
+            "heapMB": 28.7,
+            "served": 779563
+          },
+          {
+            "t": 176869,
+            "cpuPct": 11,
+            "rssMB": 114.8,
+            "heapMB": 12,
+            "served": 780729
+          },
+          {
+            "t": 177120,
+            "cpuPct": 14.5,
+            "rssMB": 114.8,
+            "heapMB": 20.3,
+            "served": 781894
+          },
+          {
+            "t": 177369,
+            "cpuPct": 19.6,
+            "rssMB": 114.8,
+            "heapMB": 27.9,
+            "served": 782966
+          },
+          {
+            "t": 177620,
+            "cpuPct": 9.2,
+            "rssMB": 114.8,
+            "heapMB": 11,
+            "served": 784104
+          },
+          {
+            "t": 177870,
+            "cpuPct": 18.3,
+            "rssMB": 114.8,
+            "heapMB": 18.8,
+            "served": 785213
+          },
+          {
+            "t": 178120,
+            "cpuPct": 25.1,
+            "rssMB": 114.8,
+            "heapMB": 26.4,
+            "served": 786291
+          },
+          {
+            "t": 178371,
+            "cpuPct": 25.9,
+            "rssMB": 114.8,
+            "heapMB": 34.1,
+            "served": 787368
+          },
+          {
+            "t": 178622,
+            "cpuPct": 16.2,
+            "rssMB": 114.9,
+            "heapMB": 17.1,
+            "served": 788480
+          },
+          {
+            "t": 178871,
+            "cpuPct": 8.5,
+            "rssMB": 114.9,
+            "heapMB": 25.1,
+            "served": 789622
+          },
+          {
+            "t": 179121,
+            "cpuPct": 23.2,
+            "rssMB": 114.9,
+            "heapMB": 32.5,
+            "served": 790674
+          },
+          {
+            "t": 179372,
+            "cpuPct": 26.1,
+            "rssMB": 114.9,
+            "heapMB": 15.4,
+            "served": 791767
+          },
+          {
+            "t": 179622,
+            "cpuPct": 24.1,
+            "rssMB": 114.9,
+            "heapMB": 23,
+            "served": 792841
+          },
+          {
+            "t": 179872,
+            "cpuPct": 21.7,
+            "rssMB": 114.9,
+            "heapMB": 30.7,
+            "served": 793945
+          },
+          {
+            "t": 180121,
+            "cpuPct": 20.5,
+            "rssMB": 115.1,
+            "heapMB": 13.9,
+            "served": 795081
+          },
+          {
+            "t": 180371,
+            "cpuPct": 24.9,
+            "rssMB": 115.1,
+            "heapMB": 21.5,
+            "served": 796145
+          },
+          {
+            "t": 180621,
+            "cpuPct": 24.7,
+            "rssMB": 115.1,
+            "heapMB": 29.1,
+            "served": 797227
+          },
+          {
+            "t": 180872,
+            "cpuPct": 19.4,
+            "rssMB": 115.1,
+            "heapMB": 11.6,
+            "served": 798269
+          },
+          {
+            "t": 181122,
+            "cpuPct": 23,
+            "rssMB": 110.7,
+            "heapMB": 19.2,
+            "served": 799340
+          },
+          {
+            "t": 181372,
+            "cpuPct": 20.2,
+            "rssMB": 110.6,
+            "heapMB": 26.2,
+            "served": 800343
+          },
+          {
+            "t": 181621,
+            "cpuPct": 21.2,
+            "rssMB": 110.6,
+            "heapMB": 33.5,
+            "served": 801366
+          },
+          {
+            "t": 181872,
+            "cpuPct": 21.6,
+            "rssMB": 110.7,
+            "heapMB": 16.4,
+            "served": 802471
+          },
+          {
+            "t": 182122,
+            "cpuPct": 22.4,
+            "rssMB": 110.7,
+            "heapMB": 23.5,
+            "served": 803472
+          },
+          {
+            "t": 182887,
+            "cpuPct": 5.1,
+            "rssMB": 74.2,
+            "heapMB": 28.2,
+            "served": 804166
+          },
+          {
+            "t": 183138,
+            "cpuPct": 6.9,
+            "rssMB": 66.7,
+            "heapMB": 30,
+            "served": 804407
+          },
+          {
+            "t": 183389,
+            "cpuPct": 14.9,
+            "rssMB": 46.6,
+            "heapMB": 12,
+            "served": 805375
+          },
+          {
+            "t": 183639,
+            "cpuPct": 10,
+            "rssMB": 54.2,
+            "heapMB": 19.9,
+            "served": 806489
+          },
+          {
+            "t": 183888,
+            "cpuPct": 20.5,
+            "rssMB": 61.5,
+            "heapMB": 27.5,
+            "served": 807576
+          },
+          {
+            "t": 184138,
+            "cpuPct": 22.9,
+            "rssMB": 69.3,
+            "heapMB": 10.1,
+            "served": 808629
+          },
+          {
+            "t": 184389,
+            "cpuPct": 18.5,
+            "rssMB": 73.9,
+            "heapMB": 17.9,
+            "served": 809740
+          },
+          {
+            "t": 184640,
+            "cpuPct": 24.4,
+            "rssMB": 77.6,
+            "heapMB": 25.3,
+            "served": 810784
+          },
+          {
+            "t": 184889,
+            "cpuPct": 25.9,
+            "rssMB": 79.1,
+            "heapMB": 32.8,
+            "served": 811843
+          },
+          {
+            "t": 185139,
+            "cpuPct": 18.5,
+            "rssMB": 79.2,
+            "heapMB": 14.8,
+            "served": 812825
+          },
+          {
+            "t": 185390,
+            "cpuPct": 17.8,
+            "rssMB": 79.3,
+            "heapMB": 22.5,
+            "served": 813913
+          },
+          {
+            "t": 185640,
+            "cpuPct": 21.6,
+            "rssMB": 79.3,
+            "heapMB": 29.7,
+            "served": 814931
+          },
+          {
+            "t": 185890,
+            "cpuPct": 27.5,
+            "rssMB": 79.3,
+            "heapMB": 12.4,
+            "served": 816009
+          },
+          {
+            "t": 186139,
+            "cpuPct": 20.7,
+            "rssMB": 79.3,
+            "heapMB": 20.3,
+            "served": 817128
+          },
+          {
+            "t": 186389,
+            "cpuPct": 15.9,
+            "rssMB": 79.3,
+            "heapMB": 28,
+            "served": 818216
+          },
+          {
+            "t": 186640,
+            "cpuPct": 15.2,
+            "rssMB": 79.4,
+            "heapMB": 10.9,
+            "served": 819312
+          },
+          {
+            "t": 186889,
+            "cpuPct": 21.9,
+            "rssMB": 79.4,
+            "heapMB": 19,
+            "served": 820457
+          },
+          {
+            "t": 187141,
+            "cpuPct": 21,
+            "rssMB": 79.4,
+            "heapMB": 25.6,
+            "served": 821385
+          },
+          {
+            "t": 187390,
+            "cpuPct": 14.8,
+            "rssMB": 74.9,
+            "heapMB": 33.5,
+            "served": 822514
+          },
+          {
+            "t": 187641,
+            "cpuPct": 9.6,
+            "rssMB": 76.8,
+            "heapMB": 16.7,
+            "served": 823658
+          },
+          {
+            "t": 187891,
+            "cpuPct": 12.7,
+            "rssMB": 78.5,
+            "heapMB": 24.9,
+            "served": 824813
+          },
+          {
+            "t": 188141,
+            "cpuPct": 15.3,
+            "rssMB": 79.1,
+            "heapMB": 32.8,
+            "served": 825934
+          },
+          {
+            "t": 188390,
+            "cpuPct": 9.2,
+            "rssMB": 79.5,
+            "heapMB": 16.2,
+            "served": 827095
+          },
+          {
+            "t": 188640,
+            "cpuPct": 13.4,
+            "rssMB": 79.5,
+            "heapMB": 24.3,
+            "served": 828246
+          },
+          {
+            "t": 188891,
+            "cpuPct": 12.2,
+            "rssMB": 79.5,
+            "heapMB": 32.2,
+            "served": 829363
+          },
+          {
+            "t": 189141,
+            "cpuPct": 11.8,
+            "rssMB": 79.5,
+            "heapMB": 14.5,
+            "served": 830380
+          },
+          {
+            "t": 189391,
+            "cpuPct": 8.3,
+            "rssMB": 79.4,
+            "heapMB": 22.5,
+            "served": 831512
+          },
+          {
+            "t": 189641,
+            "cpuPct": 9.3,
+            "rssMB": 79.4,
+            "heapMB": 30.6,
+            "served": 832666
+          },
+          {
+            "t": 189892,
+            "cpuPct": 26.7,
+            "rssMB": 79.5,
+            "heapMB": 13.5,
+            "served": 833775
+          },
+          {
+            "t": 190142,
+            "cpuPct": 27.3,
+            "rssMB": 79.5,
+            "heapMB": 21.3,
+            "served": 834869
+          },
+          {
+            "t": 190393,
+            "cpuPct": 26,
+            "rssMB": 79.5,
+            "heapMB": 29,
+            "served": 835969
+          },
+          {
+            "t": 190644,
+            "cpuPct": 15.7,
+            "rssMB": 79.5,
+            "heapMB": 12.4,
+            "served": 837141
+          },
+          {
+            "t": 190895,
+            "cpuPct": 22.2,
+            "rssMB": 79.5,
+            "heapMB": 20,
+            "served": 838219
+          },
+          {
+            "t": 191144,
+            "cpuPct": 21.2,
+            "rssMB": 79.5,
+            "heapMB": 27.4,
+            "served": 839265
+          },
+          {
+            "t": 191394,
+            "cpuPct": 23.3,
+            "rssMB": 79.5,
+            "heapMB": 10.5,
+            "served": 840388
+          },
+          {
+            "t": 191644,
+            "cpuPct": 18.6,
+            "rssMB": 79.5,
+            "heapMB": 18.9,
+            "served": 841579
+          },
+          {
+            "t": 191895,
+            "cpuPct": 24,
+            "rssMB": 79.5,
+            "heapMB": 26.5,
+            "served": 842649
+          },
+          {
+            "t": 192145,
+            "cpuPct": 27.2,
+            "rssMB": 79.5,
+            "heapMB": 34,
+            "served": 843711
+          },
+          {
+            "t": 192396,
+            "cpuPct": 25.6,
+            "rssMB": 79.5,
+            "heapMB": 16.8,
+            "served": 844810
+          },
+          {
+            "t": 192646,
+            "cpuPct": 10.2,
+            "rssMB": 79.5,
+            "heapMB": 25.4,
+            "served": 846029
+          },
+          {
+            "t": 192896,
+            "cpuPct": 25.6,
+            "rssMB": 79.5,
+            "heapMB": 33.3,
+            "served": 847148
+          },
+          {
+            "t": 193146,
+            "cpuPct": 23.2,
+            "rssMB": 79.5,
+            "heapMB": 16.3,
+            "served": 848266
+          },
+          {
+            "t": 193396,
+            "cpuPct": 24.2,
+            "rssMB": 79.5,
+            "heapMB": 24.2,
+            "served": 849378
+          },
+          {
+            "t": 193645,
+            "cpuPct": 19.2,
+            "rssMB": 79.5,
+            "heapMB": 32.1,
+            "served": 850494
+          },
+          {
+            "t": 193895,
+            "cpuPct": 20.1,
+            "rssMB": 79.5,
+            "heapMB": 15.2,
+            "served": 851630
+          },
+          {
+            "t": 194145,
+            "cpuPct": 23.2,
+            "rssMB": 79.5,
+            "heapMB": 22.9,
+            "served": 852716
+          },
+          {
+            "t": 194396,
+            "cpuPct": 25.1,
+            "rssMB": 79.5,
+            "heapMB": 30.8,
+            "served": 853835
+          },
+          {
+            "t": 194646,
+            "cpuPct": 19,
+            "rssMB": 79.5,
+            "heapMB": 13.9,
+            "served": 854974
+          },
+          {
+            "t": 194897,
+            "cpuPct": 16.7,
+            "rssMB": 79.5,
+            "heapMB": 22.1,
+            "served": 856135
+          },
+          {
+            "t": 195147,
+            "cpuPct": 22.7,
+            "rssMB": 79.5,
+            "heapMB": 29.9,
+            "served": 857232
+          },
+          {
+            "t": 195397,
+            "cpuPct": 27.3,
+            "rssMB": 79.5,
+            "heapMB": 12.4,
+            "served": 858273
+          },
+          {
+            "t": 195647,
+            "cpuPct": 13.1,
+            "rssMB": 79.5,
+            "heapMB": 20.7,
+            "served": 859449
+          },
+          {
+            "t": 195897,
+            "cpuPct": 17,
+            "rssMB": 79.5,
+            "heapMB": 28.8,
+            "served": 860603
+          },
+          {
+            "t": 196148,
+            "cpuPct": 23.2,
+            "rssMB": 79.6,
+            "heapMB": 11.8,
+            "served": 861698
+          },
+          {
+            "t": 196398,
+            "cpuPct": 25.3,
+            "rssMB": 79.6,
+            "heapMB": 19.4,
+            "served": 862783
+          },
+          {
+            "t": 196647,
+            "cpuPct": 25.2,
+            "rssMB": 79.6,
+            "heapMB": 26.9,
+            "served": 863843
+          },
+          {
+            "t": 196898,
+            "cpuPct": 19,
+            "rssMB": 79.6,
+            "heapMB": 10.2,
+            "served": 864991
+          },
+          {
+            "t": 197148,
+            "cpuPct": 22.3,
+            "rssMB": 79.6,
+            "heapMB": 17.7,
+            "served": 866066
+          },
+          {
+            "t": 197398,
+            "cpuPct": 26.5,
+            "rssMB": 79.6,
+            "heapMB": 25.4,
+            "served": 867152
+          },
+          {
+            "t": 197648,
+            "cpuPct": 24.9,
+            "rssMB": 79.6,
+            "heapMB": 33,
+            "served": 868221
+          },
+          {
+            "t": 197897,
+            "cpuPct": 16.8,
+            "rssMB": 79.6,
+            "heapMB": 15.9,
+            "served": 869332
+          },
+          {
+            "t": 198147,
+            "cpuPct": 24.8,
+            "rssMB": 79.6,
+            "heapMB": 23.4,
+            "served": 870398
+          },
+          {
+            "t": 198398,
+            "cpuPct": 20.9,
+            "rssMB": 79.6,
+            "heapMB": 31.3,
+            "served": 871514
+          },
+          {
+            "t": 198648,
+            "cpuPct": 16,
+            "rssMB": 79.6,
+            "heapMB": 14.4,
+            "served": 872647
+          },
+          {
+            "t": 198898,
+            "cpuPct": 15.1,
+            "rssMB": 79.6,
+            "heapMB": 22.7,
+            "served": 873823
+          },
+          {
+            "t": 199148,
+            "cpuPct": 18.4,
+            "rssMB": 79.6,
+            "heapMB": 30.6,
+            "served": 874943
+          },
+          {
+            "t": 199399,
+            "cpuPct": 23.2,
+            "rssMB": 79.6,
+            "heapMB": 13.5,
+            "served": 876036
+          },
+          {
+            "t": 199649,
+            "cpuPct": 22.9,
+            "rssMB": 79.6,
+            "heapMB": 21.1,
+            "served": 877118
+          },
+          {
+            "t": 199899,
+            "cpuPct": 20.5,
+            "rssMB": 79.6,
+            "heapMB": 29.2,
+            "served": 878257
+          },
+          {
+            "t": 200149,
+            "cpuPct": 22.1,
+            "rssMB": 79.6,
+            "heapMB": 12.3,
+            "served": 879381
+          },
+          {
+            "t": 200400,
+            "cpuPct": 22.5,
+            "rssMB": 79.6,
+            "heapMB": 20,
+            "served": 880471
+          },
+          {
+            "t": 200651,
+            "cpuPct": 28.1,
+            "rssMB": 79.6,
+            "heapMB": 27.6,
+            "served": 881554
+          },
+          {
+            "t": 200900,
+            "cpuPct": 26.6,
+            "rssMB": 90.3,
+            "heapMB": 8.4,
+            "served": 882627
+          },
+          {
+            "t": 201151,
+            "cpuPct": 17.6,
+            "rssMB": 90.3,
+            "heapMB": 16.7,
+            "served": 883802
+          },
+          {
+            "t": 201400,
+            "cpuPct": 17.1,
+            "rssMB": 90.3,
+            "heapMB": 24.8,
+            "served": 884950
+          },
+          {
+            "t": 201651,
+            "cpuPct": 17.3,
+            "rssMB": 90.3,
+            "heapMB": 32.9,
+            "served": 886094
+          },
+          {
+            "t": 201901,
+            "cpuPct": 15.6,
+            "rssMB": 96.9,
+            "heapMB": 41.1,
+            "served": 887259
+          },
+          {
+            "t": 202151,
+            "cpuPct": 19.6,
+            "rssMB": 104.5,
+            "heapMB": 49.2,
+            "served": 888399
+          },
+          {
+            "t": 202400,
+            "cpuPct": 22.6,
+            "rssMB": 111.7,
+            "heapMB": 56.9,
+            "served": 889492
+          },
+          {
+            "t": 202650,
+            "cpuPct": 24.3,
+            "rssMB": 114.3,
+            "heapMB": 14.4,
+            "served": 890573
+          },
+          {
+            "t": 202900,
+            "cpuPct": 29.1,
+            "rssMB": 114.3,
+            "heapMB": 22,
+            "served": 891650
+          },
+          {
+            "t": 203151,
+            "cpuPct": 17.3,
+            "rssMB": 114.3,
+            "heapMB": 30.3,
+            "served": 892818
+          },
+          {
+            "t": 203401,
+            "cpuPct": 20.1,
+            "rssMB": 118.5,
+            "heapMB": 38,
+            "served": 893914
+          },
+          {
+            "t": 203651,
+            "cpuPct": 20.6,
+            "rssMB": 125.7,
+            "heapMB": 45.7,
+            "served": 894999
+          },
+          {
+            "t": 203900,
+            "cpuPct": 25.6,
+            "rssMB": 133,
+            "heapMB": 53.5,
+            "served": 896102
+          },
+          {
+            "t": 204151,
+            "cpuPct": 21.9,
+            "rssMB": 138.8,
+            "heapMB": 11.2,
+            "served": 897224
+          },
+          {
+            "t": 204401,
+            "cpuPct": 18.9,
+            "rssMB": 138.8,
+            "heapMB": 18.7,
+            "served": 898280
+          },
+          {
+            "t": 204650,
+            "cpuPct": 19,
+            "rssMB": 138.8,
+            "heapMB": 26.4,
+            "served": 899363
+          },
+          {
+            "t": 204901,
+            "cpuPct": 11.3,
+            "rssMB": 138.8,
+            "heapMB": 34.4,
+            "served": 900504
+          },
+          {
+            "t": 205152,
+            "cpuPct": 5.7,
+            "rssMB": 138.8,
+            "heapMB": 42.5,
+            "served": 901644
+          },
+          {
+            "t": 205402,
+            "cpuPct": 6.7,
+            "rssMB": 138.8,
+            "heapMB": 50.6,
+            "served": 902791
+          },
+          {
+            "t": 205653,
+            "cpuPct": 9.6,
+            "rssMB": 138.8,
+            "heapMB": 58.5,
+            "served": 903918
+          },
+          {
+            "t": 205902,
+            "cpuPct": 20.2,
+            "rssMB": 138.8,
+            "heapMB": 16,
+            "served": 905040
+          },
+          {
+            "t": 206152,
+            "cpuPct": 9.9,
+            "rssMB": 138.8,
+            "heapMB": 24.2,
+            "served": 906194
+          },
+          {
+            "t": 206402,
+            "cpuPct": 17.5,
+            "rssMB": 138.8,
+            "heapMB": 32.2,
+            "served": 907327
+          },
+          {
+            "t": 206653,
+            "cpuPct": 24.4,
+            "rssMB": 138.8,
+            "heapMB": 39.7,
+            "served": 908391
+          },
+          {
+            "t": 206904,
+            "cpuPct": 24.3,
+            "rssMB": 138.8,
+            "heapMB": 47.6,
+            "served": 909505
+          },
+          {
+            "t": 207155,
+            "cpuPct": 20.7,
+            "rssMB": 138.8,
+            "heapMB": 55.6,
+            "served": 910640
+          },
+          {
+            "t": 207404,
+            "cpuPct": 25,
+            "rssMB": 138.8,
+            "heapMB": 12.8,
+            "served": 911726
+          },
+          {
+            "t": 207655,
+            "cpuPct": 28.4,
+            "rssMB": 138.8,
+            "heapMB": 20.6,
+            "served": 912822
+          },
+          {
+            "t": 207905,
+            "cpuPct": 12.2,
+            "rssMB": 138.8,
+            "heapMB": 28.7,
+            "served": 913973
+          },
+          {
+            "t": 208156,
+            "cpuPct": 21,
+            "rssMB": 138.8,
+            "heapMB": 36.3,
+            "served": 915048
+          },
+          {
+            "t": 208405,
+            "cpuPct": 15.8,
+            "rssMB": 138.8,
+            "heapMB": 44.6,
+            "served": 916218
+          },
+          {
+            "t": 208655,
+            "cpuPct": 24.7,
+            "rssMB": 138.8,
+            "heapMB": 52.3,
+            "served": 917313
+          },
+          {
+            "t": 208905,
+            "cpuPct": 12.9,
+            "rssMB": 138.8,
+            "heapMB": 9.9,
+            "served": 918456
+          },
+          {
+            "t": 209155,
+            "cpuPct": 15,
+            "rssMB": 138.8,
+            "heapMB": 18.3,
+            "served": 919640
+          },
+          {
+            "t": 209406,
+            "cpuPct": 18.2,
+            "rssMB": 138.8,
+            "heapMB": 26.3,
+            "served": 920768
+          },
+          {
+            "t": 209656,
+            "cpuPct": 17.3,
+            "rssMB": 138.8,
+            "heapMB": 34.1,
+            "served": 921871
+          },
+          {
+            "t": 209905,
+            "cpuPct": 7.3,
+            "rssMB": 138.8,
+            "heapMB": 42.1,
+            "served": 923013
+          },
+          {
+            "t": 210156,
+            "cpuPct": 17,
+            "rssMB": 138.8,
+            "heapMB": 50.3,
+            "served": 924163
+          },
+          {
+            "t": 210406,
+            "cpuPct": 19.9,
+            "rssMB": 138.8,
+            "heapMB": 58.2,
+            "served": 925279
+          },
+          {
+            "t": 210657,
+            "cpuPct": 28.3,
+            "rssMB": 138.8,
+            "heapMB": 15.2,
+            "served": 926332
+          },
+          {
+            "t": 210906,
+            "cpuPct": 16.6,
+            "rssMB": 138.8,
+            "heapMB": 23,
+            "served": 927437
+          },
+          {
+            "t": 211156,
+            "cpuPct": 24.1,
+            "rssMB": 138.8,
+            "heapMB": 30.7,
+            "served": 928522
+          },
+          {
+            "t": 211406,
+            "cpuPct": 19,
+            "rssMB": 138.8,
+            "heapMB": 38.8,
+            "served": 929670
+          },
+          {
+            "t": 211657,
+            "cpuPct": 25.9,
+            "rssMB": 138.8,
+            "heapMB": 46.3,
+            "served": 930728
+          },
+          {
+            "t": 211908,
+            "cpuPct": 29.1,
+            "rssMB": 138.8,
+            "heapMB": 53.7,
+            "served": 931782
+          },
+          {
+            "t": 212157,
+            "cpuPct": 25.4,
+            "rssMB": 138.8,
+            "heapMB": 10.9,
+            "served": 932853
+          },
+          {
+            "t": 212408,
+            "cpuPct": 20.5,
+            "rssMB": 138.8,
+            "heapMB": 18.6,
+            "served": 933943
+          },
+          {
+            "t": 212658,
+            "cpuPct": 25.8,
+            "rssMB": 138.8,
+            "heapMB": 26.3,
+            "served": 935040
+          },
+          {
+            "t": 212907,
+            "cpuPct": 26.6,
+            "rssMB": 138.8,
+            "heapMB": 33.4,
+            "served": 936043
+          },
+          {
+            "t": 213158,
+            "cpuPct": 25,
+            "rssMB": 138.8,
+            "heapMB": 41.2,
+            "served": 937145
+          },
+          {
+            "t": 213407,
+            "cpuPct": 19.3,
+            "rssMB": 138.8,
+            "heapMB": 49.1,
+            "served": 938259
+          },
+          {
+            "t": 213657,
+            "cpuPct": 20.4,
+            "rssMB": 138.8,
+            "heapMB": 57,
+            "served": 939377
+          },
+          {
+            "t": 213908,
+            "cpuPct": 15.1,
+            "rssMB": 138.8,
+            "heapMB": 14.7,
+            "served": 940537
+          },
+          {
+            "t": 214158,
+            "cpuPct": 17.1,
+            "rssMB": 138.8,
+            "heapMB": 23,
+            "served": 941701
+          },
+          {
+            "t": 214407,
+            "cpuPct": 23.1,
+            "rssMB": 138.8,
+            "heapMB": 30.6,
+            "served": 942781
+          },
+          {
+            "t": 214658,
+            "cpuPct": 17.9,
+            "rssMB": 138.8,
+            "heapMB": 38.6,
+            "served": 943908
+          },
+          {
+            "t": 214908,
+            "cpuPct": 23.5,
+            "rssMB": 138.8,
+            "heapMB": 46.1,
+            "served": 944980
+          },
+          {
+            "t": 215159,
+            "cpuPct": 26.9,
+            "rssMB": 138.8,
+            "heapMB": 54,
+            "served": 946087
+          },
+          {
+            "t": 215415,
+            "cpuPct": 26.5,
+            "rssMB": 138.8,
+            "heapMB": 11,
+            "served": 947151
+          },
+          {
+            "t": 215665,
+            "cpuPct": 17.2,
+            "rssMB": 123.8,
+            "heapMB": 18.9,
+            "served": 948262
+          },
+          {
+            "t": 215914,
+            "cpuPct": 24.3,
+            "rssMB": 126.4,
+            "heapMB": 26.3,
+            "served": 949300
+          },
+          {
+            "t": 216165,
+            "cpuPct": 26.5,
+            "rssMB": 126.4,
+            "heapMB": 33.7,
+            "served": 950349
+          },
+          {
+            "t": 216414,
+            "cpuPct": 25.9,
+            "rssMB": 126.5,
+            "heapMB": 41.1,
+            "served": 951403
+          },
+          {
+            "t": 216664,
+            "cpuPct": 20,
+            "rssMB": 127.1,
+            "heapMB": 49.2,
+            "served": 952546
+          },
+          {
+            "t": 216914,
+            "cpuPct": 22.2,
+            "rssMB": 127.8,
+            "heapMB": 56.9,
+            "served": 953637
+          },
+          {
+            "t": 217165,
+            "cpuPct": 23.2,
+            "rssMB": 131.7,
+            "heapMB": 14.2,
+            "served": 954736
+          },
+          {
+            "t": 217416,
+            "cpuPct": 26.3,
+            "rssMB": 131.6,
+            "heapMB": 21.6,
+            "served": 955777
+          },
+          {
+            "t": 217666,
+            "cpuPct": 22.7,
+            "rssMB": 131.8,
+            "heapMB": 29.6,
+            "served": 956898
+          },
+          {
+            "t": 217917,
+            "cpuPct": 25.5,
+            "rssMB": 133.8,
+            "heapMB": 37,
+            "served": 957946
+          },
+          {
+            "t": 218167,
+            "cpuPct": 23.6,
+            "rssMB": 134.1,
+            "heapMB": 44.7,
+            "served": 959040
+          },
+          {
+            "t": 218417,
+            "cpuPct": 24.3,
+            "rssMB": 134.1,
+            "heapMB": 52.5,
+            "served": 960150
+          },
+          {
+            "t": 218668,
+            "cpuPct": 22.2,
+            "rssMB": 134,
+            "heapMB": 9.8,
+            "served": 961243
+          },
+          {
+            "t": 218918,
+            "cpuPct": 23.4,
+            "rssMB": 134,
+            "heapMB": 17.6,
+            "served": 962338
+          },
+          {
+            "t": 219169,
+            "cpuPct": 21.7,
+            "rssMB": 134,
+            "heapMB": 25.6,
+            "served": 963466
+          },
+          {
+            "t": 219418,
+            "cpuPct": 22.1,
+            "rssMB": 134,
+            "heapMB": 33.1,
+            "served": 964532
+          },
+          {
+            "t": 219668,
+            "cpuPct": 20.8,
+            "rssMB": 133.9,
+            "heapMB": 40.9,
+            "served": 965635
+          },
+          {
+            "t": 219919,
+            "cpuPct": 21.5,
+            "rssMB": 133.9,
+            "heapMB": 48.6,
+            "served": 966724
+          },
+          {
+            "t": 220170,
+            "cpuPct": 17.3,
+            "rssMB": 133.9,
+            "heapMB": 56.6,
+            "served": 967864
+          },
+          {
+            "t": 220419,
+            "cpuPct": 25,
+            "rssMB": 134,
+            "heapMB": 13.6,
+            "served": 968916
+          },
+          {
+            "t": 220670,
+            "cpuPct": 24.1,
+            "rssMB": 134,
+            "heapMB": 21.1,
+            "served": 969976
+          },
+          {
+            "t": 220920,
+            "cpuPct": 20.8,
+            "rssMB": 134,
+            "heapMB": 29,
+            "served": 971091
+          },
+          {
+            "t": 221170,
+            "cpuPct": 22.6,
+            "rssMB": 134,
+            "heapMB": 36.7,
+            "served": 972181
+          },
+          {
+            "t": 221420,
+            "cpuPct": 24.6,
+            "rssMB": 134,
+            "heapMB": 44.2,
+            "served": 973243
+          },
+          {
+            "t": 221670,
+            "cpuPct": 24.8,
+            "rssMB": 134,
+            "heapMB": 51.8,
+            "served": 974318
+          },
+          {
+            "t": 221921,
+            "cpuPct": 19.8,
+            "rssMB": 133.9,
+            "heapMB": 59.2,
+            "served": 975369
+          },
+          {
+            "t": 222171,
+            "cpuPct": 23.8,
+            "rssMB": 133.9,
+            "heapMB": 16.1,
+            "served": 976417
+          },
+          {
+            "t": 222421,
+            "cpuPct": 25.4,
+            "rssMB": 133.9,
+            "heapMB": 24,
+            "served": 977527
+          },
+          {
+            "t": 222672,
+            "cpuPct": 25.5,
+            "rssMB": 133.9,
+            "heapMB": 31.6,
+            "served": 978611
+          },
+          {
+            "t": 222922,
+            "cpuPct": 20.9,
+            "rssMB": 133.9,
+            "heapMB": 39.5,
+            "served": 979717
+          },
+          {
+            "t": 223173,
+            "cpuPct": 16.5,
+            "rssMB": 133.9,
+            "heapMB": 47.6,
+            "served": 980870
+          },
+          {
+            "t": 223423,
+            "cpuPct": 25,
+            "rssMB": 133.9,
+            "heapMB": 55.3,
+            "served": 981963
+          },
+          {
+            "t": 223673,
+            "cpuPct": 27,
+            "rssMB": 134,
+            "heapMB": 12.6,
+            "served": 983053
+          },
+          {
+            "t": 223922,
+            "cpuPct": 19.1,
+            "rssMB": 134,
+            "heapMB": 20.5,
+            "served": 984173
+          },
+          {
+            "t": 224173,
+            "cpuPct": 25.1,
+            "rssMB": 133.9,
+            "heapMB": 28.3,
+            "served": 985280
+          },
+          {
+            "t": 224423,
+            "cpuPct": 27.3,
+            "rssMB": 133.9,
+            "heapMB": 35.9,
+            "served": 986349
+          },
+          {
+            "t": 224673,
+            "cpuPct": 28.7,
+            "rssMB": 133.9,
+            "heapMB": 43.6,
+            "served": 987445
+          },
+          {
+            "t": 224922,
+            "cpuPct": 19.7,
+            "rssMB": 133.9,
+            "heapMB": 51.3,
+            "served": 988537
+          },
+          {
+            "t": 225173,
+            "cpuPct": 23.5,
+            "rssMB": 133.9,
+            "heapMB": 59,
+            "served": 989619
+          },
+          {
+            "t": 225423,
+            "cpuPct": 23.1,
+            "rssMB": 133.9,
+            "heapMB": 16.3,
+            "served": 990719
+          },
+          {
+            "t": 225672,
+            "cpuPct": 23.8,
+            "rssMB": 133.8,
+            "heapMB": 23.3,
+            "served": 991712
+          },
+          {
+            "t": 225923,
+            "cpuPct": 19.2,
+            "rssMB": 133.6,
+            "heapMB": 31.2,
+            "served": 992830
+          },
+          {
+            "t": 226173,
+            "cpuPct": 15.4,
+            "rssMB": 133.6,
+            "heapMB": 39.4,
+            "served": 993986
+          },
+          {
+            "t": 226424,
+            "cpuPct": 20.7,
+            "rssMB": 133.6,
+            "heapMB": 47,
+            "served": 995057
+          },
+          {
+            "t": 226674,
+            "cpuPct": 23,
+            "rssMB": 133.6,
+            "heapMB": 54.7,
+            "served": 996143
+          },
+          {
+            "t": 226924,
+            "cpuPct": 23.6,
+            "rssMB": 133.7,
+            "heapMB": 11.8,
+            "served": 997231
+          },
+          {
+            "t": 227175,
+            "cpuPct": 19.2,
+            "rssMB": 133.7,
+            "heapMB": 19.7,
+            "served": 998344
+          },
+          {
+            "t": 227425,
+            "cpuPct": 22.7,
+            "rssMB": 133.7,
+            "heapMB": 27.2,
+            "served": 999411
+          }
+        ]
+      },
+      "loaderCpuMs": [
+        18760,
+        18933,
+        19236,
+        19675
+      ]
+    }
+  ]
+}

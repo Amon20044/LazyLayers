@@ -6,7 +6,7 @@ const isContinuation = (byte: number): boolean => byte >= 0x80 && byte <= 0xbf;
 
 /** UTF-8 range validation without decoded-string allocation in Worker runtimes. */
 function isSafeUtf8(input: Uint8Array, start: number, end: number): boolean {
-  for (let position = start; position < end;) {
+  for (let position = start; position < end; ) {
     const first = input[position++];
     if (first < 0x80) continue;
     if (first >= 0xc2 && first <= 0xdf) {
@@ -14,12 +14,26 @@ function isSafeUtf8(input: Uint8Array, start: number, end: number): boolean {
     } else if (first >= 0xe0 && first <= 0xef) {
       if (position + 1 >= end) return false;
       const second = input[position++];
-      if (!(first === 0xe0 ? second >= 0xa0 && second <= 0xbf : first === 0xed ? second >= 0x80 && second <= 0x9f : isContinuation(second))) return false;
+      if (
+        !(first === 0xe0
+          ? second >= 0xa0 && second <= 0xbf
+          : first === 0xed
+            ? second >= 0x80 && second <= 0x9f
+            : isContinuation(second))
+      )
+        return false;
       if (!isContinuation(input[position++])) return false;
     } else if (first >= 0xf0 && first <= 0xf4) {
       if (position + 2 >= end) return false;
       const second = input[position++];
-      if (!(first === 0xf0 ? second >= 0x90 && second <= 0xbf : first === 0xf4 ? second >= 0x80 && second <= 0x8f : isContinuation(second))) return false;
+      if (
+        !(first === 0xf0
+          ? second >= 0x90 && second <= 0xbf
+          : first === 0xf4
+            ? second >= 0x80 && second <= 0x8f
+            : isContinuation(second))
+      )
+        return false;
       if (!isContinuation(input[position++]) || !isContinuation(input[position++])) return false;
     } else return false;
   }
@@ -32,7 +46,11 @@ function isSafeUtf8(input: Uint8Array, start: number, end: number): boolean {
  * bodies are skipped; string bodies are validated without constructing strings.
  * Own-record/reference/bundled extensions are not emitted by our default packer.
  */
-export function isSafeMessagePack(input: Uint8Array, limits: ResolvedDecodeLimits, validUtf8: Utf8RangeValidator = isSafeUtf8): boolean {
+export function isSafeMessagePack(
+  input: Uint8Array,
+  limits: ResolvedDecodeLimits,
+  validUtf8: Utf8RangeValidator = isSafeUtf8,
+): boolean {
   if (input.byteLength > limits.maxDecodedBytes) return false;
   let position = 0;
   let totalValues = 0;
@@ -48,8 +66,11 @@ export function isSafeMessagePack(input: Uint8Array, limits: ResolvedDecodeLimit
     for (let i = 0; i < bytes; i++) value = value * 256 + input[position++];
     return value;
   };
-  const string = (bytes: number): boolean => bytes >= 0 && bytes <= input.byteLength - position
-    && validUtf8(input, position, position + bytes) && advance(bytes);
+  const string = (bytes: number): boolean =>
+    bytes >= 0 &&
+    bytes <= input.byteLength - position &&
+    validUtf8(input, position, position + bytes) &&
+    advance(bytes);
   const container = (items: number, map = false): boolean => {
     if (items < 0 || items > limits.maxCollectionLength) return false;
     const children = map ? items * 2 : items;
@@ -73,7 +94,8 @@ export function isSafeMessagePack(input: Uint8Array, limits: ResolvedDecodeLimit
       const typeCode = input[position];
       const widths = [1, 1, 1, 2, 2, 4, 4, 4, 8, 8, 8];
       const width = widths[typeCode];
-      if (!(typeCode === 16 || typeCode === 17 || (width && (bytes - 1) % width === 0))) return false;
+      if (!(typeCode === 16 || typeCode === 17 || (width && (bytes - 1) % width === 0)))
+        return false;
       return advance(bytes);
     }
     return false;
@@ -81,41 +103,108 @@ export function isSafeMessagePack(input: Uint8Array, limits: ResolvedDecodeLimit
 
   while (pending.length) {
     const parent = pending.length - 1;
-    if (pending[parent] === 0) { pending.pop(); continue; }
+    if (pending[parent] === 0) {
+      pending.pop();
+      continue;
+    }
     pending[parent]--;
     if (++totalValues > limits.maxTotalValues) return false;
     if (position >= input.byteLength) return false;
     const tag = input[position++];
     if (tag < 0x80 || tag >= 0xe0) continue;
-    if (tag < 0x90) { if (!container(tag - 0x80, true)) return false; continue; }
-    if (tag < 0xa0) { if (!container(tag - 0x90)) return false; continue; }
-    if (tag < 0xc0) { if (!string(tag - 0xa0)) return false; continue; }
+    if (tag < 0x90) {
+      if (!container(tag - 0x80, true)) return false;
+      continue;
+    }
+    if (tag < 0xa0) {
+      if (!container(tag - 0x90)) return false;
+      continue;
+    }
+    if (tag < 0xc0) {
+      if (!string(tag - 0xa0)) return false;
+      continue;
+    }
     switch (tag) {
-      case 0xc0: case 0xc2: case 0xc3: break;
-      case 0xc1: return false; // reserved token, not an ordinary cached value
-      case 0xc4: if (!advance(length(1))) return false; break;
-      case 0xc5: if (!advance(length(2))) return false; break;
-      case 0xc6: if (!advance(length(4))) return false; break;
-      case 0xd9: if (!string(length(1))) return false; break;
-      case 0xda: if (!string(length(2))) return false; break;
-      case 0xdb: if (!string(length(4))) return false; break;
-      case 0xc7: if (!extension(length(1))) return false; break;
-      case 0xc8: if (!extension(length(2))) return false; break;
-      case 0xc9: if (!extension(length(4))) return false; break;
-      case 0xca: case 0xce: case 0xd2: if (!advance(4)) return false; break;
-      case 0xcb: case 0xcf: case 0xd3: if (!advance(8)) return false; break;
-      case 0xcc: case 0xd0: if (!advance(1)) return false; break;
-      case 0xcd: case 0xd1: if (!advance(2)) return false; break;
-      case 0xd4: if (!extension(1)) return false; break;
-      case 0xd5: if (!extension(2)) return false; break;
-      case 0xd6: if (!extension(4)) return false; break;
-      case 0xd7: if (!extension(8)) return false; break;
-      case 0xd8: if (!extension(16)) return false; break;
-      case 0xdc: if (!container(length(2))) return false; break;
-      case 0xdd: if (!container(length(4))) return false; break;
-      case 0xde: if (!container(length(2), true)) return false; break;
-      case 0xdf: if (!container(length(4), true)) return false; break;
-      default: return false;
+      case 0xc0:
+      case 0xc2:
+      case 0xc3:
+        break;
+      case 0xc1:
+        return false; // reserved token, not an ordinary cached value
+      case 0xc4:
+        if (!advance(length(1))) return false;
+        break;
+      case 0xc5:
+        if (!advance(length(2))) return false;
+        break;
+      case 0xc6:
+        if (!advance(length(4))) return false;
+        break;
+      case 0xd9:
+        if (!string(length(1))) return false;
+        break;
+      case 0xda:
+        if (!string(length(2))) return false;
+        break;
+      case 0xdb:
+        if (!string(length(4))) return false;
+        break;
+      case 0xc7:
+        if (!extension(length(1))) return false;
+        break;
+      case 0xc8:
+        if (!extension(length(2))) return false;
+        break;
+      case 0xc9:
+        if (!extension(length(4))) return false;
+        break;
+      case 0xca:
+      case 0xce:
+      case 0xd2:
+        if (!advance(4)) return false;
+        break;
+      case 0xcb:
+      case 0xcf:
+      case 0xd3:
+        if (!advance(8)) return false;
+        break;
+      case 0xcc:
+      case 0xd0:
+        if (!advance(1)) return false;
+        break;
+      case 0xcd:
+      case 0xd1:
+        if (!advance(2)) return false;
+        break;
+      case 0xd4:
+        if (!extension(1)) return false;
+        break;
+      case 0xd5:
+        if (!extension(2)) return false;
+        break;
+      case 0xd6:
+        if (!extension(4)) return false;
+        break;
+      case 0xd7:
+        if (!extension(8)) return false;
+        break;
+      case 0xd8:
+        if (!extension(16)) return false;
+        break;
+      case 0xdc:
+        if (!container(length(2))) return false;
+        break;
+      case 0xdd:
+        if (!container(length(4))) return false;
+        break;
+      case 0xde:
+        if (!container(length(2), true)) return false;
+        break;
+      case 0xdf:
+        if (!container(length(4), true)) return false;
+        break;
+      default:
+        return false;
     }
   }
   return position === input.byteLength;
@@ -130,12 +219,19 @@ export function isSafeJson(input: Uint8Array, limits: ResolvedDecodeLimits): boo
   for (let i = 0; i < input.byteLength; i++) {
     const byte = input[i];
     if (quoted) {
-      if (byte === 92) { i++; continue; }
+      if (byte === 92) {
+        i++;
+        continue;
+      }
       if (byte === 34) quoted = false;
       continue;
     }
     const current = stack.at(-1);
-    if (byte === 34) { quoted = true; if (current) current.content = true; continue; }
+    if (byte === 34) {
+      quoted = true;
+      if (current) current.content = true;
+      continue;
+    }
     if (byte === 123 || byte === 91) {
       if (current) current.content = true;
       if (stack.length >= limits.maxDepth) return false;

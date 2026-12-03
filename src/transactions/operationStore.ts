@@ -17,7 +17,7 @@ import {
   DEFAULT_OPERATION_QUEUE_TIMEOUT_MS,
   type BoundedOperationGateOptions,
   type OperationGateRunOptions,
-  RedisOperationTransport,
+  type RedisOperationTransport,
 } from './redisTransport.js';
 import { scriptErrorCode } from './scripts.js';
 import {
@@ -98,8 +98,14 @@ function decimal(value: string, name: string, max: number, allowZero = false): n
 function protocolError(error: unknown): OperationProtocolError | undefined {
   if (error instanceof OperationProtocolError) return error;
   const code = scriptErrorCode(error);
-  if (code?.startsWith('TX_') || /WRONGTYPE/i.test(error instanceof Error ? error.message : String(error))) {
-    return new OperationProtocolError(`Redis transaction rejected the request (${code ?? 'WRONGTYPE'})`, error);
+  if (
+    code?.startsWith('TX_') ||
+    /WRONGTYPE/i.test(error instanceof Error ? error.message : String(error))
+  ) {
+    return new OperationProtocolError(
+      `Redis transaction rejected the request (${code ?? 'WRONGTYPE'})`,
+      error,
+    );
   }
   return undefined;
 }
@@ -113,7 +119,10 @@ class InvalidReplyError extends Error {
 }
 
 function bytesFor(key: string, args: readonly string[]): number {
-  return Buffer.byteLength(key, 'utf8') + args.reduce((total, value) => total + Buffer.byteLength(value, 'utf8'), 0);
+  return (
+    Buffer.byteLength(key, 'utf8') +
+    args.reduce((total, value) => total + Buffer.byteLength(value, 'utf8'), 0)
+  );
 }
 
 /**
@@ -134,25 +143,40 @@ export class RedisOperationStore implements OperationStore {
     transportOrOptions: OperationStoreTransport | OperationStoreFactoryOptions,
     options: OperationStoreOptions = {},
   ) {
-    const hasTransport = typeof transportOrOptions === 'object'
-      && transportOrOptions !== null
-      && 'transport' in transportOrOptions;
+    const hasTransport =
+      typeof transportOrOptions === 'object' &&
+      transportOrOptions !== null &&
+      'transport' in transportOrOptions;
     const transport = hasTransport
       ? (transportOrOptions as OperationStoreFactoryOptions).transport
-      : transportOrOptions as OperationStoreTransport;
-    const merged = hasTransport
-      ? transportOrOptions as OperationStoreFactoryOptions
-      : options;
-    if (!transport || typeof transport.execute !== 'function' || typeof transport.canDispatch !== 'function') {
-      throw new OperationConfigurationError('An explicit primary transaction transport is required');
+      : (transportOrOptions as OperationStoreTransport);
+    const merged = hasTransport ? (transportOrOptions as OperationStoreFactoryOptions) : options;
+    if (
+      !transport ||
+      typeof transport.execute !== 'function' ||
+      typeof transport.canDispatch !== 'function'
+    ) {
+      throw new OperationConfigurationError(
+        'An explicit primary transaction transport is required',
+      );
     }
     const namespace = validateNamespace(merged.namespace ?? transport.namespace);
     if (namespace !== transport.namespace) {
-      throw new OperationConfigurationError('Operation store and primary transport namespaces must match');
+      throw new OperationConfigurationError(
+        'Operation store and primary transport namespaces must match',
+      );
     }
     this.namespace = namespace;
-    this.leaseMs = positiveInteger('leaseMs', merged.leaseMs ?? DEFAULT_OPERATION_LEASE_MS, MAX_OPERATION_LEASE_MS);
-    this.retentionMs = positiveInteger('retentionMs', merged.retentionMs ?? DEFAULT_OPERATION_RETENTION_MS, MAX_OPERATION_RETENTION_MS);
+    this.leaseMs = positiveInteger(
+      'leaseMs',
+      merged.leaseMs ?? DEFAULT_OPERATION_LEASE_MS,
+      MAX_OPERATION_LEASE_MS,
+    );
+    this.retentionMs = positiveInteger(
+      'retentionMs',
+      merged.retentionMs ?? DEFAULT_OPERATION_RETENTION_MS,
+      MAX_OPERATION_RETENTION_MS,
+    );
     if (this.retentionMs < this.leaseMs) {
       throw new OperationConfigurationError('retentionMs must be at least leaseMs');
     }
@@ -162,13 +186,15 @@ export class RedisOperationStore implements OperationStore {
       merged.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS,
       Number.MAX_SAFE_INTEGER,
     );
-    this.gate = merged.gate ?? new BoundedOperationGate({
-      maxConcurrent: merged.maxConcurrent ?? DEFAULT_OPERATION_MAX_CONCURRENT,
-      maxQueued: merged.maxQueued ?? DEFAULT_OPERATION_MAX_QUEUED,
-      maxQueuedBytes: merged.maxQueuedBytes ?? DEFAULT_OPERATION_MAX_QUEUED_BYTES,
-      queueTimeoutMs: merged.queueTimeoutMs ?? DEFAULT_OPERATION_QUEUE_TIMEOUT_MS,
-      operationTimeoutMs: this.operationTimeoutMs,
-    });
+    this.gate =
+      merged.gate ??
+      new BoundedOperationGate({
+        maxConcurrent: merged.maxConcurrent ?? DEFAULT_OPERATION_MAX_CONCURRENT,
+        maxQueued: merged.maxQueued ?? DEFAULT_OPERATION_MAX_QUEUED,
+        maxQueuedBytes: merged.maxQueuedBytes ?? DEFAULT_OPERATION_MAX_QUEUED_BYTES,
+        queueTimeoutMs: merged.queueTimeoutMs ?? DEFAULT_OPERATION_QUEUE_TIMEOUT_MS,
+        operationTimeoutMs: this.operationTimeoutMs,
+      });
   }
 
   private readonly transport: OperationStoreTransport;
@@ -177,33 +203,69 @@ export class RedisOperationStore implements OperationStore {
     this.assertOpen();
     const identity = validateIdentity(input);
     const owner = newOwner();
-    const args = ['begin', identity.fingerprint, identity.durableId, owner,
-      String(this.leaseMs), String(this.retentionMs), ''];
-    return this.dispatch('begin', identity, args, (wire) => this.decodeBegin(wire, identity, owner));
+    const args = [
+      'begin',
+      identity.fingerprint,
+      identity.durableId,
+      owner,
+      String(this.leaseMs),
+      String(this.retentionMs),
+      '',
+    ];
+    return this.dispatch('begin', identity, args, (wire) =>
+      this.decodeBegin(wire, identity, owner),
+    );
   }
 
   async renew(input: Lease): Promise<RenewResult> {
     this.assertOpen();
     const lease = this.validateLease(input);
-    const args = ['renew', lease.identity.fingerprint, lease.identity.durableId, lease.owner,
-      String(this.leaseMs), String(this.retentionMs), ''];
+    const args = [
+      'renew',
+      lease.identity.fingerprint,
+      lease.identity.durableId,
+      lease.owner,
+      String(this.leaseMs),
+      String(this.retentionMs),
+      '',
+    ];
     return this.dispatch('renew', lease.identity, args, (wire) => this.decodeRenew(wire));
   }
 
   async complete(input: Lease, committedResultRef: string): Promise<CompleteResult> {
     this.assertOpen();
     const lease = this.validateLease(input);
-    const resultRef = validateReference('committedResultRef', committedResultRef, MAX_RESULT_REFERENCE_BYTES);
-    const args = ['complete', lease.identity.fingerprint, lease.identity.durableId, lease.owner,
-      String(this.leaseMs), String(this.retentionMs), resultRef];
-    return this.dispatch('complete', lease.identity, args, (wire) => this.decodeComplete(wire, resultRef));
+    const resultRef = validateReference(
+      'committedResultRef',
+      committedResultRef,
+      MAX_RESULT_REFERENCE_BYTES,
+    );
+    const args = [
+      'complete',
+      lease.identity.fingerprint,
+      lease.identity.durableId,
+      lease.owner,
+      String(this.leaseMs),
+      String(this.retentionMs),
+      resultRef,
+    ];
+    return this.dispatch('complete', lease.identity, args, (wire) =>
+      this.decodeComplete(wire, resultRef),
+    );
   }
 
   async readStatus(input: Identity): Promise<Status> {
     this.assertOpen();
     const identity = validateIdentity(input);
-    const args = ['read', identity.fingerprint, identity.durableId, '',
-      String(this.leaseMs), String(this.retentionMs), ''];
+    const args = [
+      'read',
+      identity.fingerprint,
+      identity.durableId,
+      '',
+      String(this.leaseMs),
+      String(this.retentionMs),
+      '',
+    ];
     return this.dispatch('readStatus', identity, args, (wire) => this.decodeStatus(wire));
   }
 
@@ -228,8 +290,15 @@ export class RedisOperationStore implements OperationStore {
     }
     const identity = validateIdentity(input.identity);
     const owner = validateOwner(input.owner);
-    if (!Number.isFinite(input.remainingMs) || input.remainingMs < 0 || input.remainingMs > this.leaseMs) {
-      throw new OperationError('OPERATION_INVALID_INPUT', `lease remainingMs must be from 0 to ${this.leaseMs}`);
+    if (
+      !Number.isFinite(input.remainingMs) ||
+      input.remainingMs < 0 ||
+      input.remainingMs > this.leaseMs
+    ) {
+      throw new OperationError(
+        'OPERATION_INVALID_INPUT',
+        `lease remainingMs must be from 0 to ${this.leaseMs}`,
+      );
     }
     return Object.freeze({ identity, owner, remainingMs: input.remainingMs });
   }
@@ -248,18 +317,22 @@ export class RedisOperationStore implements OperationStore {
     };
     let dispatched = false;
     try {
-      const wire = await this.gate.run(operation, async () => {
-        if (monotonicNow() >= deadline) {
-          throw new OperationUnavailableError('Transaction dispatch deadline elapsed');
-        }
-        if (!this.transport.canDispatch()) {
-          throw new OperationUnavailableError('Transaction primary is not ready');
-        }
-        // From this point a connection may deliver the mutation even if the
-        // promise later rejects, so every ordinary failure is unknown.
-        dispatched = true;
-        return this.transport.execute(key, args);
-      }, runOptions);
+      const wire = await this.gate.run(
+        operation,
+        async () => {
+          if (monotonicNow() >= deadline) {
+            throw new OperationUnavailableError('Transaction dispatch deadline elapsed');
+          }
+          if (!this.transport.canDispatch()) {
+            throw new OperationUnavailableError('Transaction primary is not ready');
+          }
+          // From this point a connection may deliver the mutation even if the
+          // promise later rejects, so every ordinary failure is unknown.
+          dispatched = true;
+          return this.transport.execute(key, args);
+        },
+        runOptions,
+      );
       return decode(wire);
     } catch (error) {
       const definite = protocolError(error);
@@ -274,7 +347,10 @@ export class RedisOperationStore implements OperationStore {
         throw new OperationUnavailableError(`Transaction ${operation} was not dispatched`, error);
       }
       if (error instanceof OperationUnknownError) throw error;
-      throw new OperationUnknownError(`Transaction ${operation} outcome is unknown; reconcile authoritative state`, error);
+      throw new OperationUnknownError(
+        `Transaction ${operation} outcome is unknown; reconcile authoritative state`,
+        error,
+      );
     }
   }
 
@@ -295,8 +371,12 @@ export class RedisOperationStore implements OperationStore {
         });
       }
       case 'in_progress':
-        if (parts.length !== 2) throw new InvalidReplyError('Invalid in-progress transaction reply');
-        return Object.freeze({ kind: 'in_progress' as const, remainingMs: decimal(parts[1], 'lease duration', this.leaseMs) });
+        if (parts.length !== 2)
+          throw new InvalidReplyError('Invalid in-progress transaction reply');
+        return Object.freeze({
+          kind: 'in_progress' as const,
+          remainingMs: decimal(parts[1], 'lease duration', this.leaseMs),
+        });
       case 'completed':
         if (parts.length !== 2 || !isReference(parts[1], MAX_RESULT_REFERENCE_BYTES)) {
           throw new InvalidReplyError('Invalid completed transaction reply');
@@ -315,7 +395,10 @@ export class RedisOperationStore implements OperationStore {
     switch (parts[0]) {
       case 'renewed':
         if (parts.length !== 2) throw new InvalidReplyError('Invalid renewed transaction reply');
-        return Object.freeze({ kind: 'renewed' as const, remainingMs: decimal(parts[1], 'lease duration', this.leaseMs) });
+        return Object.freeze({
+          kind: 'renewed' as const,
+          remainingMs: decimal(parts[1], 'lease duration', this.leaseMs),
+        });
       case 'lost':
         if (parts.length !== 1) throw new InvalidReplyError('Invalid lost transaction reply');
         return Object.freeze({ kind: 'lost' as const });
@@ -353,8 +436,12 @@ export class RedisOperationStore implements OperationStore {
         if (parts.length !== 1) throw new InvalidReplyError('Invalid missing transaction reply');
         return Object.freeze({ kind: 'missing' as const });
       case 'in_progress':
-        if (parts.length !== 2) throw new InvalidReplyError('Invalid in-progress transaction reply');
-        return Object.freeze({ kind: 'in_progress' as const, remainingMs: decimal(parts[1], 'lease duration', this.leaseMs) });
+        if (parts.length !== 2)
+          throw new InvalidReplyError('Invalid in-progress transaction reply');
+        return Object.freeze({
+          kind: 'in_progress' as const,
+          remainingMs: decimal(parts[1], 'lease duration', this.leaseMs),
+        });
       case 'recovery_required':
         if (parts.length !== 1) throw new InvalidReplyError('Invalid recovery transaction reply');
         return Object.freeze({ kind: 'recovery_required' as const });
@@ -406,7 +493,9 @@ export function maintainOperationLease(
   let renewalTimer: ReturnType<typeof setTimeout> | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let rejectLost!: (error: Error) => void;
-  const lost = new Promise<never>((_, reject) => { rejectLost = reject; });
+  const lost = new Promise<never>((_, reject) => {
+    rejectLost = reject;
+  });
   void lost.catch(() => undefined);
 
   const stop = () => {
@@ -428,27 +517,39 @@ export function maintainOperationLease(
   const schedule = () => {
     if (stopped) return;
     const remaining = deadline - monotonicNow();
-    if (remaining <= 0) { lose(); return; }
+    if (remaining <= 0) {
+      lose();
+      return;
+    }
     expiryTimer = setTimeout(lose, Math.max(1, remaining));
     expiryTimer.unref?.();
-    renewalTimer = setTimeout(async () => {
-      const requestStartedAt = monotonicNow();
-      try {
-        assertLive();
-        const renewed = await store.renew(lease);
-        if (stopped) return;
-        const responseAt = monotonicNow();
-        if (responseAt >= deadline || renewed.kind !== 'renewed') { lose(); return; }
-        // The response's remaining duration is measured remotely. Anchoring
-        // it to request start subtracts all observed request/promotion time.
-        deadline = requestStartedAt + renewed.remainingMs;
-        if (deadline <= responseAt) { lose(); return; }
-        if (expiryTimer) clearTimeout(expiryTimer);
-        schedule();
-      } catch {
-        lose();
-      }
-    }, Math.max(1, Math.min(remaining / 3, remaining)));
+    renewalTimer = setTimeout(
+      async () => {
+        const requestStartedAt = monotonicNow();
+        try {
+          assertLive();
+          const renewed = await store.renew(lease);
+          if (stopped) return;
+          const responseAt = monotonicNow();
+          if (responseAt >= deadline || renewed.kind !== 'renewed') {
+            lose();
+            return;
+          }
+          // The response's remaining duration is measured remotely. Anchoring
+          // it to request start subtracts all observed request/promotion time.
+          deadline = requestStartedAt + renewed.remainingMs;
+          if (deadline <= responseAt) {
+            lose();
+            return;
+          }
+          if (expiryTimer) clearTimeout(expiryTimer);
+          schedule();
+        } catch {
+          lose();
+        }
+      },
+      Math.max(1, Math.min(remaining / 3, remaining)),
+    );
     renewalTimer.unref?.();
   };
 

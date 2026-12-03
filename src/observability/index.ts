@@ -1,6 +1,8 @@
 export { ObservabilityCollector } from './collector.js';
 export { ObservabilityInspector } from './inspector.js';
-export type { InspectorDeps } from './inspector.js';
+export type { InspectorDeps, L1Gauges, RuntimeGauges, ScrapeGauges } from './inspector.js';
+export { Histogram, LATENCY_BUCKETS_SECONDS } from './histogram.js';
+export type { HistogramSnapshot } from './histogram.js';
 export { createObservabilityHandler } from './handler.js';
 export type {
   ObservabilityHandlerDeps,
@@ -21,13 +23,11 @@ export {
   subscribeTelemetry,
 } from './telemetry.js';
 export {
-  ALIAS_OBSERVABILITY_ROUTE,
   DEFAULT_OBSERVABILITY_MAX_EVENTS,
   DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES,
-  DEFAULT_OBSERVABILITY_PASSWORD,
   DEFAULT_OBSERVABILITY_PORT,
   DEFAULT_OBSERVABILITY_ROUTE,
-  DEFAULT_OBSERVABILITY_USERNAME,
+  OBSERVABILITY_SESSION_COOKIE,
   normalizeRoute,
   resolveObservabilityOptions,
 } from './types.js';

@@ -11,7 +11,9 @@ class SharedStateTransport {
     this.closed = false;
   }
 
-  canDispatch() { return !this.closed; }
+  canDispatch() {
+    return !this.closed;
+  }
 
   async execute(key, args) {
     const [command, fingerprint, durableId, owner, leaseText, retentionText, resultRef] = args;
@@ -23,7 +25,8 @@ class SharedStateTransport {
       this.state.records.delete(key);
       record = undefined;
     }
-    if (record && (record.fingerprint !== fingerprint || record.durableId !== durableId)) return ['conflict'];
+    if (record && (record.fingerprint !== fingerprint || record.durableId !== durableId))
+      return ['conflict'];
     if (command === 'read') {
       if (!record) return ['missing'];
       if (record.state === 'completed') return ['completed', record.resultRef];
@@ -36,10 +39,16 @@ class SharedStateTransport {
       return ['completed', record.resultRef];
     }
     if (command === 'begin') {
-      if (record && record.leaseUntil > now) return ['in_progress', String(record.leaseUntil - now)];
+      if (record && record.leaseUntil > now)
+        return ['in_progress', String(record.leaseUntil - now)];
       record = {
-        fingerprint, durableId, owner, state: 'pending', leaseUntil: now + leaseMs,
-        retainUntil: Math.max(record?.retainUntil ?? 0, now + retentionMs), resultRef: '',
+        fingerprint,
+        durableId,
+        owner,
+        state: 'pending',
+        leaseUntil: now + leaseMs,
+        retainUntil: Math.max(record?.retainUntil ?? 0, now + retentionMs),
+        resultRef: '',
       };
       this.state.records.set(key, record);
       return ['acquired', owner, String(leaseMs), 'reconcile'];
@@ -57,13 +66,18 @@ class SharedStateTransport {
     return ['completed', resultRef];
   }
 
-  close() { this.closed = true; }
+  close() {
+    this.closed = true;
+  }
 }
 
 function makeIdentity() {
   return {
-    tenant: 'acme', operation: 'ticket-confirm', idempotencyKey: 'pay-1',
-    fingerprint: 'd'.repeat(64), durableId: 'payment-1',
+    tenant: 'acme',
+    operation: 'ticket-confirm',
+    idempotencyKey: 'pay-1',
+    fingerprint: 'd'.repeat(64),
+    durableId: 'payment-1',
   };
 }
 
@@ -82,7 +96,10 @@ test('recovery after a provider effect reuses the durable provider identity', as
   const durable = { state: 'pending', attempt: 0, result: undefined };
   const id = makeIdentity();
   const firstStore = new tx.RedisOperationStore(new SharedStateTransport(redisState), {
-    namespace: 'recovery', leaseMs: 20, retentionMs: 1_000, operationTimeoutMs: 250,
+    namespace: 'recovery',
+    leaseMs: 20,
+    retentionMs: 1_000,
+    operationTimeoutMs: 250,
   });
   const first = await firstStore.begin(id);
   assert.equal(first.kind, 'acquired');
@@ -94,7 +111,10 @@ test('recovery after a provider effect reuses the durable provider identity', as
   await sleep(35);
 
   const secondStore = new tx.RedisOperationStore(new SharedStateTransport(redisState), {
-    namespace: 'recovery', leaseMs: 20, retentionMs: 1_000, operationTimeoutMs: 250,
+    namespace: 'recovery',
+    leaseMs: 20,
+    retentionMs: 1_000,
+    operationTimeoutMs: 250,
   });
   const takeover = await secondStore.begin(id);
   assert.equal(takeover.kind, 'acquired');
@@ -104,10 +124,12 @@ test('recovery after a provider effect reuses the durable provider identity', as
   durable.result = reconciled;
   assert.equal(providerEffects, 1, 'same provider idempotency key must produce one effect');
   assert.deepEqual(await secondStore.complete(takeover.lease, 'payment:payment-1:confirmed'), {
-    kind: 'completed', resultRef: 'payment:payment-1:confirmed',
+    kind: 'completed',
+    resultRef: 'payment:payment-1:confirmed',
   });
   assert.deepEqual(await secondStore.readStatus(id), {
-    kind: 'completed', resultRef: 'payment:payment-1:confirmed',
+    kind: 'completed',
+    resultRef: 'payment:payment-1:confirmed',
   });
   assert.equal(durable.attempt, 2);
   await secondStore.close();
@@ -115,35 +137,76 @@ test('recovery after a provider effect reuses the durable provider identity', as
 
 test('ticket resource locking is independent of request idempotency', async () => {
   const { tsImport } = await import('tsx/esm/api');
-  const example = await tsImport('../examples/transaction-coordination/index.ts', { parentURL: import.meta.url });
+  const example = await tsImport('../examples/transaction-coordination/index.ts', {
+    parentURL: import.meta.url,
+  });
   const fixture = example.createTicketingExample();
   const [alice, bob] = await Promise.all([
-    fixture.service.reserve({ tenant: 'acme', showId: 'movie-1', seatId: 'A1', buyerId: 'alice', idempotencyKey: 'reserve-a' }),
-    fixture.service.reserve({ tenant: 'acme', showId: 'movie-1', seatId: 'A1', buyerId: 'bob', idempotencyKey: 'reserve-b' }),
+    fixture.service.reserve({
+      tenant: 'acme',
+      showId: 'movie-1',
+      seatId: 'A1',
+      buyerId: 'alice',
+      idempotencyKey: 'reserve-a',
+    }),
+    fixture.service.reserve({
+      tenant: 'acme',
+      showId: 'movie-1',
+      seatId: 'A1',
+      buyerId: 'bob',
+      idempotencyKey: 'reserve-b',
+    }),
   ]);
   assert.equal([alice, bob].filter((result) => result.kind === 'held').length, 1);
   assert.equal([alice, bob].filter((result) => result.kind === 'declined').length, 1);
   const held = alice.kind === 'held' ? alice : bob;
-  assert.deepEqual(await fixture.service.reserve({
-    tenant: 'acme', showId: 'movie-1', seatId: 'A1', buyerId: held.kind === 'held' ? 'alice' : 'bob',
-    idempotencyKey: held.kind === 'held' ? 'reserve-a' : 'reserve-b',
-  }), held);
+  assert.deepEqual(
+    await fixture.service.reserve({
+      tenant: 'acme',
+      showId: 'movie-1',
+      seatId: 'A1',
+      buyerId: held.kind === 'held' ? 'alice' : 'bob',
+      idempotencyKey: held.kind === 'held' ? 'reserve-a' : 'reserve-b',
+    }),
+    held,
+  );
   const confirmed = await fixture.service.confirm({
-    tenant: 'acme', reservationId: held.reservationId,
-    buyerId: held.kind === 'held' ? 'alice' : 'bob', currency: 'USD', amountMinor: '1200', idempotencyKey: 'pay-a',
+    tenant: 'acme',
+    reservationId: held.reservationId,
+    buyerId: held.kind === 'held' ? 'alice' : 'bob',
+    currency: 'USD',
+    amountMinor: '1200',
+    idempotencyKey: 'pay-a',
   });
   assert.equal(confirmed.kind, 'confirmed');
   const retry = await fixture.service.confirm({
-    tenant: 'acme', reservationId: held.reservationId,
-    buyerId: held.kind === 'held' ? 'alice' : 'bob', currency: 'USD', amountMinor: '1200', idempotencyKey: 'pay-a',
+    tenant: 'acme',
+    reservationId: held.reservationId,
+    buyerId: held.kind === 'held' ? 'alice' : 'bob',
+    currency: 'USD',
+    amountMinor: '1200',
+    idempotencyKey: 'pay-a',
   });
   assert.deepEqual(retry, confirmed);
   assert.equal(fixture.provider.effectCount(), 1);
 
-  const shortHold = await fixture.service.reserve({ tenant: 'acme', showId: 'movie-1', seatId: 'A2', buyerId: 'charlie', idempotencyKey: 'reserve-c', holdMs: 15 });
+  const shortHold = await fixture.service.reserve({
+    tenant: 'acme',
+    showId: 'movie-1',
+    seatId: 'A2',
+    buyerId: 'charlie',
+    idempotencyKey: 'reserve-c',
+    holdMs: 15,
+  });
   assert.equal(shortHold.kind, 'held');
   await sleep(30);
-  const replacement = await fixture.service.reserve({ tenant: 'acme', showId: 'movie-1', seatId: 'A2', buyerId: 'dave', idempotencyKey: 'reserve-d' });
+  const replacement = await fixture.service.reserve({
+    tenant: 'acme',
+    showId: 'movie-1',
+    seatId: 'A2',
+    buyerId: 'dave',
+    idempotencyKey: 'reserve-d',
+  });
   assert.equal(replacement.kind, 'held');
   assert.notEqual(replacement.reservationId, shortHold.reservationId);
   assert.equal(fixture.db.readReservation(shortHold.reservationId).state, 'released');

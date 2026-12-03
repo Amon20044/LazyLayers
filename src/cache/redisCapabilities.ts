@@ -163,11 +163,7 @@ export async function discoverRedisCapabilities(
     info = state('unknown', 'client-method-unavailable');
   } else {
     try {
-      const infoReply = await withTimeout(
-        client.info('server'),
-        limits.timeoutMs,
-        'INFO server',
-      );
+      const infoReply = await withTimeout(client.info('server'), limits.timeoutMs, 'INFO server');
 
       if (replyBytes(infoReply) > limits.maxInfoBytes) {
         info = state('unavailable', 'response-too-large');
@@ -364,13 +360,15 @@ function parseCommandInfoReply(
 
 function isCommandInfoEntry(value: unknown, expectedName: string): boolean {
   if (Array.isArray(value)) {
-    return value.length >= 6
-      && commandName(value[0]) === expectedName
-      && isSafeInteger(value[1])
-      && isStringList(value[2])
-      && isSafeInteger(value[3])
-      && isSafeInteger(value[4])
-      && isSafeInteger(value[5]);
+    return (
+      value.length >= 6 &&
+      commandName(value[0]) === expectedName &&
+      isSafeInteger(value[1]) &&
+      isStringList(value[2]) &&
+      isSafeInteger(value[3]) &&
+      isSafeInteger(value[4]) &&
+      isSafeInteger(value[5])
+    );
   }
 
   if (!isRecord(value)) return false;
@@ -382,12 +380,14 @@ function isCommandInfoEntry(value: unknown, expectedName: string): boolean {
   const lastKey = recordValue(value, ['lastKey', 'last-key', 'last_key']);
   const step = recordValue(value, ['step', 'keyStep', 'key-step', 'key_step']);
 
-  return commandName(name) === expectedName
-    && isSafeInteger(arity)
-    && isStringList(flags)
-    && isSafeInteger(firstKey)
-    && isSafeInteger(lastKey)
-    && isSafeInteger(step);
+  return (
+    commandName(name) === expectedName &&
+    isSafeInteger(arity) &&
+    isStringList(flags) &&
+    isSafeInteger(firstKey) &&
+    isSafeInteger(lastKey) &&
+    isSafeInteger(step)
+  );
 }
 
 function findRecordValue(record: Record<string, unknown>, name: string): unknown {
@@ -396,7 +396,7 @@ function findRecordValue(record: Record<string, unknown>, name: string): unknown
 
 function recordValue(record: Record<string, unknown>, keys: readonly string[]): unknown {
   for (const key of keys) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) return record[key];
+    if (Object.hasOwn(record, key)) return record[key];
   }
   return MISSING_COMMAND_INFO_ENTRY;
 }
@@ -408,8 +408,9 @@ function commandName(value: unknown): string | undefined {
 }
 
 function isStringList(value: unknown): boolean {
-  return Array.isArray(value)
-    && value.every((item) => typeof item === 'string' || Buffer.isBuffer(item));
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === 'string' || Buffer.isBuffer(item))
+  );
 }
 
 function isSafeInteger(value: unknown): value is number {
@@ -454,7 +455,11 @@ function normalizeCommandNames(
   const result: RedisCapabilityName[] = [];
 
   for (const candidate of source) {
-    if (typeof candidate !== 'string' || !allowed.has(candidate) || result.includes(candidate as RedisCapabilityName)) {
+    if (
+      typeof candidate !== 'string' ||
+      !allowed.has(candidate) ||
+      result.includes(candidate as RedisCapabilityName)
+    ) {
       continue;
     }
     result.push(candidate as RedisCapabilityName);
@@ -497,7 +502,12 @@ function normalizeMinimumVersion(value: number | undefined): number {
   return boundedPositiveInteger(value, MINIMUM_REDIS_MAJOR_VERSION, 1, 99);
 }
 
-function boundedPositiveInteger(value: number | undefined, fallback: number, min: number, max: number): number {
+function boundedPositiveInteger(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
   if (!Number.isSafeInteger(value) || value === undefined) return fallback;
   return Math.min(max, Math.max(min, value));
 }
@@ -531,7 +541,6 @@ function stateForIssue(issue: RedisHealthIssue): RedisCapabilityStateRecord {
       return state('unavailable', 'malformed-response', issue.code);
     case 'unsupported-version':
       return state('unavailable', 'unsupported-version', issue.code);
-    case 'command':
     default:
       return state('unknown', 'command-error', issue.code);
   }
@@ -580,7 +589,11 @@ function boundedValueBytes(value: unknown, cap: number): number {
     } else if (typeof current === 'string') {
       // Avoid scanning a string that is already larger than the hard cap.
       total += current.length > cap ? cap + 1 : Buffer.byteLength(current);
-    } else if (typeof current === 'number' || typeof current === 'boolean' || typeof current === 'bigint') {
+    } else if (
+      typeof current === 'number' ||
+      typeof current === 'boolean' ||
+      typeof current === 'bigint'
+    ) {
       total += 16;
     } else if (Buffer.isBuffer(current)) {
       total += current.byteLength;
@@ -597,7 +610,7 @@ function boundedValueBytes(value: unknown, cap: number): number {
       } else {
         total += 2;
         for (const key in current as Record<string, unknown>) {
-          if (!Object.prototype.hasOwnProperty.call(current, key)) continue;
+          if (!Object.hasOwn(current, key)) continue;
           if (queued >= MAX_RESPONSE_NODES) return cap + 1;
           total += Buffer.byteLength(key) + 2;
           queued += 1;
@@ -625,11 +638,17 @@ function safeCode(error: unknown): string | undefined {
 
 function isDiscoveryTimeout(error: unknown): boolean {
   const candidate = error as { code?: unknown; message?: unknown } | undefined;
-  return candidate?.code === 'REDIS_CAPABILITY_DISCOVERY_TIMEOUT'
-    || (typeof candidate?.message === 'string' && /\btimeout\b/i.test(candidate.message));
+  return (
+    candidate?.code === 'REDIS_CAPABILITY_DISCOVERY_TIMEOUT' ||
+    (typeof candidate?.message === 'string' && /\btimeout\b/i.test(candidate.message))
+  );
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, operation: string): Promise<T> {
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  operation: string,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {

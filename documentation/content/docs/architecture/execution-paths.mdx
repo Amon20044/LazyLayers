@@ -14,54 +14,64 @@ If you read only three things here, read [where the in-flight promise is registe
 
 ```mermaid
 flowchart TB
-    A["getOrSet key"] --> NEG{"negative entry?"}
-    NEG -->|yes| NM["emit miss level=negative"] --> U["return undefined"]
-    NEG -->|no| L1{"L1 configured?"}
-    L1 -->|yes| L1G["l1.get storageKey"]
-    L1G --> H1{"found?"}
-    H1 -->|yes| S1["remember stale"] --> E1["emit hit L1"] --> R["return the value"]
-    H1 -->|no| M1["emit miss L1"] --> L2G
-    L1 -->|no| L2G["l2.get through the circuit breaker"]
+    A["getOrSet key"] --> SL1{"built-in L1 hit, no negative entry?"}
+    SL1 -->|yes| R["return the value"]
+    SL1 -->|no| IF{"load in flight for this key?"}
+    IF -->|yes| J["join it: same promise"]
+    IF -->|no| LEAD["register as the key's leader, before any await"]
+    LEAD --> NEG{"negative entry?"}
+    NEG -->|yes| U["return undefined"]
+    NEG -->|no| L2G["l2 read through the circuit breaker, taking the lease when empty"]
     L2G --> H2{"found?"}
-    H2 -->|yes| P["write into L1"] --> S2["remember stale"] --> E2["emit hit L2"] --> R
-    H2 -->|no| M2["emit miss L2"] --> RECHECK{"negative entry now?"}
+    H2 -->|yes| P["write into L1"] --> E2["emit hit L2"] --> R
+    H2 -->|no| RECHECK{"negative entry now?"}
     RECHECK -->|yes| U
-    RECHECK -->|no| IF["in-flight map"]
+    RECHECK -->|no| SWR{"stale-while-revalidate and a snapshot?"}
+    SWR -->|yes| ST["return the snapshot, refresh in the background"]
+    SWR -->|no| LOAD["load with the distributed lock"]
 ```
 
 Step by step:
 
 <Steps>
 
-<Step title="Check the negative cache">
-Before any layer is touched. A key recorded as a known miss emits `miss` with level `negative` and returns `undefined` immediately, with no L1 lookup and no L2 round trip. A remembered miss is the cheapest possible read.
-</Step>
-
 <Step title="Resolve the storage key">
 Normally this is your key unchanged. With `versioning.enabled` set to `true`, the key's current generation counter is appended, so `user:42` becomes `user:42::v3`.
 </Step>
 
-<Step title="Read L1">
-A hit remembers the value as stale, emits `hit` with level `L1`, and returns. Nothing leaves the process. A miss emits `miss` with level `L1` and falls through.
+<Step title="Read the built-in L1 without awaiting">
+When local invalidation state is trusted and no negative entry is recorded for the key, `getOrSet` reads the built-in L1 synchronously. A hit emits `hit` with level `L1` and returns at once: nothing leaves the process, and no promise is waited on. With `earlyRefresh`, a hit past the refresh point also starts one background reload; the caller still gets the current value. A custom L1 store is read asynchronously in the L2 step instead.
 </Step>
 
-<Step title="Read L2 through the circuit breaker">
-Every L2 call goes through the same wrapper. If the breaker is open the call is skipped and `l2:skipped` is emitted. If the call rejects, `l2:error` is emitted and the failure is converted to the fallback value, which for a read is `undefined`. Either way an unhealthy L2 becomes a miss rather than an exception.
+<Step title="Join a load in flight">
+A live in-flight entry for the key means `inflight:reuse` is emitted and the caller receives the leader's own promise. It does not read L2 and does not call the loader.
+</Step>
+
+<Step title="Become the key's leader">
+Otherwise the caller registers an in-flight entry for the key and only then starts reading. There is no `await` between the L1 check and this registration, so two callers cannot both become leader, and every caller that arrives later shares the L2 read as well as the load.
+</Step>
+
+<Step title="Check the negative cache, then read L2 through the circuit breaker">
+A key recorded as a known miss emits `miss` with level `negative` and returns `undefined`, with no L2 round trip. Otherwise L2 is read. Every L2 call goes through the same wrapper: if the breaker is open the call is skipped and `l2:skipped` is emitted; if the call rejects, `l2:error` is emitted and the read becomes a miss rather than an exception. With RedisStore's v2 key layout and the lock on, the read takes the key's lease in the same script when the key is empty. With no L2, a key the built-in L1 just missed has nowhere else to be, so nothing more is read.
 </Step>
 
 <Step title="Promote an L2 hit into L1">
-On a healthy hit the encoded value is written into L1 **before** being returned, then remembered as stale, then `hit` with level `L2` is emitted. Under memory pressure or without enough room in the local byte target, `promotion:bypassed` is emitted and the L2 value is returned without growing L1.
+On a healthy hit the encoded value is written into L1 **before** being returned, then `hit` with level `L2` is emitted. Under memory pressure or without enough room in the local byte target, `promotion:bypassed` is emitted and the L2 value is returned without growing L1.
 </Step>
 
 <Step title="Re-check the negative cache">
-The L2 round trip is a window, and a concurrent loader on this server can record a negative entry inside it. So the check runs again after the read returns nothing, and a negative entry found here returns `undefined` without reaching the in-flight map.
+The L2 round trip is a window, and a concurrent loader on this server can record a negative entry inside it. So the check runs again after the read returns nothing, and a negative entry found here returns `undefined`.
+</Step>
+
+<Step title="Serve stale while revalidating">
+With `staleWhileRevalidate` on and a fail-safe snapshot held for the key, the snapshot is returned at once and the key is reloaded in the background. Otherwise the load starts.
 </Step>
 
 </Steps>
 
 ### Where the in-flight promise is registered
 
-`getOrSet` first checks for a live same-key leader, then reads L1/L2 if none exists, and rechecks the in-flight map after that asynchronous read. Followers of an existing leader share its cache read and loader result. Requests that arrive before the first leader is registered can still perform separate reads, so this is not a promise of one Redis operation per cold-key burst.
+Before the first `await`. A caller that misses the built-in L1 and finds no live leader registers itself as the key's leader, then reads L2 and loads. Callers that arrive while it is unsettled share its promise, so a cold-key burst on one process costs one L2 read and one loader call. Followers are counted in bulk rather than each allocating an entry.
 
 Accepted followers are bounded by `inflight.maxWaiters` (10,000 across one cache by default) and the shared memory budget. Overflow throws `InflightOverloadError` without starting another loader.
 
@@ -69,15 +79,15 @@ Accepted followers are bounded by `inflight.maxWaiters` (10,000 across one cache
   `benchmarks/herd.mjs` fires 10,000 concurrent `getOrSet` calls at a single cold key and counts loader calls. With dedupe on, the default, that is 1 loader call and 9,999 in-flight reuses. With dedupe off it is 10,000 loader calls. Both runs assert every caller received the correct value, so the collapse cannot come from dropping requests.
 </Note>
 
-Once the read has returned nothing, the sequence is:
+Registration itself runs in this order:
 
 <Steps>
 
 <Step title="Honour an explicit opt out">
-If `inflight.enabled` is `false`, either on the call or on the cache, the load runs immediately and no entry is registered.
+If `inflight.enabled` is `false`, either on the call or on the cache, the read and load run immediately and no entry is registered.
 </Step>
 
-<Step title="Prune expired entries">
+<Step title="Prune an expired entry">
 Only the queried key is checked for expiry on this path; maintenance work is bounded. Unless explicitly set, `inflight.ttlMs` covers the loader hard timeout, the distributed wait budget when locking is active, and a 50 ms margin, with a 5,000 ms minimum. Default lifetimes are 10,050 ms without locking and 20,100 ms with Redis locking.
 </Step>
 
@@ -86,16 +96,16 @@ A live promise for the key means `inflight:reuse` is emitted and that same promi
 </Step>
 
 <Step title="Check the tracking cap">
-`inflight.maxEntries` bounds tracked keys (1,024 by default in the raw constructor). When tracking is full, a new key can bypass dedupe, but finite leader/origin admission still applies; bypass does not grant unlimited origin work.
+`inflight.maxEntries` bounds tracked keys (1,024 by default in the raw constructor). When tracking is full, a new key bypasses dedupe and emits `inflight:bypass` with reason `maxEntries`, but finite leader and origin admission still apply; bypass does not grant unlimited origin work.
 </Step>
 
-<Step title="Register, then return">
-The load is started, a `.finally` handler that removes the key from the map is attached to it, and the resulting promise is stored under the key with an `expiresAt`. There is no `await` between the lookup in step three and this registration, so the two run in one uninterrupted turn and two callers cannot both register the same key.
+<Step title="Register, then read">
+The entry is stored under the key with an `expiresAt`, and the read and load start on the next microtask, so a store or loader that calls back into the cache finds the key already in flight. The leader removes the entry when it settles, on both settlement paths.
 </Step>
 
 </Steps>
 
-The removal handler runs on both settlement paths, so a load that throws leaves no poisoned entry behind for later callers to join.
+A load that throws therefore leaves no poisoned entry behind for later callers to join.
 
 ## Load and store
 
@@ -112,7 +122,7 @@ Your loader is invoked with `{ signal }` **once**, immediately, before any timeo
 </Step>
 
 <Step title="Race it, if a timeout applies">
-`softMs` applies only when all three of fail-safe enabled, a `softMs` value, and a stale value for this key are true together. Otherwise `hardMs` applies if it is set. Otherwise the loader is awaited with no ceiling. On a timeout the signal is aborted, `loader:timeout` is emitted, and a timeout error is thrown into the next step.
+`softMs` applies only when all three of fail-safe enabled, a `softMs` value, and a stale value for this key are true together. Otherwise `hardMs` applies if it is set. Otherwise the loader is awaited with no ceiling. On a timeout the signal is aborted, `loader:timeout` is emitted, and a timeout error is thrown into the next step. No timer is armed for a loader that settles before the event loop turns: loads are noted in an array, and one shared `setImmediate` arms timers only for those still running.
 </Step>
 
 <Step title="Handle a failure">
@@ -123,12 +133,14 @@ Any throw, from your loader or from a timeout, emits `loader:error` with the ela
 `loader:success` is emitted first. Then, if the value is `undefined`, a negative entry is recorded, and a stale value is returned in its place when fail-safe is enabled. **Nothing is written to either layer and nothing is published.** An absent value is not a cache write.
 </Step>
 
-<Step title="Write locally, awaited">
-L1 first, then L2 through the circuit breaker, then remember the value as stale, then clear any negative entry for the key, then emit `set` with the levels that are active. Both layer writes are awaited before the next step begins.
+<Step title="Write the layers">
+Without the lock, L1 first, then L2 through the circuit breaker. The built-in L1 commits synchronously; another store is awaited. With RedisStore and the lock, the value is published to L2 and the lease released in one script (`publishAndRelease`), and L1 is written after that succeeds. Then any negative entry for the key is cleared and `set` is emitted with the levels that are active. Both layer writes finish before the next step begins.
+
+A separate fail-safe snapshot is kept only when L1 does not hold the value. The built-in L1 hands one over when the value expires or is evicted by the entry limit.
 </Step>
 
 <Step title="Broadcast">
-Only now, and only when a bus is configured and `broadcastSet` is not `false`.
+Only now, and only when a bus is configured, `broadcastSet` is not `false`, and the value has no tags. Tagged values are not broadcast; peers read them from L2.
 </Step>
 
 </Steps>
@@ -187,15 +199,15 @@ This runs between in-flight registration and the loader whenever the L2 supports
 <Steps>
 
 <Step title="Try to acquire">
-A random token identifies the owner. An initial Redis failure falls through to the existing fail-open loader path. A lock held by another instance starts a bounded wait instead.
+A random token identifies the owner. With RedisStore's v2 key layout the lease was already requested by the L2 read above, in the same script, so this step adopts it. An initial Redis failure falls through to the existing fail-open loader path. A lock held by another instance starts a bounded wait instead.
 </Step>
 
 <Step title="Recheck and load while renewing">
-After acquisition, the cache is read again so a value published since the original miss avoids another load. RedisStore renews the token's lease at roughly one third of its lifetime. A separate local expiry deadline bounds a hung renewal. Detected ownership loss aborts the loader signal and discards a late loader result. Cleanup stops renewal and releases only this token's lock.
+A lease taken by the read needs no recheck: nothing could have filled the key in between. A store that acquires separately reads the cache again after acquisition, so a value published since the original miss avoids another load. RedisStore renews the token's lease at roughly one third of its lifetime. A separate local expiry deadline bounds a hung renewal. Detected ownership loss aborts the loader signal and discards a late loader result. Cleanup stops renewal and releases only this token's lock.
 </Step>
 
 <Step title="Wait for a result or retry acquisition">
-Waiters sleep up to `pollMs`, then reread the layers and retry the lock if the value is still missing. A failed or crashed owner can be replaced by a waiter. Once contention has been observed, later Redis errors do not trigger an automatic unlocked load.
+Waiters sleep until they are woken, or until the next poll: `reconcileMs` with an event bus, `pollMs` without. They are woken by the owner's `set` broadcast, by its lease announcement, or directly when the owner is on the same instance. They then read the key, taking the lease in the same operation where the store supports it, so a failed or crashed owner is replaced by one waiter at once. Once contention has been observed, later Redis errors do not trigger an automatic unlocked load.
 </Step>
 
 <Step title="Bound the wait without starting another load">
@@ -210,9 +222,9 @@ A write touches five things and, on its own, tells nobody.
 
 <Steps>
 <Step title="Resolve the storage key">Appending the generation when versioning is on.</Step>
-<Step title="Encode and write L1">Awaited. The built-in store owns the encoded buffer and enforces byte admission before retaining it.</Step>
+<Step title="Encode and write L1">Synchronous for the built-in store, which owns the encoded record and enforces byte admission before retaining it; awaited for other stores.</Step>
 <Step title="Write L2 through the circuit breaker">Awaited. A matching-format Redis store reuses the encoded value. A failure emits `l2:error` and is swallowed, so the L1 write stands alone.</Step>
-<Step title="Remember it as stale">Only when fail-safe is enabled, `staleTtlMs` is positive, and the shared stale-byte budget permits it.</Step>
+<Step title="Keep a fail-safe snapshot">Only when fail-safe is enabled, `staleTtlMs` is positive, and the shared stale-byte budget permits it. With the built-in L1, no separate copy is taken while L1 holds the value; L1 hands over a snapshot when the value expires or is evicted by the entry limit.</Step>
 <Step title="Clear the negative entry and emit">Any recorded miss for this key is dropped, then `set` is emitted with the active levels.</Step>
 </Steps>
 
@@ -257,7 +269,7 @@ On the receiving side, after an event has passed the three [ordering checks](/do
 | Inbound event | What the peer does |
 | --- | --- |
 | `del` | Raises the local counter to the maximum of local and incoming, then runs the same local delete across L1, L2, negative, stale and in-flight |
-| `set` | Raises the counter to the maximum, then writes the value into **L1 only**, remembers it as stale, clears the negative entry and the in-flight promise, and emits `set:received` |
+| `set` | Raises the counter to the maximum, then writes the value into **L1 only**, keeps a fail-safe snapshot when L1 does not hold it, clears the negative entry and the in-flight promise, and emits `set:received` |
 | `pattern` | Runs the local pattern delete immediately, with no generation check |
 
 A remote `set` never writes L2. The shared copy comes from the publishing server's own write.
@@ -304,7 +316,7 @@ export async function getUser(id: string): Promise<User | undefined> {
 
 ## Three orderings worth memorising
 
-1. **The in-flight promise is registered after the L2 read.** Concurrent callers each pay for their own L2 round trip. Only the loader call is collapsed.
+1. **The in-flight leader is registered before the L2 read.** Concurrent callers on one process share one L2 read and one loader call.
 2. **The bus publish happens after the local write, and is awaited.** L1 and L2 both hold the value before any peer hears about it, and the caller waits for the publish.
 3. **The generation counter advances before the layer deletes, and the published number is the new one.** That is why a late `set` from before the delete loses the comparison on every peer.
 

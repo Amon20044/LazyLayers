@@ -16,8 +16,8 @@ export const MAX_PAYMENT_AMOUNT_MINOR = '9223372036854775807';
 
 const HEX_64 = /^[0-9a-f]{64}$/;
 const NAMESPACE = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
-const REFERENCE = /^[A-Za-z0-9_:/%.\-]+$/;
-const PAYMENT_ACCOUNT = /^[A-Za-z0-9_:/%.\-]+$/;
+const REFERENCE = /^[A-Za-z0-9_:/%.-]+$/;
+const PAYMENT_ACCOUNT = /^[A-Za-z0-9_:/%.-]+$/;
 const POSITIVE_DECIMAL = /^[1-9][0-9]*$/;
 
 function digest(value: string): string {
@@ -53,6 +53,7 @@ function boundedString(name: string, value: unknown, maxBytes: number): string {
   if (byteLength(value) > maxBytes) {
     throw new OperationValidationError(`${name} exceeds its ${maxBytes}-byte limit`);
   }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the purpose of this check
   if (/\u0000|[\u0001-\u001f\u007f]/u.test(value)) {
     throw new OperationValidationError(`${name} contains a control character`);
   }
@@ -67,7 +68,11 @@ export function validateNamespace(namespace: unknown): string {
   return value;
 }
 
-export function validateReference(name: string, value: unknown, maxBytes = MAX_RESULT_REFERENCE_BYTES): string {
+export function validateReference(
+  name: string,
+  value: unknown,
+  maxBytes = MAX_RESULT_REFERENCE_BYTES,
+): string {
   const result = boundedString(name, value, maxBytes);
   if (!REFERENCE.test(result)) {
     throw new OperationValidationError(`${name} contains unsupported identifier characters`);
@@ -103,7 +108,11 @@ export function validateIdentity(identity: Identity): Identity {
   }
   const tenant = boundedString('tenant', value.tenant, MAX_TENANT_BYTES);
   const operation = boundedString('operation', value.operation, MAX_OPERATION_BYTES);
-  const idempotencyKey = boundedString('idempotencyKey', value.idempotencyKey, MAX_IDEMPOTENCY_KEY_BYTES);
+  const idempotencyKey = boundedString(
+    'idempotencyKey',
+    value.idempotencyKey,
+    MAX_IDEMPOTENCY_KEY_BYTES,
+  );
   const fingerprint = validateFingerprint(value.fingerprint);
   const durableId = validateReference('durableId', value.durableId, MAX_DURABLE_ID_BYTES);
   return Object.freeze({ tenant, operation, idempotencyKey, fingerprint, durableId });
@@ -134,7 +143,9 @@ export function fingerprintFields(domain: string, fields: readonly string[]): st
   if (!Array.isArray(fields) || fields.some((value) => typeof value !== 'string')) {
     throw new OperationValidationError('fingerprint fields must be strings');
   }
-  const checked = fields.map((value, index) => boundedString(`fingerprint field ${index}`, value, 512));
+  const checked = fields.map((value, index) =>
+    boundedString(`fingerprint field ${index}`, value, 512),
+  );
   return digest(JSON.stringify([d, ...checked]));
 }
 
@@ -170,7 +181,9 @@ function paymentAccount(name: string, value: unknown): string {
   return account;
 }
 
-export function validatePaymentFingerprintInput(input: PaymentFingerprintInput): PaymentFingerprintInput {
+export function validatePaymentFingerprintInput(
+  input: PaymentFingerprintInput,
+): PaymentFingerprintInput {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new OperationValidationError('payment input must be an object');
   }
@@ -216,9 +229,14 @@ export function isHex64(value: unknown): value is string {
   return typeof value === 'string' && HEX_64.test(value);
 }
 
-export function isReference(value: unknown, maxBytes = MAX_RESULT_REFERENCE_BYTES): value is string {
-  return typeof value === 'string'
-    && value.length > 0
-    && byteLength(value) <= maxBytes
-    && REFERENCE.test(value);
+export function isReference(
+  value: unknown,
+  maxBytes = MAX_RESULT_REFERENCE_BYTES,
+): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    byteLength(value) <= maxBytes &&
+    REFERENCE.test(value)
+  );
 }

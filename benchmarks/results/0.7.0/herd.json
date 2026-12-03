@@ -1,0 +1,15 @@
+{
+  "N": 10000,
+  "deduped": {
+    "loaderCalls": 1,
+    "inflightReuse": 9999,
+    "ms": 89.41283399999999,
+    "allSame": true
+  },
+  "naive": {
+    "loaderCalls": 10000,
+    "inflightReuse": 0,
+    "ms": 221.33629099999996,
+    "allSame": true
+  }
+}

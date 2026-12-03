@@ -1,10 +1,12 @@
 import type { Redis as RedisClient } from 'ioredis';
 
 import type {
+  StoreDescription,
   AtomicPublicationResult,
+  LeaseReleaseResult,
+  LeaseReadResult,
   CacheKey,
   CacheOptions,
-  CacheStore,
   EncodedCacheStore,
   InspectableStore,
   KeyInspection,
@@ -41,6 +43,8 @@ const VERSIONED_KEY_PREFIX = 'lazy-layers:v2:';
 const RELEASE_LOCK_SCRIPT_NAME = 'lazyLayersReleaseLockV1';
 const RENEW_LOCK_SCRIPT_NAME = 'lazyLayersRenewLockV1';
 const PUBLISH_IF_OWNER_SCRIPT_NAME = 'lazyLayersPublishIfOwnerV1';
+const PUBLISH_AND_RELEASE_SCRIPT_NAME = 'lazyLayersPublishAndReleaseV1';
+const READ_OR_ACQUIRE_SCRIPT_NAME = 'lazyLayersReadOrAcquireV1';
 const SNAPSHOT_SCRIPT_NAME = 'lazyLayersGetSnapshotV1';
 const SET_AND_FENCE_SCRIPT_NAME = 'lazyLayersSetAndFenceV1';
 const DELETE_AND_FENCE_SCRIPT_NAME = 'lazyLayersDeleteAndFenceV1';
@@ -63,6 +67,39 @@ local current = redis.call("get", KEYS[2])
 if current == false or current ~= ARGV[1] then return 0 end
 redis.call("set", KEYS[1], ARGV[2], "PX", ARGV[3])
 return 1
+`;
+
+/**
+ * PUBLISH_IF_OWNER_LUA, then the lease is released in the same execution.
+ * KEYS[3] marks that a reader found the lease held: 2 is returned, and the
+ * mark cleared, when one did, so the owner knows whether to announce that
+ * the lease is free.
+ */
+const PUBLISH_AND_RELEASE_LUA = `
+local current = redis.call("get", KEYS[2])
+if current == false or current ~= ARGV[1] then return 0 end
+redis.call("set", KEYS[1], ARGV[2], "PX", ARGV[3])
+redis.call("del", KEYS[2])
+if redis.call("del", KEYS[3]) == 1 then return 2 end
+return 1
+`;
+
+/**
+ * SNAPSHOT_LUA, except that a missing value takes the lease (KEYS[2]) with
+ * SET NX in the same execution: {false, -4} when it was taken, {false, -5}
+ * when another owner holds it. A read-through miss then costs one round trip
+ * instead of a read, an acquisition and a second read. A reader that finds
+ * the lease held leaves a mark (KEYS[3]) for the owner to find on release.
+ */
+const READ_OR_ACQUIRE_LUA = `
+local size = redis.call("strlen", KEYS[1])
+local limit = tonumber(ARGV[3]) or 26214400
+if size > limit then return {false, -3, size, redis.call("pttl", KEYS[1])} end
+local value = redis.call("get", KEYS[1])
+if value ~= false then return {value, redis.call("pttl", KEYS[1]), size} end
+if redis.call("set", KEYS[2], ARGV[1], "PX", ARGV[2], "NX") then return {false, -4} end
+redis.call("set", KEYS[3], "1", "PX", ARGV[2])
+return {false, -5}
 `;
 
 /** GET and PTTL must come from one Redis execution to avoid pairing generations. */
@@ -189,6 +226,8 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     releaseLock: boolean;
     renewLock: boolean;
     publishIfOwner: boolean;
+    publishAndRelease: boolean;
+    readOrAcquire: boolean;
     snapshot: boolean;
     setAndFence: boolean;
     deleteAndFence: boolean;
@@ -204,15 +243,20 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     if (typeof this.prefix !== 'string' || !wellFormedUnicode(this.prefix)) {
       throw new TypeError('RedisStore prefix must be a well-formed Unicode string');
     }
-    for (const [name, value] of [['scanCount', options.scanCount], ['batchSize', options.batchSize]] as const) {
-      if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError(`RedisStore ${name} must be a positive safe integer`);
+    for (const [name, value] of [
+      ['scanCount', options.scanCount],
+      ['batchSize', options.batchSize],
+    ] as const) {
+      if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
+        throw new RangeError(`RedisStore ${name} must be a positive safe integer`);
     }
     const maxEntries = options.levels?.L2?.maxEntries;
     if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries < 0)) {
       throw new RangeError('RedisStore L2 maxEntries must be a non-negative safe integer');
     }
     this.indexKey = options.indexKey ?? `${this.prefix}__index`;
-    const hasDefineCommand = typeof (redis as unknown as { defineCommand?: unknown }).defineCommand === 'function';
+    const hasDefineCommand =
+      typeof (redis as unknown as { defineCommand?: unknown }).defineCommand === 'function';
     const hasEval = typeof (redis as unknown as { eval?: unknown }).eval === 'function';
     if (options.keyLayout === 'v2' && !hasDefineCommand && !hasEval) {
       throw new TypeError('RedisStore keyLayout:v2 requires defineCommand or EVAL support');
@@ -233,6 +277,16 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
         lua: PUBLISH_IF_OWNER_LUA,
         numberOfKeys: 2,
       }),
+      publishAndRelease: registerRedisScript(redis, {
+        name: PUBLISH_AND_RELEASE_SCRIPT_NAME,
+        lua: PUBLISH_AND_RELEASE_LUA,
+        numberOfKeys: 3,
+      }),
+      readOrAcquire: registerRedisScript(redis, {
+        name: READ_OR_ACQUIRE_SCRIPT_NAME,
+        lua: READ_OR_ACQUIRE_LUA,
+        numberOfKeys: 3,
+      }),
       snapshot: registerRedisScript(redis, {
         name: SNAPSHOT_SCRIPT_NAME,
         lua: SNAPSHOT_LUA,
@@ -251,11 +305,13 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     };
 
     const allScriptsRegistered = Object.values(this.registeredScripts).every(Boolean);
-    let useVersionedKeys = options.keyLayout === 'v2'
-      || (options.keyLayout !== 'legacy' && hasDefineCommand);
+    let useVersionedKeys =
+      options.keyLayout === 'v2' || (options.keyLayout !== 'legacy' && hasDefineCommand);
     if (useVersionedKeys && !hasEval && !allScriptsRegistered) {
       if (options.keyLayout === 'v2') {
-        throw new TypeError('RedisStore keyLayout:v2 could not register every required script and EVAL is unavailable');
+        throw new TypeError(
+          'RedisStore keyLayout:v2 could not register every required script and EVAL is unavailable',
+        );
       }
       // `auto` must not select a key layout whose fencing commands cannot run.
       // Minimal/incompatible clients retain the legacy compatibility path.
@@ -268,6 +324,18 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     // multi-key contract, even when the client happens to expose
     // `defineCommand`.
     this.atomicPublicationSupported = this.useVersionedKeys && (hasEval || allScriptsRegistered);
+  }
+
+  describe(): StoreDescription {
+    return {
+      kind: 'redis',
+      label: 'Redis',
+      details: {
+        prefix: this.prefix,
+        keyLayout: this.keyLayout,
+        atomicPublication: this.atomicPublicationSupported,
+      },
+    };
   }
 
   async set(key: CacheKey, value: V, options: CacheOptions = {}): Promise<void> {
@@ -324,7 +392,7 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     const encoded = await this.getEncoded(key);
     if (!encoded) return undefined;
     const result = decodeCacheRecord(encoded.buffer, this.options.decodeLimits);
-    return result.hit ? result.value as V : undefined;
+    return result.hit ? (result.value as V) : undefined;
   }
 
   async getEncoded(key: CacheKey): Promise<{ buffer: Buffer; ttlRemainingMs: number } | undefined> {
@@ -354,11 +422,22 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
   private supportsServerSnapshot(): boolean {
     const commands = this.redis as unknown as Record<string, unknown>;
     const command = commands[`${SNAPSHOT_SCRIPT_NAME}Buffer`] ?? commands[SNAPSHOT_SCRIPT_NAME];
-    return (this.registeredScripts.snapshot && typeof command === 'function')
-      || (this.useVersionedKeys && (typeof commands.evalBuffer === 'function' || typeof commands.eval === 'function'));
+    return (
+      (this.registeredScripts.snapshot && typeof command === 'function') ||
+      (this.useVersionedKeys &&
+        (typeof commands.evalBuffer === 'function' || typeof commands.eval === 'function'))
+    );
   }
 
-  private async readRawSnapshot(redisKey: string, maxEncodedBytes: number): Promise<{ raw: Buffer | null; ttlRemainingMs: number; serializedBytes: number; oversized: boolean }> {
+  private async readRawSnapshot(
+    redisKey: string,
+    maxEncodedBytes: number,
+  ): Promise<{
+    raw: Buffer | null;
+    ttlRemainingMs: number;
+    serializedBytes: number;
+    oversized: boolean;
+  }> {
     let raw: Buffer | null;
     let ttlRemainingMs: number;
     let serializedBytes = 0;
@@ -377,12 +456,15 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       );
       const tuple = Array.isArray(snapshot) ? snapshot : [];
       const value = tuple[0];
-      raw = value === false || value === null || value === undefined
-        ? null
-        : Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array | string);
+      raw =
+        value === false || value === null || value === undefined
+          ? null
+          : Buffer.isBuffer(value)
+            ? value
+            : Buffer.from(value as Uint8Array | string);
       ttlRemainingMs = normalizeIntegerReply(tuple[1]);
       const size = normalizeIntegerReply(tuple[2]);
-      serializedBytes = Number.isSafeInteger(size) && size >= 0 ? size : raw?.byteLength ?? 0;
+      serializedBytes = Number.isSafeInteger(size) && size >= 0 ? size : (raw?.byteLength ?? 0);
       if (ttlRemainingMs === -3) {
         oversized = true;
         ttlRemainingMs = normalizeIntegerReply(tuple[3]);
@@ -397,10 +479,19 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       ttlRemainingMs = ttl;
       serializedBytes = raw?.byteLength ?? 0;
     }
-    return { raw, ttlRemainingMs, serializedBytes, oversized: oversized || serializedBytes > maxEncodedBytes };
+    return {
+      raw,
+      ttlRemainingMs,
+      serializedBytes,
+      oversized: oversized || serializedBytes > maxEncodedBytes,
+    };
   }
 
-  async getOrSet(key: CacheKey, loader: () => Promise<V | undefined>, options?: CacheOptions): Promise<V | undefined> {
+  async getOrSet(
+    key: CacheKey,
+    loader: () => Promise<V | undefined>,
+    options?: CacheOptions,
+  ): Promise<V | undefined> {
     const cached = await this.get(key);
 
     if (cached !== undefined) {
@@ -433,21 +524,21 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       await this.pruneExpiredIndexMembers();
       await this.deleteIndexedPattern(pattern);
     } else {
-    const stream = this.redis.scanStream({
-      match: this.toRedisPattern(pattern),
-      count: this.getScanCount(),
-    });
-
-    for await (const keys of stream) {
-      const batch = (keys as string[]).filter((key) => {
-        const parsed = this.parseRedisKey(key);
-        return parsed?.kind === 'data' && matchesPattern(parsed.logicalKey, pattern);
+      const stream = this.redis.scanStream({
+        match: this.toRedisPattern(pattern),
+        count: this.getScanCount(),
       });
 
-      if (batch.length > 0) {
-        await this.deleteKeys(batch);
+      for await (const keys of stream) {
+        const batch = (keys as string[]).filter((key) => {
+          const parsed = this.parseRedisKey(key);
+          return parsed?.kind === 'data' && matchesPattern(parsed.logicalKey, pattern);
+        });
+
+        if (batch.length > 0) {
+          await this.deleteKeys(batch);
+        }
       }
-    }
     }
     // Cold fills have a lease but no data/index member yet. They must also be
     // fenced; otherwise a pattern invalidation misses precisely those fills.
@@ -509,7 +600,8 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       redisKeys = [];
       for (let i = 0; i < members.length; i += 2) {
         const parsed = this.parseRedisKey(members[i]);
-        if (parsed?.kind === 'data' && matchesPattern(parsed.logicalKey, options.match ?? '*')) redisKeys.push(members[i]);
+        if (parsed?.kind === 'data' && matchesPattern(parsed.logicalKey, options.match ?? '*'))
+          redisKeys.push(members[i]);
       }
     } else {
       const [returnedCursor, found] = await this.redis.scan(
@@ -533,27 +625,48 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     // SCAN COUNT is a hint; enforce the requested page bound locally too.
     redisKeys = redisKeys.slice(0, limit);
     if (redisKeys.length > 0 && this.supportsServerSnapshot()) {
-      const cap = includeValues && Number.isSafeInteger(maxValueBytes) && maxValueBytes > 0
-        ? Math.min(maxValueBytes, this.maxEncodedBytes) : 0;
+      const cap =
+        includeValues && Number.isSafeInteger(maxValueBytes) && maxValueBytes > 0
+          ? Math.min(maxValueBytes, this.maxEncodedBytes)
+          : 0;
       for (const redisKey of redisKeys) {
         const snapshot = await this.readRawSnapshot(redisKey, cap);
         const inspection: KeyInspection = {
-          key: this.toLogicalKey(redisKey), ttlRemainingMs: snapshot.ttlRemainingMs,
-          serializedBytes: snapshot.serializedBytes, deserializedBytes: 0,
-          compressionRatio: 0, encoding: 'legacy',
+          key: this.toLogicalKey(redisKey),
+          ttlRemainingMs: snapshot.ttlRemainingMs,
+          serializedBytes: snapshot.serializedBytes,
+          deserializedBytes: 0,
+          compressionRatio: 0,
+          encoding: 'legacy',
         };
         if (includeValues) {
           const raw = snapshot.raw;
           if (cap === 0 || snapshot.oversized || raw === null) inspection.truncated = true;
           else {
             const tag = raw.toString('ascii', 0, 4);
-            inspection.encoding = ({ HC1M: 'msgpack', HC1J: 'json', HC1G: 'msgpack-gzip', HC1Z: 'msgpack-zstd', HC1L: 'msgpack-lz4', HC1S: 'msgpack-snappy' } as Record<string, KeyInspection['encoding']>)[tag] ?? 'legacy';
+            inspection.encoding =
+              (
+                {
+                  HC1M: 'msgpack',
+                  HC1J: 'json',
+                  HC1G: 'msgpack-gzip',
+                  HC1Z: 'msgpack-zstd',
+                  HC1L: 'msgpack-lz4',
+                  HC1S: 'msgpack-snappy',
+                } as Record<string, KeyInspection['encoding']>
+              )[tag] ?? 'legacy';
             const configured = resolveDecodeLimits(this.options.decodeLimits);
-            const decoded = decodeCacheRecord(raw, { ...configured, maxDecodedBytes: Math.min(cap, configured.maxDecodedBytes) });
+            const decoded = decodeCacheRecord(raw, {
+              ...configured,
+              maxDecodedBytes: Math.min(cap, configured.maxDecodedBytes),
+            });
             if (decoded.hit) {
               inspection.value = decoded.value;
               inspection.deserializedBytes = estimateValueBytes(decoded.value);
-              inspection.compressionRatio = sizeSavings(inspection.serializedBytes, inspection.deserializedBytes);
+              inspection.compressionRatio = sizeSavings(
+                inspection.serializedBytes,
+                inspection.deserializedBytes,
+              );
             } else inspection.truncated = true;
           }
         }
@@ -596,9 +709,23 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
           if (Buffer.isBuffer(raw)) {
             inspection.serializedBytes = raw.byteLength;
             const tag = raw.toString('ascii', 0, 4);
-            inspection.encoding = ({ HC1M: 'msgpack', HC1J: 'json', HC1G: 'msgpack-gzip', HC1Z: 'msgpack-zstd', HC1L: 'msgpack-lz4', HC1S: 'msgpack-snappy' } as Record<string, KeyInspection['encoding']>)[tag] ?? 'legacy';
+            inspection.encoding =
+              (
+                {
+                  HC1M: 'msgpack',
+                  HC1J: 'json',
+                  HC1G: 'msgpack-gzip',
+                  HC1Z: 'msgpack-zstd',
+                  HC1L: 'msgpack-lz4',
+                  HC1S: 'msgpack-snappy',
+                } as Record<string, KeyInspection['encoding']>
+              )[tag] ?? 'legacy';
             const configured = resolveDecodeLimits(this.options.decodeLimits);
-            if (!Number.isSafeInteger(maxValueBytes) || maxValueBytes < 1 || raw.byteLength > maxValueBytes) {
+            if (
+              !Number.isSafeInteger(maxValueBytes) ||
+              maxValueBytes < 1 ||
+              raw.byteLength > maxValueBytes
+            ) {
               inspection.truncated = true;
             } else {
               const decoded = decodeCacheRecord(raw, {
@@ -608,7 +735,10 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
               if (decoded.hit) {
                 inspection.value = decoded.value;
                 inspection.deserializedBytes = estimateValueBytes(decoded.value);
-                inspection.compressionRatio = sizeSavings(inspection.serializedBytes, inspection.deserializedBytes);
+                inspection.compressionRatio = sizeSavings(
+                  inspection.serializedBytes,
+                  inspection.deserializedBytes,
+                );
               } else {
                 inspection.truncated = true;
               }
@@ -625,6 +755,60 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       cursor: nextCursor === '0' ? undefined : nextCursor,
       keys,
     };
+  }
+
+  /** How long a write that brings no TTL of its own lives in Redis. */
+  get defaultTtlMs(): number {
+    return this.options.levels?.L2?.ttlMs ?? this.options.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+  }
+
+  /**
+   * True when {@link getEncodedOrAcquireLock} is available: with the v2 key
+   * layout, where a key and its lease share a Cluster slot, and a client that
+   * runs scripts.
+   */
+  get readOrAcquireSupported(): boolean {
+    return this.useVersionedKeys && this.supportsServerSnapshot();
+  }
+
+  /**
+   * Read `key` like {@link getEncoded}, and when it holds no value take its
+   * lease with `token`, in one Redis operation. `contended` means another
+   * owner holds the lease; `miss` that the lease was not attempted, because
+   * the record was over the read budget or had an invalid TTL.
+   */
+  async getEncodedOrAcquireLock(
+    key: CacheKey,
+    token: string,
+    lockTtlMs: number,
+  ): Promise<LeaseReadResult> {
+    this.assertDataKey(key);
+    this.resolveTtl(lockTtlMs);
+    if (!this.readOrAcquireSupported)
+      throw new Error('RedisStore read-or-acquire needs keyLayout v2');
+    const reply = await this.executeScript(
+      READ_OR_ACQUIRE_SCRIPT_NAME,
+      READ_OR_ACQUIRE_LUA,
+      [this.toRedisKey(key), this.toLockKey(key), this.toWaitersKey(key)],
+      [token, lockTtlMs, this.maxEncodedBytes],
+      true,
+      this.registeredScripts.readOrAcquire,
+    );
+    const tuple = Array.isArray(reply) ? reply : [];
+    const value = tuple[0];
+    const ttlRemainingMs = normalizeIntegerReply(tuple[1]);
+    if (value === false || value === null || value === undefined) {
+      if (ttlRemainingMs === -4) return { kind: 'acquired' };
+      if (ttlRemainingMs === -5) return { kind: 'contended' };
+      if (ttlRemainingMs === -3) debugLog('redis encoded record exceeds its read budget', { key });
+      return { kind: 'miss' };
+    }
+    if (!Number.isSafeInteger(ttlRemainingMs) || ttlRemainingMs < -1) {
+      debugLog('redis record rejected because its TTL is invalid', { key });
+      return { kind: 'miss' };
+    }
+    const buffer = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array | string);
+    return { kind: 'hit', buffer, ttlRemainingMs };
   }
 
   async acquireLock(key: CacheKey, token: string, ttlMs: number): Promise<boolean> {
@@ -675,6 +859,36 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     payload: Uint8Array,
     ttlOrOptions: CacheOptions | number = {},
   ): Promise<AtomicPublicationResult> {
+    // Without a release there is no waiter mark to report.
+    return this.publishOwned(
+      key,
+      token,
+      payload,
+      ttlOrOptions,
+      false,
+    ) as Promise<AtomicPublicationResult>;
+  }
+
+  /**
+   * {@link publishIfOwner}, releasing the lease in the same Redis operation,
+   * so a load costs one round trip fewer. A rejected owner releases nothing.
+   */
+  async publishAndRelease(
+    key: CacheKey,
+    token: string,
+    payload: Uint8Array,
+    ttlOrOptions: CacheOptions | number = {},
+  ): Promise<LeaseReleaseResult> {
+    return this.publishOwned(key, token, payload, ttlOrOptions, true);
+  }
+
+  private async publishOwned(
+    key: CacheKey,
+    token: string,
+    payload: Uint8Array,
+    ttlOrOptions: CacheOptions | number,
+    release: boolean,
+  ): Promise<LeaseReleaseResult> {
     this.assertDataKey(key);
     const ttlMs = this.resolveTtl(ttlOrOptions);
     this.resolveMaxEntries(ttlOrOptions);
@@ -689,15 +903,16 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     const redisKey = this.toRedisKey(key);
     const lockKey = this.toLockKey(key);
     const result = await this.executeScript(
-      PUBLISH_IF_OWNER_SCRIPT_NAME,
-      PUBLISH_IF_OWNER_LUA,
-      [redisKey, lockKey],
+      release ? PUBLISH_AND_RELEASE_SCRIPT_NAME : PUBLISH_IF_OWNER_SCRIPT_NAME,
+      release ? PUBLISH_AND_RELEASE_LUA : PUBLISH_IF_OWNER_LUA,
+      release ? [redisKey, lockKey, this.toWaitersKey(key)] : [redisKey, lockKey],
       [token, encoded, ttlMs],
       false,
-      this.registeredScripts.publishIfOwner,
+      release ? this.registeredScripts.publishAndRelease : this.registeredScripts.publishIfOwner,
     );
 
-    if (normalizeIntegerReply(result) !== 1) {
+    const reply = normalizeIntegerReply(result);
+    if (reply !== 1 && reply !== 2) {
       debugLog('redis publication rejected because the lease is not owned', { key });
       return 'not-owner';
     }
@@ -707,7 +922,11 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
      * cannot turn an already committed data write into `not-owner`. */
     await this.recordPublishedIndex(redisKey, ttlOrOptions);
     debugLog('redis publication committed', { key, ttlMs });
-    return 'published';
+    // Readers mark the lease only through getEncodedOrAcquireLock; without
+    // it, nobody waiting cannot be told from nobody marking.
+    return release && reply === 1 && this.readOrAcquireSupported
+      ? 'published-unwaited'
+      : 'published';
   }
 
   /** Compatibility spelling for adapters that call the operation a SET. */
@@ -760,17 +979,36 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     return `${this.prefix}__lock:${String(key)}`;
   }
 
+  /**
+   * Where a reader that found `key`'s lease held leaves its mark: beside the
+   * lease, in the same Cluster slot. Not a data key, so listings skip it.
+   */
+  private toWaitersKey(key: CacheKey): string {
+    const logicalKey = String(key);
+    if (this.useVersionedKeys) {
+      return `${VERSIONED_KEY_PREFIX}{${this.toSlotTag(logicalKey)}}:${this.prefix}__waiters:${logicalKey}`;
+    }
+    return `${this.prefix}__waiters:${logicalKey}`;
+  }
+
   private isInternalRedisKey(redisKey: string): boolean {
     return this.parseRedisKey(redisKey)?.kind !== 'data';
   }
 
   private assertDataKey(key: CacheKey): void {
-    if (!this.useVersionedKeys && (String(key).startsWith('__lock:') || this.toRedisKey(key) === this.indexKey)) {
-      throw new RangeError('RedisStore legacy key collides with reserved index/lease metadata; use a different key or v2 layout');
+    if (
+      !this.useVersionedKeys &&
+      (String(key).startsWith('__lock:') || this.toRedisKey(key) === this.indexKey)
+    ) {
+      throw new RangeError(
+        'RedisStore legacy key collides with reserved index/lease metadata; use a different key or v2 layout',
+      );
     }
   }
 
-  private parseRedisKey(redisKey: string): { kind: 'data' | 'lock'; logicalKey: string } | undefined {
+  private parseRedisKey(
+    redisKey: string,
+  ): { kind: 'data' | 'lock'; logicalKey: string } | undefined {
     if (redisKey === this.indexKey) return undefined;
     if (!this.useVersionedKeys) {
       if (!redisKey.startsWith(this.prefix)) return undefined;
@@ -809,7 +1047,9 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
           DELETE_AND_FENCE_SCRIPT_NAME,
           DELETE_AND_FENCE_LUA,
           [this.toRedisKey(parsed.logicalKey), redisKey],
-          [], false, this.registeredScripts.deleteAndFence,
+          [],
+          false,
+          this.registeredScripts.deleteAndFence,
         );
       }
     }
@@ -842,10 +1082,10 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     const command = (this.redis as unknown as Record<string, unknown>)[commandName];
     if (registered && typeof command === 'function') {
       try {
-        return await (command as (...values: unknown[]) => Promise<unknown>).apply(
-          this.redis,
-          [...keys, ...args],
-        );
+        return await (command as (...values: unknown[]) => Promise<unknown>).apply(this.redis, [
+          ...keys,
+          ...args,
+        ]);
       } catch (error) {
         /* NOSCRIPT is definitive: the server did not run the mutation. It is
          * safe to reload through EVAL once. Timeouts and all other errors are
@@ -868,27 +1108,28 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     }
 
     /* Minimal injected clients often expose only EVAL. */
-    return this.redis.eval(
-      lua,
-      keys.length,
-      ...keys,
-      ...(args as Array<string | Buffer | number>),
-    );
+    return this.redis.eval(lua, keys.length, ...keys, ...(args as Array<string | Buffer | number>));
   }
 
   private resolveTtl(options: CacheOptions | number): number {
-    const ttlMs = typeof options === 'number' ? options : options.levels?.L2?.ttlMs
-      ?? options.ttlMs
-      ?? this.options.levels?.L2?.ttlMs
-      ?? this.options.ttlMs
-      ?? DEFAULT_CACHE_TTL_MS;
-    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) throw new RangeError('RedisStore ttlMs must be a positive safe integer');
+    const ttlMs =
+      typeof options === 'number'
+        ? options
+        : (options.levels?.L2?.ttlMs ??
+          options.ttlMs ??
+          this.options.levels?.L2?.ttlMs ??
+          this.options.ttlMs ??
+          DEFAULT_CACHE_TTL_MS);
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0)
+      throw new RangeError('RedisStore ttlMs must be a positive safe integer');
     return ttlMs;
   }
 
   private resolveMaxEntries(options: CacheOptions | number): number | undefined {
-    const maxEntries = typeof options === 'number' ? this.options.levels?.L2?.maxEntries
-      : options.levels?.L2?.maxEntries ?? this.options.levels?.L2?.maxEntries;
+    const maxEntries =
+      typeof options === 'number'
+        ? this.options.levels?.L2?.maxEntries
+        : (options.levels?.L2?.maxEntries ?? this.options.levels?.L2?.maxEntries);
     if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries < 0)) {
       throw new RangeError('RedisStore L2 maxEntries must be a non-negative safe integer');
     }
@@ -896,12 +1137,13 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
   }
 
   private codecOptions(options: CacheOptions): SerializeOptions {
-    return options.levels?.L2?.codec
-      ?? this.options.levels?.L2?.codec
-      ?? {};
+    return options.levels?.L2?.codec ?? this.options.levels?.L2?.codec ?? {};
   }
 
-  private async recordPublishedIndex(redisKey: string, options: CacheOptions | number): Promise<void> {
+  private async recordPublishedIndex(
+    redisKey: string,
+    options: CacheOptions | number,
+  ): Promise<void> {
     if (!this.useIndex()) return;
 
     try {
@@ -925,9 +1167,15 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
 
   private async pruneExpiredIndexMembers(): Promise<void> {
     if (!this.useIndex()) return;
-    const removeExpired = (this.redis as unknown as {
-      zremrangebyscore?: (key: string, min: string | number, max: string | number) => Promise<unknown>;
-    }).zremrangebyscore;
+    const removeExpired = (
+      this.redis as unknown as {
+        zremrangebyscore?: (
+          key: string,
+          min: string | number,
+          max: string | number,
+        ) => Promise<unknown>;
+      }
+    ).zremrangebyscore;
     if (typeof removeExpired !== 'function') return;
     try {
       await removeExpired.call(this.redis, this.indexKey, '-inf', Date.now());
@@ -982,7 +1230,9 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     }
 
     for (let index = 0; index < keys.length; index += this.getBatchSize()) {
-      const batch = keys.slice(index, index + this.getBatchSize()).filter((key) => this.parseRedisKey(key)?.kind === 'data');
+      const batch = keys
+        .slice(index, index + this.getBatchSize())
+        .filter((key) => this.parseRedisKey(key)?.kind === 'data');
       if (batch.length === 0) continue;
 
       if (this.useVersionedKeys) {
@@ -1051,18 +1301,14 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       return;
     }
 
-    const selected = await this.redis.zrange(
-      this.indexKey,
-      0,
-      String(overflow - 1),
-      'WITHSCORES',
-    );
+    const selected = await this.redis.zrange(this.indexKey, 0, String(overflow - 1), 'WITHSCORES');
     const candidates: Array<{ key: string; score?: string }> = [];
     // Redis returns [member, score, ...] for WITHSCORES. Keep compatibility
     // with small injected clients that return members only.
-    const hasScores = selected.length > 0
-      && selected.length % 2 === 0
-      && selected.every((value, index) => index % 2 === 0 || Number.isFinite(Number(value)));
+    const hasScores =
+      selected.length > 0 &&
+      selected.length % 2 === 0 &&
+      selected.every((value, index) => index % 2 === 0 || Number.isFinite(Number(value)));
     if (hasScores) {
       for (let index = 0; index < selected.length; index += 2) {
         candidates.push({ key: selected[index], score: selected[index + 1] });
@@ -1071,9 +1317,11 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       for (const key of selected) candidates.push({ key });
     }
 
-    const zscore = (this.redis as unknown as {
-      zscore?: (key: string, member: string) => Promise<string | null>;
-    }).zscore;
+    const zscore = (
+      this.redis as unknown as {
+        zscore?: (key: string, member: string) => Promise<string | null>;
+      }
+    ).zscore;
     const victims: string[] = [];
     for (const candidate of candidates) {
       if (candidate.score !== undefined && typeof zscore === 'function') {
@@ -1087,7 +1335,11 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     }
 
     await this.deleteKeys(victims);
-    debugLog('redis index trim', { maxEntries, selected: candidates.length, removed: victims.length });
+    debugLog('redis index trim', {
+      maxEntries,
+      selected: candidates.length,
+      removed: victims.length,
+    });
   }
 }
 

@@ -1,0 +1,1136 @@
+{
+  "metadata": {
+    "generatedAt": "2026-11-12T04:49:26.983Z",
+    "module": "file:///Users/apple/Desktop/LazyLayers/dist/index.js",
+    "node": "v24.21.0",
+    "v8": "13.6.233.17-node.53",
+    "os": "Darwin 27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5",
+    "requestsPerTrace": 400000,
+    "keyUniverse": 20000,
+    "seed": 1592639710,
+    "quick": false,
+    "elapsedMs": 206430
+  },
+  "missRatio": [
+    {
+      "workload": "zipf-0.6",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.001,
+      "capacity": 20,
+      "optimal": 0.917365,
+      "missRatio": {
+        "lru": 0.994395,
+        "sieve": 0.9629325,
+        "sieve-k3": 0.959065,
+        "s3fifo-p2": 0.96067,
+        "s3fifo": 0.9576,
+        "fifo": 0.9945175
+      }
+    },
+    {
+      "workload": "zipf-0.6",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.01,
+      "capacity": 200,
+      "optimal": 0.769,
+      "missRatio": {
+        "lru": 0.9531575,
+        "sieve": 0.88206,
+        "sieve-k3": 0.883605,
+        "s3fifo-p2": 0.8778875,
+        "s3fifo": 0.8764925,
+        "fifo": 0.9576575
+      }
+    },
+    {
+      "workload": "zipf-0.6",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.05,
+      "capacity": 1000,
+      "optimal": 0.5755875,
+      "missRatio": {
+        "lru": 0.84472,
+        "sieve": 0.7638825,
+        "sieve-k3": 0.7679275,
+        "s3fifo-p2": 0.754385,
+        "s3fifo": 0.75299,
+        "fifo": 0.8606075
+      }
+    },
+    {
+      "workload": "zipf-0.6",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.1,
+      "capacity": 2000,
+      "optimal": 0.461915,
+      "missRatio": {
+        "lru": 0.753455,
+        "sieve": 0.6778575,
+        "sieve-k3": 0.68136,
+        "s3fifo-p2": 0.668165,
+        "s3fifo": 0.66724,
+        "fifo": 0.7763875
+      }
+    },
+    {
+      "workload": "zipf-0.6",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.25,
+      "capacity": 5000,
+      "optimal": 0.285885,
+      "missRatio": {
+        "lru": 0.56022,
+        "sieve": 0.5080925,
+        "sieve-k3": 0.5089375,
+        "s3fifo-p2": 0.5051825,
+        "s3fifo": 0.504875,
+        "fifo": 0.593775
+      }
+    },
+    {
+      "workload": "zipf-0.8",
+      "distinctKeys": 19964,
+      "cacheFraction": 0.001,
+      "capacity": 20,
+      "optimal": 0.8154625,
+      "missRatio": {
+        "lru": 0.961705,
+        "sieve": 0.871385,
+        "sieve-k3": 0.8643575,
+        "s3fifo-p2": 0.86622,
+        "s3fifo": 0.865395,
+        "fifo": 0.9654125
+      }
+    },
+    {
+      "workload": "zipf-0.8",
+      "distinctKeys": 19964,
+      "cacheFraction": 0.01,
+      "capacity": 200,
+      "optimal": 0.614705,
+      "missRatio": {
+        "lru": 0.8264225,
+        "sieve": 0.708625,
+        "sieve-k3": 0.71148,
+        "s3fifo-p2": 0.711285,
+        "s3fifo": 0.710965,
+        "fifo": 0.8505775
+      }
+    },
+    {
+      "workload": "zipf-0.8",
+      "distinctKeys": 19964,
+      "cacheFraction": 0.05,
+      "capacity": 998,
+      "optimal": 0.4228675,
+      "missRatio": {
+        "lru": 0.655215,
+        "sieve": 0.556585,
+        "sieve-k3": 0.559835,
+        "s3fifo-p2": 0.5531975,
+        "s3fifo": 0.5523175,
+        "fifo": 0.69224
+      }
+    },
+    {
+      "workload": "zipf-0.8",
+      "distinctKeys": 19964,
+      "cacheFraction": 0.1,
+      "capacity": 1996,
+      "optimal": 0.32695,
+      "missRatio": {
+        "lru": 0.5522975,
+        "sieve": 0.472645,
+        "sieve-k3": 0.4737025,
+        "s3fifo-p2": 0.4683325,
+        "s3fifo": 0.4676725,
+        "fifo": 0.5941825
+      }
+    },
+    {
+      "workload": "zipf-0.8",
+      "distinctKeys": 19964,
+      "cacheFraction": 0.25,
+      "capacity": 4991,
+      "optimal": 0.1948,
+      "missRatio": {
+        "lru": 0.37958,
+        "sieve": 0.33234,
+        "sieve-k3": 0.3323425,
+        "s3fifo-p2": 0.333525,
+        "s3fifo": 0.3337225,
+        "fifo": 0.4229175
+      }
+    },
+    {
+      "workload": "zipf-1.0",
+      "distinctKeys": 19119,
+      "cacheFraction": 0.001,
+      "capacity": 19,
+      "optimal": 0.62386,
+      "missRatio": {
+        "lru": 0.8236225,
+        "sieve": 0.6876825,
+        "sieve-k3": 0.6792225,
+        "s3fifo-p2": 0.6820125,
+        "s3fifo": 0.6818425,
+        "fifo": 0.8511225
+      }
+    },
+    {
+      "workload": "zipf-1.0",
+      "distinctKeys": 19119,
+      "cacheFraction": 0.01,
+      "capacity": 191,
+      "optimal": 0.39363,
+      "missRatio": {
+        "lru": 0.57455,
+        "sieve": 0.4612425,
+        "sieve-k3": 0.4609675,
+        "s3fifo-p2": 0.4678125,
+        "s3fifo": 0.467875,
+        "fifo": 0.6208625
+      }
+    },
+    {
+      "workload": "zipf-1.0",
+      "distinctKeys": 19119,
+      "cacheFraction": 0.05,
+      "capacity": 956,
+      "optimal": 0.2416575,
+      "missRatio": {
+        "lru": 0.39232,
+        "sieve": 0.3189975,
+        "sieve-k3": 0.31934,
+        "s3fifo-p2": 0.318775,
+        "s3fifo": 0.31812,
+        "fifo": 0.43639
+      }
+    },
+    {
+      "workload": "zipf-1.0",
+      "distinctKeys": 19119,
+      "cacheFraction": 0.1,
+      "capacity": 1912,
+      "optimal": 0.1794075,
+      "missRatio": {
+        "lru": 0.310295,
+        "sieve": 0.2568325,
+        "sieve-k3": 0.2568325,
+        "s3fifo-p2": 0.255425,
+        "s3fifo": 0.254395,
+        "fifo": 0.35165
+      }
+    },
+    {
+      "workload": "zipf-1.0",
+      "distinctKeys": 19119,
+      "cacheFraction": 0.25,
+      "capacity": 4780,
+      "optimal": 0.10567,
+      "missRatio": {
+        "lru": 0.1981975,
+        "sieve": 0.1700875,
+        "sieve-k3": 0.1700875,
+        "s3fifo-p2": 0.1721425,
+        "s3fifo": 0.1713075,
+        "fifo": 0.232625
+      }
+    },
+    {
+      "workload": "zipf-1.2",
+      "distinctKeys": 14707,
+      "cacheFraction": 0.001,
+      "capacity": 15,
+      "optimal": 0.418965,
+      "missRatio": {
+        "lru": 0.60462,
+        "sieve": 0.481215,
+        "sieve-k3": 0.4680625,
+        "s3fifo-p2": 0.4752275,
+        "s3fifo": 0.47543,
+        "fifo": 0.6623025
+      }
+    },
+    {
+      "workload": "zipf-1.2",
+      "distinctKeys": 14707,
+      "cacheFraction": 0.01,
+      "capacity": 147,
+      "optimal": 0.2062775,
+      "missRatio": {
+        "lru": 0.322835,
+        "sieve": 0.24551,
+        "sieve-k3": 0.2452025,
+        "s3fifo-p2": 0.25284,
+        "s3fifo": 0.253015,
+        "fifo": 0.371355
+      }
+    },
+    {
+      "workload": "zipf-1.2",
+      "distinctKeys": 14707,
+      "cacheFraction": 0.05,
+      "capacity": 735,
+      "optimal": 0.111,
+      "missRatio": {
+        "lru": 0.1858475,
+        "sieve": 0.1458125,
+        "sieve-k3": 0.14632,
+        "s3fifo-p2": 0.14698,
+        "s3fifo": 0.1469575,
+        "fifo": 0.2193075
+      }
+    },
+    {
+      "workload": "zipf-1.2",
+      "distinctKeys": 14707,
+      "cacheFraction": 0.1,
+      "capacity": 1471,
+      "optimal": 0.080345,
+      "missRatio": {
+        "lru": 0.1385625,
+        "sieve": 0.1122825,
+        "sieve-k3": 0.1122825,
+        "s3fifo-p2": 0.1118725,
+        "s3fifo": 0.1112275,
+        "fifo": 0.1658425
+      }
+    },
+    {
+      "workload": "zipf-1.2",
+      "distinctKeys": 14707,
+      "cacheFraction": 0.25,
+      "capacity": 3677,
+      "optimal": 0.05014,
+      "missRatio": {
+        "lru": 0.085225,
+        "sieve": 0.0736,
+        "sieve-k3": 0.0736,
+        "s3fifo-p2": 0.0745675,
+        "s3fifo": 0.07361,
+        "fifo": 0.1044025
+      }
+    },
+    {
+      "workload": "uniform",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.001,
+      "capacity": 20,
+      "optimal": 0.961075,
+      "missRatio": {
+        "lru": 0.9990225,
+        "sieve": 0.999,
+        "sieve-k3": 0.9990175,
+        "s3fifo-p2": 0.999025,
+        "s3fifo": 0.9989625,
+        "fifo": 0.999025
+      }
+    },
+    {
+      "workload": "uniform",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.01,
+      "capacity": 200,
+      "optimal": 0.8662825,
+      "missRatio": {
+        "lru": 0.98972,
+        "sieve": 0.98994,
+        "sieve-k3": 0.9898325,
+        "s3fifo-p2": 0.9900725,
+        "s3fifo": 0.9900325,
+        "fifo": 0.9897175
+      }
+    },
+    {
+      "workload": "uniform",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.05,
+      "capacity": 1000,
+      "optimal": 0.7062125,
+      "missRatio": {
+        "lru": 0.9495225,
+        "sieve": 0.94961,
+        "sieve-k3": 0.949665,
+        "s3fifo-p2": 0.950475,
+        "s3fifo": 0.9505975,
+        "fifo": 0.9494225
+      }
+    },
+    {
+      "workload": "uniform",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.1,
+      "capacity": 2000,
+      "optimal": 0.5948025,
+      "missRatio": {
+        "lru": 0.89972,
+        "sieve": 0.8996025,
+        "sieve-k3": 0.89983,
+        "s3fifo-p2": 0.9005025,
+        "s3fifo": 0.900825,
+        "fifo": 0.899905
+      }
+    },
+    {
+      "workload": "uniform",
+      "distinctKeys": 20000,
+      "cacheFraction": 0.25,
+      "capacity": 5000,
+      "optimal": 0.396215,
+      "missRatio": {
+        "lru": 0.7521075,
+        "sieve": 0.7516575,
+        "sieve-k3": 0.7514925,
+        "s3fifo-p2": 0.751,
+        "s3fifo": 0.7513875,
+        "fifo": 0.7518475
+      }
+    },
+    {
+      "workload": "zipf+one-hit-wonders",
+      "distinctKeys": 137602,
+      "cacheFraction": 0.001,
+      "capacity": 138,
+      "optimal": 0.5964675,
+      "missRatio": {
+        "lru": 0.7607125,
+        "sieve": 0.64747,
+        "sieve-k3": 0.6490825,
+        "s3fifo-p2": 0.6468675,
+        "s3fifo": 0.6461275,
+        "fifo": 0.7939575
+      }
+    },
+    {
+      "workload": "zipf+one-hit-wonders",
+      "distinctKeys": 137602,
+      "cacheFraction": 0.01,
+      "capacity": 1376,
+      "optimal": 0.4457725,
+      "missRatio": {
+        "lru": 0.59294,
+        "sieve": 0.5059275,
+        "sieve-k3": 0.5059275,
+        "s3fifo-p2": 0.5059275,
+        "s3fifo": 0.49913,
+        "fifo": 0.627915
+      }
+    },
+    {
+      "workload": "zipf+one-hit-wonders",
+      "distinctKeys": 137602,
+      "cacheFraction": 0.05,
+      "capacity": 6880,
+      "optimal": 0.3603075,
+      "missRatio": {
+        "lru": 0.47652,
+        "sieve": 0.42156,
+        "sieve-k3": 0.42156,
+        "s3fifo-p2": 0.433655,
+        "s3fifo": 0.41133,
+        "fifo": 0.509875
+      }
+    },
+    {
+      "workload": "zipf+one-hit-wonders",
+      "distinctKeys": 137602,
+      "cacheFraction": 0.1,
+      "capacity": 13760,
+      "optimal": 0.344005,
+      "missRatio": {
+        "lru": 0.4286725,
+        "sieve": 0.3904425,
+        "sieve-k3": 0.3904425,
+        "s3fifo-p2": 0.40679,
+        "s3fifo": 0.385675,
+        "fifo": 0.4613125
+      }
+    },
+    {
+      "workload": "zipf+one-hit-wonders",
+      "distinctKeys": 137602,
+      "cacheFraction": 0.25,
+      "capacity": 34401,
+      "optimal": 0.344005,
+      "missRatio": {
+        "lru": 0.3757525,
+        "sieve": 0.361015,
+        "sieve-k3": 0.361015,
+        "s3fifo-p2": 0.372265,
+        "s3fifo": 0.3602075,
+        "fifo": 0.40453
+      }
+    },
+    {
+      "workload": "zipf+scans",
+      "distinctKeys": 88377,
+      "cacheFraction": 0.001,
+      "capacity": 88,
+      "optimal": 0.9468425,
+      "missRatio": {
+        "lru": 0.9669125,
+        "sieve": 0.9547175,
+        "sieve-k3": 0.954215,
+        "s3fifo-p2": 0.9543175,
+        "s3fifo": 0.95393,
+        "fifo": 0.971065
+      }
+    },
+    {
+      "workload": "zipf+scans",
+      "distinctKeys": 88377,
+      "cacheFraction": 0.01,
+      "capacity": 884,
+      "optimal": 0.9264,
+      "missRatio": {
+        "lru": 0.95074,
+        "sieve": 0.9364325,
+        "sieve-k3": 0.9364325,
+        "s3fifo-p2": 0.9402225,
+        "s3fifo": 0.93584,
+        "fifo": 0.9518175
+      }
+    },
+    {
+      "workload": "zipf+scans",
+      "distinctKeys": 88377,
+      "cacheFraction": 0.05,
+      "capacity": 4419,
+      "optimal": 0.89105,
+      "missRatio": {
+        "lru": 0.9499875,
+        "sieve": 0.9348175,
+        "sieve-k3": 0.9348175,
+        "s3fifo-p2": 0.939485,
+        "s3fifo": 0.9348175,
+        "fifo": 0.9499875
+      }
+    },
+    {
+      "workload": "zipf+scans",
+      "distinctKeys": 88377,
+      "cacheFraction": 0.1,
+      "capacity": 8838,
+      "optimal": 0.84686,
+      "missRatio": {
+        "lru": 0.9499875,
+        "sieve": 0.9348175,
+        "sieve-k3": 0.9348175,
+        "s3fifo-p2": 0.939485,
+        "s3fifo": 0.9348175,
+        "fifo": 0.9499875
+      }
+    },
+    {
+      "workload": "zipf+scans",
+      "distinctKeys": 88377,
+      "cacheFraction": 0.25,
+      "capacity": 22094,
+      "optimal": 0.7143,
+      "missRatio": {
+        "lru": 0.9364875,
+        "sieve": 0.92964,
+        "sieve-k3": 0.92964,
+        "s3fifo-p2": 0.9332,
+        "s3fifo": 0.929575,
+        "fifo": 0.9401025
+      }
+    },
+    {
+      "workload": "loop",
+      "distinctKeys": 10000,
+      "cacheFraction": 0.001,
+      "capacity": 10,
+      "optimal": 0.9991,
+      "missRatio": {
+        "lru": 1,
+        "sieve": 1,
+        "sieve-k3": 1,
+        "s3fifo-p2": 1,
+        "s3fifo": 1,
+        "fifo": 1
+      }
+    },
+    {
+      "workload": "loop",
+      "distinctKeys": 10000,
+      "cacheFraction": 0.01,
+      "capacity": 100,
+      "optimal": 0.99025,
+      "missRatio": {
+        "lru": 1,
+        "sieve": 1,
+        "sieve-k3": 1,
+        "s3fifo-p2": 1,
+        "s3fifo": 1,
+        "fifo": 1
+      }
+    },
+    {
+      "workload": "loop",
+      "distinctKeys": 10000,
+      "cacheFraction": 0.05,
+      "capacity": 500,
+      "optimal": 0.95125,
+      "missRatio": {
+        "lru": 1,
+        "sieve": 1,
+        "sieve-k3": 1,
+        "s3fifo-p2": 1,
+        "s3fifo": 1,
+        "fifo": 1
+      }
+    },
+    {
+      "workload": "loop",
+      "distinctKeys": 10000,
+      "cacheFraction": 0.1,
+      "capacity": 1000,
+      "optimal": 0.9025,
+      "missRatio": {
+        "lru": 1,
+        "sieve": 1,
+        "sieve-k3": 1,
+        "s3fifo-p2": 1,
+        "s3fifo": 1,
+        "fifo": 1
+      }
+    },
+    {
+      "workload": "loop",
+      "distinctKeys": 10000,
+      "cacheFraction": 0.25,
+      "capacity": 2500,
+      "optimal": 0.75625,
+      "missRatio": {
+        "lru": 1,
+        "sieve": 1,
+        "sieve-k3": 1,
+        "s3fifo-p2": 1,
+        "s3fifo": 1,
+        "fifo": 1
+      }
+    },
+    {
+      "workload": "shifting-hot-set",
+      "distinctKeys": 41229,
+      "cacheFraction": 0.001,
+      "capacity": 41,
+      "optimal": 0.4763675,
+      "missRatio": {
+        "lru": 0.6809975,
+        "sieve": 0.5579375,
+        "sieve-k3": 0.5515525,
+        "s3fifo-p2": 0.556055,
+        "s3fifo": 0.5563775,
+        "fifo": 0.7265825
+      }
+    },
+    {
+      "workload": "shifting-hot-set",
+      "distinctKeys": 41229,
+      "cacheFraction": 0.01,
+      "capacity": 412,
+      "optimal": 0.228315,
+      "missRatio": {
+        "lru": 0.3787575,
+        "sieve": 0.3424125,
+        "sieve-k3": 0.394805,
+        "s3fifo-p2": 0.32052,
+        "s3fifo": 0.31963,
+        "fifo": 0.4265375
+      }
+    },
+    {
+      "workload": "shifting-hot-set",
+      "distinctKeys": 41229,
+      "cacheFraction": 0.05,
+      "capacity": 2061,
+      "optimal": 0.1084,
+      "missRatio": {
+        "lru": 0.1615175,
+        "sieve": 0.247845,
+        "sieve-k3": 0.29186,
+        "s3fifo-p2": 0.19036,
+        "s3fifo": 0.184225,
+        "fifo": 0.18934
+      }
+    },
+    {
+      "workload": "shifting-hot-set",
+      "distinctKeys": 41229,
+      "cacheFraction": 0.1,
+      "capacity": 4123,
+      "optimal": 0.1030725,
+      "missRatio": {
+        "lru": 0.103075,
+        "sieve": 0.20183,
+        "sieve-k3": 0.23503,
+        "s3fifo-p2": 0.1567625,
+        "s3fifo": 0.1475975,
+        "fifo": 0.103225
+      }
+    },
+    {
+      "workload": "shifting-hot-set",
+      "distinctKeys": 41229,
+      "cacheFraction": 0.25,
+      "capacity": 10307,
+      "optimal": 0.1030725,
+      "missRatio": {
+        "lru": 0.1030725,
+        "sieve": 0.136985,
+        "sieve-k3": 0.16517,
+        "s3fifo-p2": 0.1261125,
+        "s3fifo": 0.1212,
+        "fifo": 0.1030725
+      }
+    }
+  ],
+  "cpu": [
+    {
+      "workload": "zipf-0.6",
+      "capacity": 2000,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 1273.2625,
+          "wallNsPerRequest": 1183.7809375000006,
+          "missRatio": 0.753455,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 86.33375000000116
+        },
+        "sieve": {
+          "nsPerRequest": 1199.0375,
+          "wallNsPerRequest": 1134.9678125000014,
+          "missRatio": 0.6778575,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 72.93687500000033
+        },
+        "sieve-k3": {
+          "nsPerRequest": 1214.1125,
+          "wallNsPerRequest": 1131.0010425000019,
+          "missRatio": 0.68136,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 69.39801999999872
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 1478.5575,
+          "wallNsPerRequest": 1398.0065624999997,
+          "missRatio": 0.668165,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 200.02552000000836
+        },
+        "s3fifo": {
+          "nsPerRequest": 1483.4925,
+          "wallNsPerRequest": 1403.568335,
+          "missRatio": 0.66724,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 198.41625000000022
+        },
+        "fifo": {
+          "nsPerRequest": 1228.665,
+          "wallNsPerRequest": 1164.5034375000068,
+          "missRatio": 0.7763875,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 84.44020749999252
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "zipf-0.8",
+      "capacity": 1996,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 1147.995,
+          "wallNsPerRequest": 1098.359792500005,
+          "missRatio": 0.5522975,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 79.19062500000109
+        },
+        "sieve": {
+          "nsPerRequest": 1084.1375,
+          "wallNsPerRequest": 1048.2103125000049,
+          "missRatio": 0.472645,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 72.54770999999892
+        },
+        "sieve-k3": {
+          "nsPerRequest": 1080.39,
+          "wallNsPerRequest": 1032.4727100000018,
+          "missRatio": 0.4737025,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 62.16489750000619
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 1311.9399999999998,
+          "wallNsPerRequest": 1233.5191649999979,
+          "missRatio": 0.4683325,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 162.73760250000123
+        },
+        "s3fifo": {
+          "nsPerRequest": 1276.1125,
+          "wallNsPerRequest": 1224.5238550000067,
+          "missRatio": 0.4676725,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 160.63135250000414
+        },
+        "fifo": {
+          "nsPerRequest": 1171.415,
+          "wallNsPerRequest": 1121.8053125000006,
+          "missRatio": 0.5941825,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 75.9091675000127
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "zipf-1.0",
+      "capacity": 1912,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 1004.975,
+          "wallNsPerRequest": 966.8656250000093,
+          "missRatio": 0.310295,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 63.95843750000495
+        },
+        "sieve": {
+          "nsPerRequest": 931.7525,
+          "wallNsPerRequest": 899.9358349999966,
+          "missRatio": 0.2568325,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 52.99260499999946
+        },
+        "sieve-k3": {
+          "nsPerRequest": 932.9375,
+          "wallNsPerRequest": 900.1209374999963,
+          "missRatio": 0.2568325,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 48.6288550000063
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 1056.5825,
+          "wallNsPerRequest": 1032.6210400000127,
+          "missRatio": 0.255425,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 102.41802000000462
+        },
+        "s3fifo": {
+          "nsPerRequest": 1056.1,
+          "wallNsPerRequest": 1035.2481249999983,
+          "missRatio": 0.254395,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 103.28281250000146
+        },
+        "fifo": {
+          "nsPerRequest": 1010.1625,
+          "wallNsPerRequest": 969.2309374999969,
+          "missRatio": 0.35165,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 52.374999999992724
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "zipf-1.2",
+      "capacity": 1471,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 842.51,
+          "wallNsPerRequest": 817.3738550000052,
+          "missRatio": 0.1385625,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 44.39833249998628
+        },
+        "sieve": {
+          "nsPerRequest": 834.355,
+          "wallNsPerRequest": 820.6893750000017,
+          "missRatio": 0.1122825,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 41.3940625000032
+        },
+        "sieve-k3": {
+          "nsPerRequest": 812.93,
+          "wallNsPerRequest": 789.0205199999765,
+          "missRatio": 0.1122825,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 35.666459999993094
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 863.47,
+          "wallNsPerRequest": 841.3347924999835,
+          "missRatio": 0.1118725,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 61.50562500002707
+        },
+        "s3fifo": {
+          "nsPerRequest": 862.0575,
+          "wallNsPerRequest": 842.6826050000091,
+          "missRatio": 0.1112275,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 59.92093749999185
+        },
+        "fifo": {
+          "nsPerRequest": 860.4275,
+          "wallNsPerRequest": 849.6621874999983,
+          "missRatio": 0.1658425,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 31.972187499995925
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "uniform",
+      "capacity": 2000,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 1329.485,
+          "wallNsPerRequest": 1254.25291749998,
+          "missRatio": 0.89972,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 93.10864749997563
+        },
+        "sieve": {
+          "nsPerRequest": 1345.9275,
+          "wallNsPerRequest": 1296.2893749999785,
+          "missRatio": 0.8996025,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 84.36135500000091
+        },
+        "sieve-k3": {
+          "nsPerRequest": 1351.695,
+          "wallNsPerRequest": 1268.8104174999899,
+          "missRatio": 0.89983,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 76.23854249999567
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 1753.41,
+          "wallNsPerRequest": 1660.2662500000224,
+          "missRatio": 0.9005025,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 251.05385499999102
+        },
+        "s3fifo": {
+          "nsPerRequest": 1730.3925,
+          "wallNsPerRequest": 1624.7396874999688,
+          "missRatio": 0.900825,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 253.76333500000328
+        },
+        "fifo": {
+          "nsPerRequest": 1329.575,
+          "wallNsPerRequest": 1253.165624999965,
+          "missRatio": 0.899905,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 88.82656249999854
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "zipf+one-hit-wonders",
+      "capacity": 13760,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 1209.325,
+          "wallNsPerRequest": 1134.0479149999737,
+          "missRatio": 0.4286725,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 75.42593750000378
+        },
+        "sieve": {
+          "nsPerRequest": 1158.8625,
+          "wallNsPerRequest": 1090.0459374999991,
+          "missRatio": 0.3904425,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 71.2237499999901
+        },
+        "sieve-k3": {
+          "nsPerRequest": 1190.7075,
+          "wallNsPerRequest": 1167.3648974999742,
+          "missRatio": 0.3904425,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 69.15896000002249
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 1338.9125000000001,
+          "wallNsPerRequest": 1271.8918750000012,
+          "missRatio": 0.40679,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 144.2218750000029
+        },
+        "s3fifo": {
+          "nsPerRequest": 1340.7849999999999,
+          "wallNsPerRequest": 1279.300729999959,
+          "missRatio": 0.385675,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 139.21031249999942
+        },
+        "fifo": {
+          "nsPerRequest": 1188.475,
+          "wallNsPerRequest": 1122.9660425000475,
+          "missRatio": 0.4613125,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 63.91916749998927
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "zipf+scans",
+      "capacity": 8838,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 1350.1,
+          "wallNsPerRequest": 1287.8637500000332,
+          "missRatio": 0.9499875,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 88.2779175000178
+        },
+        "sieve": {
+          "nsPerRequest": 1317.3349999999998,
+          "wallNsPerRequest": 1230.0945825000235,
+          "missRatio": 0.9348175,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 98.56541750006728
+        },
+        "sieve-k3": {
+          "nsPerRequest": 1298.5825,
+          "wallNsPerRequest": 1210.0445825000497,
+          "missRatio": 0.9348175,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 91.75187499997264
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 1633.1025,
+          "wallNsPerRequest": 1526.6651049999928,
+          "missRatio": 0.939485,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 247.99979249997705
+        },
+        "s3fifo": {
+          "nsPerRequest": 1625.43,
+          "wallNsPerRequest": 1522.4261449999904,
+          "missRatio": 0.9348175,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 245.98593750000873
+        },
+        "fifo": {
+          "nsPerRequest": 1334.9799999999998,
+          "wallNsPerRequest": 1265.7870824999554,
+          "missRatio": 0.9499875,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 88.47968750000291
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "loop",
+      "capacity": 1000,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 1236.39,
+          "wallNsPerRequest": 1150.4183324999758,
+          "missRatio": 1,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 85.6474999999773
+        },
+        "sieve": {
+          "nsPerRequest": 1251.82,
+          "wallNsPerRequest": 1174.0990625000268,
+          "missRatio": 1,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 89.75437499997497
+        },
+        "sieve-k3": {
+          "nsPerRequest": 1247.46,
+          "wallNsPerRequest": 1204.3321875000402,
+          "missRatio": 1,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 80.31708500006062
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 1499.805,
+          "wallNsPerRequest": 1383.6161449999781,
+          "missRatio": 1,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 198.0912499999977
+        },
+        "s3fifo": {
+          "nsPerRequest": 1487.87,
+          "wallNsPerRequest": 1377.907395000002,
+          "missRatio": 1,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 201.59874999997555
+        },
+        "fifo": {
+          "nsPerRequest": 1239.98,
+          "wallNsPerRequest": 1155.4779150000104,
+          "missRatio": 1,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 76.48729249995085
+        }
+      },
+      "kind": "cpu"
+    },
+    {
+      "workload": "shifting-hot-set",
+      "capacity": 4123,
+      "policies": {
+        "lru": {
+          "nsPerRequest": 837.435,
+          "wallNsPerRequest": 900.3956250000192,
+          "missRatio": 0.103075,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 31.00177000000258
+        },
+        "sieve": {
+          "nsPerRequest": 891.375,
+          "wallNsPerRequest": 854.7200000000156,
+          "missRatio": 0.20183,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 41.17145999996865
+        },
+        "sieve-k3": {
+          "nsPerRequest": 928.0325,
+          "wallNsPerRequest": 887.9538550000143,
+          "missRatio": 0.23503,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 44.24978999995802
+        },
+        "s3fifo-p2": {
+          "nsPerRequest": 929.76,
+          "wallNsPerRequest": 892.915312499972,
+          "missRatio": 0.1567625,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 62.824167500002666
+        },
+        "s3fifo": {
+          "nsPerRequest": 931,
+          "wallNsPerRequest": 909.6145824999985,
+          "missRatio": 0.1475975,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 58.00510500004748
+        },
+        "fifo": {
+          "nsPerRequest": 814.395,
+          "wallNsPerRequest": 790.1868749999994,
+          "missRatio": 0.103225,
+          "repeats": 7,
+          "policyOnlyNsPerRequest": 23.702499999999418
+        }
+      },
+      "kind": "cpu"
+    }
+  ]
+}

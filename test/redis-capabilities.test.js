@@ -13,11 +13,7 @@ const {
 const SERVER_INFO = '# Server\r\nredis_version:7.2.4\r\n';
 
 function commandReply(args, unavailable = new Set()) {
-  return args.slice(1).map((name) => (
-    unavailable.has(name)
-      ? null
-      : [name, 1, [], 1, 1, 1]
-  ));
+  return args.slice(1).map((name) => (unavailable.has(name) ? null : [name, 1, [], 1, 1, 1]));
 }
 
 test('bounded discovery reports advertised and unavailable commands without CONFIG', async () => {
@@ -88,7 +84,9 @@ test('ACL denial is classified safely and leaves operation capabilities unknown'
   );
   const manifest = await discoverRedisCapabilities({
     info: async () => SERVER_INFO,
-    command: async () => { throw aclError; },
+    command: async () => {
+      throw aclError;
+    },
   });
 
   assert.equal(manifest.commandInfo.status, 'unavailable');
@@ -111,10 +109,13 @@ test('missing client methods are unknown rather than optimistic', async () => {
 });
 
 test('timeouts remain bounded and classify the affected discovery as unknown', async () => {
-  const manifest = await discoverRedisCapabilities({
-    info: async () => SERVER_INFO,
-    command: async () => new Promise(() => undefined),
-  }, { timeoutMs: 5 });
+  const manifest = await discoverRedisCapabilities(
+    {
+      info: async () => SERVER_INFO,
+      command: async () => new Promise(() => undefined),
+    },
+    { timeoutMs: 5 },
+  );
 
   assert.equal(manifest.commandInfo.status, 'unknown');
   assert.equal(manifest.commandInfo.reason, 'timeout');
@@ -132,10 +133,13 @@ test('malformed and oversized replies are unavailable without parsing unbounded 
   assert.equal(malformed.commandInfo.status, 'unavailable');
   assert.equal(malformed.commandInfo.reason, 'malformed-response');
 
-  const oversized = await discoverRedisCapabilities({
-    info: async () => `${SERVER_INFO}${'x'.repeat(512)}`,
-    command: async (...args) => commandReply(args),
-  }, { maxInfoBytes: 64 });
+  const oversized = await discoverRedisCapabilities(
+    {
+      info: async () => `${SERVER_INFO}${'x'.repeat(512)}`,
+      command: async (...args) => commandReply(args),
+    },
+    { maxInfoBytes: 64 },
+  );
   assert.equal(oversized.info.status, 'unavailable');
   assert.equal(oversized.info.reason, 'response-too-large');
 });
@@ -196,6 +200,10 @@ test('published client contract is read-only and reconnect hooks are optional', 
     'COMMAND INFO <allow-list>',
   ]);
   assert.equal(REDIS_CAPABILITY_CLIENT_CONTRACT.mutatesRedisConfiguration, false);
-  assert.deepEqual(REDIS_CAPABILITY_CLIENT_CONTRACT.boundedSnapshotCommands, ['STRLEN', 'GET', 'PTTL']);
+  assert.deepEqual(REDIS_CAPABILITY_CLIENT_CONTRACT.boundedSnapshotCommands, [
+    'STRLEN',
+    'GET',
+    'PTTL',
+  ]);
   assert.equal(REDIS_CAPABILITY_CLIENT_CONTRACT.advertisedPresenceEstablishesAclPermission, false);
 });

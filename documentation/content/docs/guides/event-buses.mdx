@@ -2,7 +2,15 @@
 title: "Event buses"
 description: "Why the bus exists, what each transport promises, and how to wire one in."
 icon: "tower-broadcast"
+seoTitle: "Cache invalidation buses: Redis Pub/Sub, RabbitMQ and NATS"
+faq:
+  - q: "Which event bus should I choose?"
+    a: "Start with Redis Pub/Sub when Redis is already your L2: it adds no new service. Choose RabbitMQ or NATS JetStream when a server that was disconnected must not miss an invalidation, because they keep messages for it. NATS Core is the fastest fan-out but, like Redis Pub/Sub, at-most-once."
+  - q: "Do I need an event bus with a single server?"
+    a: "No. A bus only carries invalidations and loaded values between instances. With one process, L1 and the optional L2 work without it."
 ---
+
+lazy-layers-cache tells other instances about invalidations and freshly loaded values over an event bus: Redis Pub/Sub (the default with `setupCache`), RabbitMQ, NATS Core or NATS JetStream, or, from the coordination entry point, Durable Object RPC and MongoDB change streams. Redis Pub/Sub and NATS Core deliver at most once; RabbitMQ and NATS JetStream are durable.
 
 L1 lives in one process heap. A write handled by server A does nothing to the L1 on server B, so B keeps serving its own copy of that key until the copy expires on its own. Without a bus, every server goes stale independently and your staleness window is your L1 TTL, on every key, on every server that did not handle the write.
 
@@ -38,6 +46,8 @@ Two things to know about it before you rely on it:
 
 <ParamField path="del" type="InvalidationEvent">
   Published by `delete`. Carries `keys` and a per-key `generation`. The publisher deletes shared L2; a peer drops each key from local L1, the negative cache, the stale copy and any in-flight promise.
+
+  Two kinds use reserved forms. `invalidateTags` publishes the reserved keys `__lazy-layers:tag:<tag>`. A server that finished a load others were waiting for, without a `set` broadcast to wake them, publishes a `del` with no keys and a `leases` list naming the key, so waiters read it at once. Releases before 8.0 delete keys they never hold, or none, and carry on.
 </ParamField>
 
 <ParamField path="pattern" type="InvalidationEvent">

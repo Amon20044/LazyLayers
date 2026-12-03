@@ -5,7 +5,11 @@ import {
   type DecodeLimits,
 } from './serializerPolicy.js';
 
-export { deserializePortable, serializePortable, decodePortableCacheRecord } from './portableSerializer.js';
+export {
+  deserializePortable,
+  serializePortable,
+  decodePortableCacheRecord,
+} from './portableSerializer.js';
 export {
   CACHE_NULL_SENTINEL,
   HC1_GZIP_TAG,
@@ -52,6 +56,9 @@ export async function serializeCacheValue(
   return cacheSerializer.serialize(value, compression);
 }
 
-export async function deserializeCacheValue(payload: Uint8Array, limits?: DecodeLimits): Promise<unknown> {
+export async function deserializeCacheValue(
+  payload: Uint8Array,
+  limits?: DecodeLimits,
+): Promise<unknown> {
   return cacheSerializer.deserialize(payload, limits);
 }

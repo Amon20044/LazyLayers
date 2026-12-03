@@ -9,19 +9,34 @@ const quiet = { enabled: false };
 function deferred() {
   let resolve;
   let reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
 function memory(overrides = {}) {
   const entries = new Map();
   return {
     entries,
-    async get(key) { return entries.get(key); },
-    async set(key, value) { entries.set(key, value); },
-    async has(key) { return entries.has(key); },
-    async delete(key) { entries.delete(key); },
-    async deleteByPattern() { entries.clear(); },
-    async size() { return entries.size; },
+    async get(key) {
+      return entries.get(key);
+    },
+    async set(key, value) {
+      entries.set(key, value);
+    },
+    async has(key) {
+      return entries.has(key);
+    },
+    async delete(key) {
+      entries.delete(key);
+    },
+    async deleteByPattern() {
+      entries.clear();
+    },
+    async size() {
+      return entries.size;
+    },
     ...overrides,
   };
 }
@@ -29,17 +44,28 @@ function eventBus() {
   let receive;
   let status;
   return {
-    async subscribe(handler) { receive = handler; },
+    async subscribe(handler) {
+      receive = handler;
+    },
     async publish() {},
-    onStatus(handler) { status = handler; return () => {}; },
-    receive(event) { return receive(event); },
-    status(value) { status(value); },
+    onStatus(handler) {
+      status = handler;
+      return () => {};
+    },
+    receive(event) {
+      return receive(event);
+    },
+    status(value) {
+      status(value);
+    },
   };
 }
 function redisPair() {
   const sub = new EventEmitter();
   sub.calls = 0;
-  sub.subscribe = async () => { sub.calls++; };
+  sub.subscribe = async () => {
+    sub.calls++;
+  };
   sub.unsubscribe = async () => {};
   sub.disconnect = () => {};
   const pub = { duplicate: () => sub, async publish() {}, async ping() {} };
@@ -54,7 +80,10 @@ test('release: a local invalidation fences an already-running origin load', asyn
   const result = deferred();
   const cache = new HybridCache({ broadcastSet: false, logging: quiet });
   t.after(() => cache.close());
-  const loading = cache.getOrSet('key', () => { started.resolve(); return result.promise; });
+  const loading = cache.getOrSet('key', () => {
+    started.resolve();
+    return result.promise;
+  });
   await started.promise;
   await cache.delete('key');
   result.resolve('obsolete');
@@ -63,9 +92,15 @@ test('release: a local invalidation fences an already-running origin load', asyn
 });
 
 test('release: an initial subscription failure never enables L1 trust', async (t) => {
-  const cache = new HybridCache({ logging: quiet, eventBus: {
-    async subscribe() { throw new Error('subscription failed'); }, async publish() {},
-  } });
+  const cache = new HybridCache({
+    logging: quiet,
+    eventBus: {
+      async subscribe() {
+        throw new Error('subscription failed');
+      },
+      async publish() {},
+    },
+  });
   t.after(() => cache.close());
   await assert.rejects(cache.ready(), /subscription failed/);
   assert.equal(cache.isInvalidationTrusted(), false);
@@ -75,9 +110,15 @@ test('release: a second disconnect fences an outstanding recovery flush', async 
   const bus = eventBus();
   const flushing = deferred();
   let block = false;
-  const cache = new HybridCache({ logging: quiet, eventBus: bus, l1: memory({
-    async deleteByPattern() { if (block) await flushing.promise; },
-  }) });
+  const cache = new HybridCache({
+    logging: quiet,
+    eventBus: bus,
+    l1: memory({
+      async deleteByPattern() {
+        if (block) await flushing.promise;
+      },
+    }),
+  });
   t.after(() => cache.close());
   await cache.ready();
   bus.status('disconnected');
@@ -96,7 +137,11 @@ test('release: a delayed remote set cannot resurrect a newer remote delete', asy
   const writing = deferred();
   const resume = deferred();
   const l1 = memory();
-  l1.set = async (key, value) => { writing.resolve(); await resume.promise; l1.entries.set(key, value); };
+  l1.set = async (key, value) => {
+    writing.resolve();
+    await resume.promise;
+    l1.entries.set(key, value);
+  };
   const cache = new HybridCache({ logging: quiet, eventBus: bus, l1 });
   t.after(() => cache.close());
   await cache.ready();
@@ -115,7 +160,11 @@ test('release: a delayed L2 promotion cannot repopulate L1 after invalidation', 
   const l1 = memory();
   const l2 = memory();
   l2.entries.set('key', 'obsolete');
-  l1.set = async (key, value) => { writing.resolve(); await resume.promise; l1.entries.set(key, value); };
+  l1.set = async (key, value) => {
+    writing.resolve();
+    await resume.promise;
+    l1.entries.set(key, value);
+  };
   const cache = new HybridCache({ logging: quiet, l1, l2 });
   t.after(() => cache.close());
   const reading = cache.get('key');
@@ -133,7 +182,9 @@ test('release: Redis reconnect explicitly subscribes again and resumes delivery'
   const bus = new RedisEventBus(pub, 'channel', { logging: quiet });
   t.after(() => bus.disconnect());
   const received = [];
-  await bus.subscribe((value) => { received.push(value.id); });
+  await bus.subscribe((value) => {
+    received.push(value.id);
+  });
   sub.emit('close');
   sub.emit('ready');
   await tick();
@@ -151,7 +202,10 @@ test('release: a stale reconnect acknowledgement cannot restore subscription sta
   bus.onStatus((status) => statuses.push(status));
   await bus.subscribe(() => {});
   const acknowledgement = deferred();
-  sub.subscribe = async () => { sub.calls++; await acknowledgement.promise; };
+  sub.subscribe = async () => {
+    sub.calls++;
+    await acknowledgement.promise;
+  };
   sub.emit('close');
   sub.emit('ready');
   await tick();
@@ -166,14 +220,21 @@ test('release: Redis discards pre-gap pending deliveries before trusting reconne
   const bus = new RedisEventBus(pub, 'channel', { logging: quiet });
   const first = deferred();
   const received = [];
-  t.after(() => { first.resolve(); return bus.disconnect(); });
+  t.after(() => {
+    first.resolve();
+    return bus.disconnect();
+  });
   await bus.subscribe(async (value) => {
     received.push(value.id);
     if (value.id === 'active') await first.promise;
   });
   sub.emit('messageBuffer', Buffer.from('channel'), serialize(event('del', 'active')));
   await tick();
-  sub.emit('messageBuffer', Buffer.from('channel'), serialize(event('set', 'old-pending', 'obsolete')));
+  sub.emit(
+    'messageBuffer',
+    Buffer.from('channel'),
+    serialize(event('set', 'old-pending', 'obsolete')),
+  );
   sub.emit('close');
   sub.emit('ready');
   await tick();
@@ -208,7 +269,9 @@ test('release: retry queues own an immutable payload snapshot', async () => {
   original.value.revision = 2;
   original.keys.push('unrelated');
   const sent = [];
-  await queue.flush(async (value) => { sent.push(value); });
+  await queue.flush(async (value) => {
+    sent.push(value);
+  });
   assert.equal(sent[0].value.revision, 1);
   assert.deepEqual(sent[0].keys, ['key']);
 });

@@ -3,13 +3,9 @@ import { test } from 'node:test';
 
 process.env.NODE_ENV = 'production';
 
-const {
-  DistributedLockLostError,
-  createCache,
-  deserialize,
-  RedisStore,
-  serialize,
-} = await import('../dist/index.js');
+const { DistributedLockLostError, createCache, deserialize, RedisStore, serialize } = await import(
+  '../dist/index.js'
+);
 
 class ScriptPipeline {
   constructor(redis) {
@@ -17,11 +13,19 @@ class ScriptPipeline {
     this.operations = [];
   }
 
-  set(...args) { this.operations.push(['set', args]); return this; }
-  zadd(...args) { this.operations.push(['zadd', args]); return this; }
+  set(...args) {
+    this.operations.push(['set', args]);
+    return this;
+  }
+  zadd(...args) {
+    this.operations.push(['zadd', args]);
+    return this;
+  }
 
   async exec() {
-    return Promise.all(this.operations.map(async ([name, args]) => [null, await this.redis[name](...args)]));
+    return Promise.all(
+      this.operations.map(async ([name, args]) => [null, await this.redis[name](...args)]),
+    );
   }
 }
 
@@ -44,9 +48,13 @@ class ScriptRedis {
     this[`${name}Buffer`] = async (...args) => this.runScript(name, args);
   }
 
-  failScriptOnce(name) { this.failScriptOnceFor.add(name); }
+  failScriptOnce(name) {
+    this.failScriptOnceFor.add(name);
+  }
 
-  pipeline() { return new ScriptPipeline(this); }
+  pipeline() {
+    return new ScriptPipeline(this);
+  }
 
   async runScript(name, args) {
     if (this.failScriptOnceFor.delete(name)) {
@@ -67,8 +75,21 @@ class ScriptRedis {
     if (name === 'lazyLayersPublishIfOwnerV1') {
       return this.publish(keys[0], keys[1], argv[0], argv[1], argv[2]);
     }
+    if (name === 'lazyLayersPublishAndReleaseV1') {
+      const published = await this.publish(keys[0], keys[1], argv[0], argv[1], argv[2]);
+      if (published !== 1) return published;
+      await this.release(keys[1], argv[0]);
+      return this.values.delete(keys[2]) ? 2 : 1;
+    }
     if (name === 'lazyLayersGetSnapshotV1') {
       return this.snapshot(keys[0]);
+    }
+    if (name === 'lazyLayersReadOrAcquireV1') {
+      const found = this.snapshot(keys[0]);
+      if (found[0] !== false) return found;
+      if ((await this.set(keys[1], argv[0], 'PX', argv[1], 'NX')) === 'OK') return [false, -4];
+      await this.set(keys[2], '1', 'PX', argv[1]);
+      return [false, -5];
     }
     if (name === 'lazyLayersSetAndFenceV1') {
       return this.setAndFence(keys[0], keys[1], argv[0], argv[1]);
@@ -123,7 +144,11 @@ class ScriptRedis {
   async getBuffer(key) {
     this.prune(key);
     const entry = this.values.get(key);
-    return entry ? Buffer.isBuffer(entry.value) ? Buffer.from(entry.value) : Buffer.from(entry.value) : null;
+    return entry
+      ? Buffer.isBuffer(entry.value)
+        ? Buffer.from(entry.value)
+        : Buffer.from(entry.value)
+      : null;
   }
 
   async pttl(key) {
@@ -144,10 +169,18 @@ class ScriptRedis {
     return deleted;
   }
 
-  async unlink(...keys) { return this.del(...keys); }
-  async zadd() { return 1; }
-  async zrem() { return 1; }
-  async zcard() { return 0; }
+  async unlink(...keys) {
+    return this.del(...keys);
+  }
+  async zadd() {
+    return 1;
+  }
+  async zrem() {
+    return 1;
+  }
+  async zcard() {
+    return 0;
+  }
 
   release(key, token) {
     this.prune(key);
@@ -169,12 +202,18 @@ class ScriptRedis {
     this.prune(lockKey);
     const lock = this.values.get(lockKey);
     if (!lock || String(lock.value) !== String(token)) return 0;
-    this.values.set(dataKey, { value: Buffer.from(payload), expiresAt: Date.now() + Number(ttlMs) });
+    this.values.set(dataKey, {
+      value: Buffer.from(payload),
+      expiresAt: Date.now() + Number(ttlMs),
+    });
     return 1;
   }
 
   setAndFence(dataKey, lockKey, payload, ttlMs) {
-    this.values.set(dataKey, { value: Buffer.from(payload), expiresAt: Date.now() + Number(ttlMs) });
+    this.values.set(dataKey, {
+      value: Buffer.from(payload),
+      expiresAt: Date.now() + Number(ttlMs),
+    });
     this.values.delete(lockKey);
     return 1;
   }
@@ -190,7 +229,10 @@ class ScriptRedis {
     const entry = this.values.get(key);
     if (!entry) return [false, -2];
     const ttl = entry.expiresAt === undefined ? -1 : Math.max(0, entry.expiresAt - Date.now());
-    return [Buffer.isBuffer(entry.value) ? Buffer.from(entry.value) : Buffer.from(entry.value), ttl];
+    return [
+      Buffer.isBuffer(entry.value) ? Buffer.from(entry.value) : Buffer.from(entry.value),
+      ttl,
+    ];
   }
 
   prune(key) {
@@ -209,7 +251,7 @@ test('RedisStore registers cached scripts and keeps data/lease keys in one slot'
   const redis = new ScriptRedis();
   const store = new RedisStore(redis, { prefix: 'atomic:' });
 
-  assert.equal(redis.defineCalls.length, 6);
+  assert.equal(redis.defineCalls.length, 8);
   await store.acquireLock('seat:1', 'owner', 1_000);
   const result = await store.publishIfOwner('seat:1', 'owner', serialize({ held: true }), 500);
 
@@ -258,7 +300,9 @@ test('RedisStore recovers a definite NOSCRIPT without replaying through another 
   assert.equal(await store.get('seat'), 'fresh');
 });
 
-test('real Redis keeps the replacement value when a former owner resumes', { skip: !process.env.REDIS_URL }, async (t) => {
+test('real Redis keeps the replacement value when a former owner resumes', {
+  skip: !process.env.REDIS_URL,
+}, async (t) => {
   const { default: Redis } = await import('ioredis');
   const prefix = `atomic-race:${Date.now()}:`;
   const firstClient = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });
@@ -274,8 +318,14 @@ test('real Redis keeps the replacement value when a former owner resumes', { ski
   assert.equal(await first.acquireLock('seat', 'former-owner', 1_000), true);
   await first.releaseLock('seat', 'former-owner');
   assert.equal(await second.acquireLock('seat', 'current-owner', 1_000), true);
-  assert.equal(await first.publishIfOwner('seat', 'former-owner', serialize('obsolete'), 1_000), 'not-owner');
-  assert.equal(await second.publishIfOwner('seat', 'current-owner', serialize('winner'), 1_000), 'published');
+  assert.equal(
+    await first.publishIfOwner('seat', 'former-owner', serialize('obsolete'), 1_000),
+    'not-owner',
+  );
+  assert.equal(
+    await second.publishIfOwner('seat', 'current-owner', serialize('winner'), 1_000),
+    'published',
+  );
   assert.equal(await first.get('seat'), 'winner');
 });
 
@@ -287,13 +337,28 @@ class AtomicLockStore {
     this.publications = 0;
   }
 
-  async set(key, value) { this.values.set(key, serialize(value)); }
-  async get(key) { const value = this.values.get(key); return value === undefined ? undefined : deserialize(value); }
-  async has(key) { return this.values.has(key); }
-  async delete(key) { this.values.delete(key); }
-  async deleteByPattern() { this.values.clear(); }
-  async clear() { this.values.clear(); }
-  async size() { return this.values.size; }
+  async set(key, value) {
+    this.values.set(key, serialize(value));
+  }
+  async get(key) {
+    const value = this.values.get(key);
+    return value === undefined ? undefined : deserialize(value);
+  }
+  async has(key) {
+    return this.values.has(key);
+  }
+  async delete(key) {
+    this.values.delete(key);
+  }
+  async deleteByPattern() {
+    this.values.clear();
+  }
+  async clear() {
+    this.values.clear();
+  }
+  async size() {
+    return this.values.size;
+  }
 
   async acquireLock(key, token) {
     if (this.locks.has(key)) return false;
@@ -305,7 +370,9 @@ class AtomicLockStore {
     if (this.locks.get(key) === token) this.locks.delete(key);
   }
 
-  async renewLock(key, token) { return this.locks.get(key) === token; }
+  async renewLock(key, token) {
+    return this.locks.get(key) === token;
+  }
 
   async publishIfOwner(key, token, payload) {
     this.publications += 1;
@@ -320,8 +387,12 @@ test('HybridCache never promotes or broadcasts a fill rejected by the ownership 
   const events = [];
   let release;
   let started;
-  const startedPromise = new Promise((resolve) => { started = resolve; });
-  const resultPromise = new Promise((resolve) => { release = resolve; });
+  const startedPromise = new Promise((resolve) => {
+    started = resolve;
+  });
+  const resultPromise = new Promise((resolve) => {
+    release = resolve;
+  });
   const cache = createCache({
     l2,
     failSafe: { enabled: false },
@@ -345,4 +416,21 @@ test('HybridCache never promotes or broadcasts a fill rejected by the ownership 
   assert.equal(events.includes('set'), false);
   assert.equal(await cache.get('seat:1'), undefined);
   await cache.close();
+});
+
+test('a load publishes and releases its lease in one Redis operation', async () => {
+  const redis = new ScriptRedis();
+  const store = new RedisStore(redis, { prefix: 'atomic:' });
+  const cache = createCache({ l2: store, logging: { enabled: false } });
+  try {
+    assert.deepEqual(await cache.getOrSet('seat:1', async () => ({ held: true })), { held: true });
+    const scripts = redis.scriptCalls.map(({ name }) => name);
+    assert.ok(scripts.includes('lazyLayersPublishAndReleaseV1'));
+    assert.equal(scripts.includes('lazyLayersPublishIfOwnerV1'), false);
+    assert.equal(scripts.includes('lazyLayersReleaseLockV1'), false);
+    // The lease is gone: another load can take it at once.
+    assert.equal(await store.acquireLock('seat:1', 'next', 1_000), true);
+  } finally {
+    await cache.close();
+  }
 });

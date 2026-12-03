@@ -25,7 +25,9 @@ class LocalTransport {
   records = new Map();
   closed = false;
 
-  canDispatch() { return !this.closed; }
+  canDispatch() {
+    return !this.closed;
+  }
 
   async execute(key, args) {
     const [command, fingerprint, durableId, owner, leaseText, retentionText, resultRef] = args;
@@ -37,7 +39,8 @@ class LocalTransport {
       this.records.delete(key);
       record = undefined;
     }
-    if (record && (record.fingerprint !== fingerprint || record.durableId !== durableId)) return ['conflict'];
+    if (record && (record.fingerprint !== fingerprint || record.durableId !== durableId))
+      return ['conflict'];
     if (command === 'read') {
       if (!record) return ['missing'];
       if (record.state === 'completed') return ['completed', record.resultRef];
@@ -50,10 +53,16 @@ class LocalTransport {
       return ['completed', record.resultRef];
     }
     if (command === 'begin') {
-      if (record && record.leaseUntil > now) return ['in_progress', String(record.leaseUntil - now)];
+      if (record && record.leaseUntil > now)
+        return ['in_progress', String(record.leaseUntil - now)];
       record = {
-        fingerprint, durableId, owner, state: 'pending', leaseUntil: now + leaseMs,
-        retainUntil: Math.max(record?.retainUntil ?? 0, now + retentionMs), resultRef: '',
+        fingerprint,
+        durableId,
+        owner,
+        state: 'pending',
+        leaseUntil: now + leaseMs,
+        retainUntil: Math.max(record?.retainUntil ?? 0, now + retentionMs),
+        resultRef: '',
       };
       this.records.set(key, record);
       return ['acquired', owner, String(leaseMs), 'reconcile'];
@@ -71,15 +80,24 @@ class LocalTransport {
     return ['completed', resultRef];
   }
 
-  close() { this.closed = true; }
+  close() {
+    this.closed = true;
+  }
 }
 
 async function makeStore() {
   if (!process.env.REDIS_URL) {
-    return { store: new tx.RedisOperationStore(new LocalTransport(), {
-      namespace: 'benchmark', leaseMs: 5_000, retentionMs: 60_000,
-      operationTimeoutMs: 2_000, maxConcurrent: concurrency, maxQueued: concurrency * 2,
-    }), close: async () => {} };
+    return {
+      store: new tx.RedisOperationStore(new LocalTransport(), {
+        namespace: 'benchmark',
+        leaseMs: 5_000,
+        retentionMs: 60_000,
+        operationTimeoutMs: 2_000,
+        maxConcurrent: concurrency,
+        maxQueued: concurrency * 2,
+      }),
+      close: async () => {},
+    };
   }
   const { default: Redis } = await import('ioredis');
   const client = new Redis(process.env.REDIS_URL, {
@@ -92,8 +110,14 @@ async function makeStore() {
   });
   if (client.status !== 'ready') {
     await new Promise((resolve, reject) => {
-      const onReady = () => { cleanup(); resolve(); };
-      const onError = (error) => { cleanup(); reject(error); };
+      const onReady = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = (error) => {
+        cleanup();
+        reject(error);
+      };
       const cleanup = () => {
         client.off('ready', onReady);
         client.off('error', onError);
@@ -107,10 +131,19 @@ async function makeStore() {
     authorityId: 'benchmark-primary',
   });
   const store = new tx.RedisOperationStore(transport, {
-    leaseMs: 5_000, retentionMs: 60_000, operationTimeoutMs: 2_000,
-    maxConcurrent: concurrency, maxQueued: concurrency * 2,
+    leaseMs: 5_000,
+    retentionMs: 60_000,
+    operationTimeoutMs: 2_000,
+    maxConcurrent: concurrency,
+    maxQueued: concurrency * 2,
   });
-  return { store, close: async () => { await store.close(); client.disconnect(); } };
+  return {
+    store,
+    close: async () => {
+      await store.close();
+      client.disconnect();
+    },
+  };
 }
 
 const { store, close } = await makeStore();
@@ -127,8 +160,11 @@ async function worker() {
     const index = cursor++;
     if (index >= iterations) return;
     const identity = {
-      tenant: 'benchmark', operation: 'reserve', idempotencyKey: `request-${index}`,
-      fingerprint: 'a'.repeat(64), durableId: `operation-${index}`,
+      tenant: 'benchmark',
+      operation: 'reserve',
+      idempotencyKey: `request-${index}`,
+      fingerprint: 'a'.repeat(64),
+      durableId: `operation-${index}`,
     };
     const started = performance.now();
     try {

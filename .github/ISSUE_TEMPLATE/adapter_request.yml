@@ -1,0 +1,29 @@
+name: Store, bus or codec adapter
+description: Propose or contribute a new store, event bus, codec or eviction policy.
+labels: [adapter]
+body:
+  - type: input
+    id: backend
+    attributes:
+      label: Backend
+      placeholder: PostgreSQL, DynamoDB, Upstash, Kafka, ...
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [L2 store, event bus, codec, eviction policy]
+    validations:
+      required: true
+  - type: textarea
+    id: guarantees
+    attributes:
+      label: Consistency and delivery guarantees
+      description: TTL support, atomic conditional writes, ordering, at-least-once delivery, limits.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to implement this (see CONTRIBUTING.md, "Adding a store, event bus, codec or eviction policy")

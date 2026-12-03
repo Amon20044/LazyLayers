@@ -14,11 +14,7 @@ import {
   TRANSACTION_SCRIPT_COMMAND,
   type RedisScriptClient,
 } from './scripts.js';
-import {
-  MAX_NAMESPACE_BYTES,
-  validateNamespace,
-  validateReference,
-} from './keys.js';
+import { MAX_NAMESPACE_BYTES, validateNamespace, validateReference } from './keys.js';
 
 /** A directly injected ioredis primary (never a replica or a cache wrapper). */
 export type RedisOperationClient = RedisScriptClient & {
@@ -69,8 +65,11 @@ function asClient(value: RedisOperationClient): RedisOperationClient {
   if (typeof value !== 'object' || value === null) {
     throw new OperationConfigurationError('An explicit Redis primary client is required');
   }
-  if (typeof value.evalsha !== 'function' && typeof value.eval !== 'function'
-      && typeof value.defineCommand !== 'function') {
+  if (
+    typeof value.evalsha !== 'function' &&
+    typeof value.eval !== 'function' &&
+    typeof value.defineCommand !== 'function'
+  ) {
     throw new OperationConfigurationError('Redis client cannot execute transaction scripts');
   }
   return value;
@@ -97,20 +96,32 @@ function assertPrimary(
     throw new OperationConfigurationError('Transaction coordination cannot use a Redis replica');
   }
   const clientOptions = asOptions(client);
-  if (clientOptions?.role !== undefined && clientOptions.role !== 'primary' && clientOptions.role !== 'master') {
-    throw new OperationConfigurationError('Transaction coordination client options select a non-primary route');
+  if (
+    clientOptions?.role !== undefined &&
+    clientOptions.role !== 'primary' &&
+    clientOptions.role !== 'master'
+  ) {
+    throw new OperationConfigurationError(
+      'Transaction coordination client options select a non-primary route',
+    );
   }
   if (clientOptions?.readOnly === true) {
-    throw new OperationConfigurationError('Transaction coordination client is configured read-only');
+    throw new OperationConfigurationError(
+      'Transaction coordination client is configured read-only',
+    );
   }
   if (clientOptions?.keyPrefix) {
-    throw new OperationConfigurationError('Configure no Redis keyPrefix; transaction keys carry their own namespace');
+    throw new OperationConfigurationError(
+      'Configure no Redis keyPrefix; transaction keys carry their own namespace',
+    );
   }
   if (clientOptions === undefined) {
     if (options.allowUnknownClientOptions !== true) {
       // A small fake/client adapter can be used when no ioredis options object
       // is exposed, but production callers must opt into that fact explicitly.
-      throw new OperationConfigurationError('Redis client routing/retry options are not inspectable');
+      throw new OperationConfigurationError(
+        'Redis client routing/retry options are not inspectable',
+      );
     }
   } else {
     // Missing/null values are unsafe too: ioredis defaults enable offline
@@ -118,20 +129,31 @@ function assertPrimary(
     // adapter escape hatch applies only when the entire options object is
     // unavailable, never to a partially specified production client.
     if (clientOptions.enableOfflineQueue !== false) {
-      throw new OperationConfigurationError('Redis enableOfflineQueue must be explicitly false for transaction coordination');
+      throw new OperationConfigurationError(
+        'Redis enableOfflineQueue must be explicitly false for transaction coordination',
+      );
     }
     if (clientOptions.autoResendUnfulfilledCommands !== false) {
-      throw new OperationConfigurationError('Redis autoResendUnfulfilledCommands must be explicitly false for transaction coordination');
+      throw new OperationConfigurationError(
+        'Redis autoResendUnfulfilledCommands must be explicitly false for transaction coordination',
+      );
     }
-    if (clientOptions.maxRetriesPerRequest === undefined || clientOptions.maxRetriesPerRequest === null
-        || !Number.isSafeInteger(clientOptions.maxRetriesPerRequest)
-        || clientOptions.maxRetriesPerRequest < 0
-        || clientOptions.maxRetriesPerRequest > 1) {
-      throw new OperationConfigurationError('Redis maxRetriesPerRequest must be explicitly 0 or 1 for transaction coordination');
+    if (
+      clientOptions.maxRetriesPerRequest === undefined ||
+      clientOptions.maxRetriesPerRequest === null ||
+      !Number.isSafeInteger(clientOptions.maxRetriesPerRequest) ||
+      clientOptions.maxRetriesPerRequest < 0 ||
+      clientOptions.maxRetriesPerRequest > 1
+    ) {
+      throw new OperationConfigurationError(
+        'Redis maxRetriesPerRequest must be explicitly 0 or 1 for transaction coordination',
+      );
     }
   }
   if (client.isCluster === true && options.clusterValidated !== true) {
-    throw new OperationConfigurationError('Redis Cluster routing requires explicit certification before transaction use');
+    throw new OperationConfigurationError(
+      'Redis Cluster routing requires explicit certification before transaction use',
+    );
   }
 }
 
@@ -156,9 +178,14 @@ export class RedisOperationTransport {
     assertPrimary(this.client, options);
     this.commandName = options.commandName ?? TRANSACTION_SCRIPT_COMMAND;
     registerOperationScript(this.client, this.commandName);
-    if (typeof this.client.evalsha !== 'function' && typeof this.client.eval !== 'function'
-        && typeof this.getRegisteredCommand() !== 'function') {
-      throw new OperationConfigurationError('Redis client did not expose a registered transaction command');
+    if (
+      typeof this.client.evalsha !== 'function' &&
+      typeof this.client.eval !== 'function' &&
+      typeof this.getRegisteredCommand() !== 'function'
+    ) {
+      throw new OperationConfigurationError(
+        'Redis client did not expose a registered transaction command',
+      );
     }
   }
 
@@ -208,9 +235,7 @@ export class RedisOperationTransport {
 
   private getRegisteredCommand(): TransportCommand | undefined {
     const value = this.client[this.commandName];
-    return typeof value === 'function'
-      ? (value as TransportCommand).bind(this.client)
-      : undefined;
+    return typeof value === 'function' ? (value as TransportCommand).bind(this.client) : undefined;
   }
 }
 
@@ -255,7 +280,9 @@ function monotonicNow(): number {
 
 function positiveInteger(name: string, value: number, allowZero = false): number {
   if (!Number.isSafeInteger(value) || (allowZero ? value < 0 : value <= 0)) {
-    throw new OperationConfigurationError(`${name} must be ${allowZero ? 'a non-negative' : 'a positive'} safe integer`);
+    throw new OperationConfigurationError(
+      `${name} must be ${allowZero ? 'a non-negative' : 'a positive'} safe integer`,
+    );
   }
   return value;
 }
@@ -296,20 +323,28 @@ export class BoundedOperationGate {
     options: OperationGateRunOptions | number = {},
   ): Promise<T> {
     if (this.closed) return Promise.reject(new OperationGateClosedError());
-    const runOptions: OperationGateRunOptions = typeof options === 'number' ? { bytes: options } : options;
+    const runOptions: OperationGateRunOptions =
+      typeof options === 'number' ? { bytes: options } : options;
     const bytes = runOptions.bytes ?? 0;
     if (!Number.isFinite(bytes) || bytes < 0 || !Number.isSafeInteger(Math.ceil(bytes))) {
       return Promise.reject(new OperationUnavailableError('Invalid transaction dispatch size'));
     }
     const deadline = runOptions.deadline ?? monotonicNow() + this.options.operationTimeoutMs;
-    if (!Number.isFinite(deadline)) return Promise.reject(new OperationUnavailableError('Invalid transaction dispatch deadline'));
-    if (monotonicNow() >= deadline) return Promise.reject(new OperationUnavailableError('Transaction dispatch deadline elapsed'));
+    if (!Number.isFinite(deadline))
+      return Promise.reject(new OperationUnavailableError('Invalid transaction dispatch deadline'));
+    if (monotonicNow() >= deadline)
+      return Promise.reject(new OperationUnavailableError('Transaction dispatch deadline elapsed'));
     if (this.active < this.options.maxConcurrent && this.queue.length === 0) {
       return this.start(operation, call, bytes, deadline);
     }
-    if (this.queue.length >= this.options.maxQueued || this.queuedBytes + bytes > this.options.maxQueuedBytes) {
+    if (
+      this.queue.length >= this.options.maxQueued ||
+      this.queuedBytes + bytes > this.options.maxQueuedBytes
+    ) {
       this.rejected += 1;
-      return Promise.reject(new OperationUnavailableError(`Transaction dispatch queue is full for ${operation}`));
+      return Promise.reject(
+        new OperationUnavailableError(`Transaction dispatch queue is full for ${operation}`),
+      );
     }
     return new Promise<T>((resolve, reject) => {
       const waiter: GateWaiter<T> = {
@@ -324,7 +359,9 @@ export class BoundedOperationGate {
       };
       if (runOptions.signal?.aborted) {
         clearTimeout(waiter.timer);
-        reject(new OperationUnavailableError(`Transaction dispatch was cancelled for ${operation}`));
+        reject(
+          new OperationUnavailableError(`Transaction dispatch was cancelled for ${operation}`),
+        );
         return;
       }
       if (runOptions.signal) {
@@ -334,7 +371,9 @@ export class BoundedOperationGate {
           this.queue.splice(index, 1);
           this.queuedBytes -= bytes;
           clearTimeout(waiter.timer);
-          reject(new OperationUnavailableError(`Transaction dispatch was cancelled for ${operation}`));
+          reject(
+            new OperationUnavailableError(`Transaction dispatch was cancelled for ${operation}`),
+          );
         };
         runOptions.signal.addEventListener('abort', waiter.abort, { once: true });
       }
@@ -380,10 +419,17 @@ export class BoundedOperationGate {
     this.queuedBytes -= waiter.bytes;
     this.expired += 1;
     if (waiter.signal && waiter.abort) waiter.signal.removeEventListener('abort', waiter.abort);
-    waiter.reject(new OperationUnavailableError(`Transaction dispatch queue expired for ${waiter.operation}`));
+    waiter.reject(
+      new OperationUnavailableError(`Transaction dispatch queue expired for ${waiter.operation}`),
+    );
   }
 
-  private start<T>(operation: string, call: () => Promise<T>, bytes: number, deadline: number): Promise<T> {
+  private start<T>(
+    operation: string,
+    call: () => Promise<T>,
+    bytes: number,
+    deadline: number,
+  ): Promise<T> {
     this.active += 1;
     this.activeBytes += bytes;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -392,15 +438,21 @@ export class BoundedOperationGate {
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         this.commandTimeouts += 1;
-        reject(new OperationDispatchTimeoutError(`Transaction command timed out after ${Math.ceil(timeoutMs)}ms`));
+        reject(
+          new OperationDispatchTimeoutError(
+            `Transaction command timed out after ${Math.ceil(timeoutMs)}ms`,
+          ),
+        );
       }, timeoutMs);
     });
-    underlying.finally(() => {
-      if (timer) clearTimeout(timer);
-      this.active -= 1;
-      this.activeBytes -= bytes;
-      this.pump();
-    }).catch(() => undefined);
+    underlying
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+        this.active -= 1;
+        this.activeBytes -= bytes;
+        this.pump();
+      })
+      .catch(() => undefined);
     return Promise.race([underlying, timeout]);
   }
 
@@ -414,11 +466,17 @@ export class BoundedOperationGate {
       if (waiter.signal && waiter.abort) waiter.signal.removeEventListener('abort', waiter.abort);
       if (monotonicNow() >= waiter.deadline) {
         this.expired += 1;
-        waiter.reject(new OperationUnavailableError(`Transaction dispatch deadline elapsed for ${waiter.operation}`));
+        waiter.reject(
+          new OperationUnavailableError(
+            `Transaction dispatch deadline elapsed for ${waiter.operation}`,
+          ),
+        );
         continue;
       }
-      this.start(waiter.operation, waiter.call, waiter.bytes, waiter.deadline)
-        .then(waiter.resolve, waiter.reject);
+      this.start(waiter.operation, waiter.call, waiter.bytes, waiter.deadline).then(
+        waiter.resolve,
+        waiter.reject,
+      );
     }
   }
 }

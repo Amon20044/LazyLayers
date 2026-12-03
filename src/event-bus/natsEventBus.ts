@@ -1,21 +1,6 @@
-import {
-  AckPolicy,
-  DeliverPolicy,
-  jetstream as jetstreamClient,
-  jetstreamManager,
-  ReplayPolicy,
-  RetentionPolicy,
-  StorageType,
-  type ConsumerMessages,
-  type JetStreamManager,
-} from '@nats-io/jetstream';
-import {
-  connect as connectNats,
-  nanos,
-  type NatsConnection,
-  type NodeConnectionOptions,
-  type Subscription,
-} from '@nats-io/transport-node';
+import type { ConsumerMessages, JetStreamManager } from '@nats-io/jetstream';
+import type { NatsConnection, NodeConnectionOptions, Subscription } from '@nats-io/transport-node';
+import { importPeer } from '../utils/optionalPeer.js';
 
 import type { InvalidationEvent } from '../types/event.types.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
@@ -86,7 +71,11 @@ export class NatsEventBus implements EventBus {
   private closed = false;
   private handlerQueue: EventBusHandlerQueue | null = null;
   private readonly statusListeners = new Set<(status: EventBusStatus) => void>();
-  private statusMonitor?: { connection: NatsConnection; iterator: AsyncIterator<{ type: string }>; stopped: boolean };
+  private statusMonitor?: {
+    connection: NatsConnection;
+    iterator: AsyncIterator<{ type: string }>;
+    stopped: boolean;
+  };
   private transportEpoch = 0;
   private needsReconciliation = false;
 
@@ -106,7 +95,7 @@ export class NatsEventBus implements EventBus {
     const connection = await this.getConnection();
 
     if (this.getMode() === 'jetstream') {
-      const manager = await jetstreamManager(connection);
+      const manager = await (await loadNats()).jetstream.jetstreamManager(connection);
       await this.ensureJetStreamResources(manager);
     } else {
       await connection.flush();
@@ -137,7 +126,9 @@ export class NatsEventBus implements EventBus {
         stream: this.getMode() === 'jetstream' ? this.getStreamName() : undefined,
         durableName: this.getMode() === 'jetstream' ? this.getDurableName() : undefined,
         error: this.subscriptionLost
-          ? new Error('NatsEventBus lost its subscription and is retrying. This instance is not receiving invalidations.')
+          ? new Error(
+              'NatsEventBus lost its subscription and is retrying. This instance is not receiving invalidations.',
+            )
           : undefined,
       };
     } catch (error) {
@@ -147,7 +138,8 @@ export class NatsEventBus implements EventBus {
         mode: this.getMode(),
         subject: this.getSubject(),
         stream: this.getMode() === 'jetstream' ? this.getStreamName() : undefined,
-        durableName: this.getMode() === 'jetstream' ? this.options.jetstream?.durableName : undefined,
+        durableName:
+          this.getMode() === 'jetstream' ? this.options.jetstream?.durableName : undefined,
         error,
       };
     }
@@ -261,7 +253,10 @@ export class NatsEventBus implements EventBus {
       await Promise.race([
         close(),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`NATS teardown timed out after ${TEARDOWN_TIMEOUT_MS}ms`)), TEARDOWN_TIMEOUT_MS);
+          timer = setTimeout(
+            () => reject(new Error(`NATS teardown timed out after ${TEARDOWN_TIMEOUT_MS}ms`)),
+            TEARDOWN_TIMEOUT_MS,
+          );
           // This timeout resolves an awaited teardown operation. It must keep
           // the event loop alive, otherwise Node 20/22 can cancel disconnect()
           // before the timeout settles.
@@ -345,7 +340,10 @@ export class NatsEventBus implements EventBus {
 
       void this.subscribe(handler)
         .then(() => {
-          infoLog('nats event bus resubscribed', { subject: this.getSubject(), mode: this.getMode() });
+          infoLog('nats event bus resubscribed', {
+            subject: this.getSubject(),
+            mode: this.getMode(),
+          });
         })
         .catch((error) => {
           errorLog('nats event bus resubscribe failed', { subject: this.getSubject(), error });
@@ -362,7 +360,7 @@ export class NatsEventBus implements EventBus {
     const payload = encodeInvalidationEvent(event);
 
     if (this.getMode() === 'jetstream') {
-      const js = jetstreamClient(connection);
+      const js = (await loadNats()).jetstream.jetstream(connection);
       await js.publish(subject, payload);
     } else {
       connection.publish(subject, payload);
@@ -372,38 +370,51 @@ export class NatsEventBus implements EventBus {
     debugLog('nats event bus published', { subject, type: event.type, mode: this.getMode() });
   }
 
-  private async subscribeCore(handler: (event: InvalidationEvent) => void | Promise<void>): Promise<void> {
+  private async subscribeCore(
+    handler: (event: InvalidationEvent) => void | Promise<void>,
+  ): Promise<void> {
     const connection = await this.getConnection();
     const subject = this.getSubject();
     const queue = new EventBusHandlerQueue(handler, {
       concurrency: this.options.handlerConcurrency ?? 1,
       maxSize: this.options.handlerMaxSize,
       maxBytes: this.options.handlerMaxBytes,
-      onError: (error) => { if (this.closed) return; errorLog('nats event bus handler failed', { subject, error }); this.markHandlerGap(); },
+      onError: (error) => {
+        if (this.closed) return;
+        errorLog('nats event bus handler failed', { subject, error });
+        this.markHandlerGap();
+      },
       onOverflow: () => this.markHandlerGap(),
-      onIdle: () => { if (this.needsReconciliation) void this.reconcileSubscription(); },
+      onIdle: () => {
+        if (this.needsReconciliation) void this.reconcileSubscription();
+      },
     });
     this.handlerQueue?.close();
     this.handlerQueue = queue;
-    const accept = (data: Uint8Array) => queue.enqueueEncoded(data, (raw) => {
-      const event = decodeInvalidationEvent(raw);
-      if (!event) this.markHandlerGap();
-      return event;
-    });
+    const accept = (data: Uint8Array) =>
+      queue.enqueueEncoded(data, (raw) => {
+        const event = decodeInvalidationEvent(raw);
+        if (!event) this.markHandlerGap();
+        return event;
+      });
     // Real subscriptions use callbacks to avoid the client's unbounded
     // AsyncIterator backlog when application handlers are slow.
-    const subscription = connection.subscribe(subject, { callback: (error, message) => {
-      if (error) this.markHandlerGap();
-      else accept(message.data);
-    } });
+    const subscription = connection.subscribe(subject, {
+      callback: (error, message) => {
+        if (error) this.markHandlerGap();
+        else accept(message.data);
+      },
+    });
 
     this.subscription = subscription;
     debugLog('nats event bus subscribed', { subject, mode: 'core' });
 
-    const ended = subscription.closed ?? (async () => {
-      // Compatibility with minimal injected clients lacking `closed`.
-      for await (const message of subscription) accept(message.data);
-    })();
+    const ended =
+      subscription.closed ??
+      (async () => {
+        // Compatibility with minimal injected clients lacking `closed`.
+        for await (const message of subscription) accept(message.data);
+      })();
     void ended
       .catch((error) => {
         errorLog('nats event bus subscription failed', { subject, error });
@@ -413,18 +424,22 @@ export class NatsEventBus implements EventBus {
       });
   }
 
-  private async subscribeJetStream(handler: (event: InvalidationEvent) => void | Promise<void>): Promise<void> {
+  private async subscribeJetStream(
+    handler: (event: InvalidationEvent) => void | Promise<void>,
+  ): Promise<void> {
     const subject = this.getSubject();
     const stream = this.getStreamName();
     const durableName = this.getDurableName();
     const connection = await this.getConnection();
-    const manager = await jetstreamManager(connection);
+    const manager = await (await loadNats()).jetstream.jetstreamManager(connection);
 
     await this.ensureJetStreamResources(manager);
 
-    const js = jetstreamClient(connection);
+    const js = (await loadNats()).jetstream.jetstream(connection);
     const consumer = await js.consumers.get(stream, durableName);
-    const messages = await consumer.consume({ max_bytes: this.options.handlerMaxBytes ?? 16 * 1024 * 1024 });
+    const messages = await consumer.consume({
+      max_bytes: this.options.handlerMaxBytes ?? 16 * 1024 * 1024,
+    });
 
     this.consumerMessages = messages;
     this.abortController = new AbortController();
@@ -483,6 +498,7 @@ export class NatsEventBus implements EventBus {
   }
 
   private async ensureStream(manager: JetStreamManager, stream: string): Promise<void> {
+    const nats = await loadNats();
     try {
       await manager.streams.info(stream);
       return;
@@ -496,32 +512,45 @@ export class NatsEventBus implements EventBus {
     await manager.streams.add({
       name: stream,
       subjects: [this.getSubject()],
-      retention: RetentionPolicy.Limits,
-      storage: this.options.jetstream?.storage === 'memory' ? StorageType.Memory : StorageType.File,
-      max_age: this.options.jetstream?.maxAgeMs === undefined
-        ? undefined
-        : nanos(this.options.jetstream.maxAgeMs),
+      retention: nats.jetstream.RetentionPolicy.Limits,
+      storage:
+        this.options.jetstream?.storage === 'memory'
+          ? nats.jetstream.StorageType.Memory
+          : nats.jetstream.StorageType.File,
+      max_age:
+        this.options.jetstream?.maxAgeMs === undefined
+          ? undefined
+          : nats.transport.nanos(this.options.jetstream.maxAgeMs),
       max_msgs: this.options.jetstream?.maxMsgs ?? -1,
     });
   }
 
-  private async ensureConsumer(manager: JetStreamManager, stream: string, durableName: string): Promise<void> {
+  private async ensureConsumer(
+    manager: JetStreamManager,
+    stream: string,
+    durableName: string,
+  ): Promise<void> {
+    const nats = await loadNats();
     try {
       await manager.consumers.info(stream, durableName);
       return;
     } catch (error) {
       // Consumer does not exist or is not visible to this client. Try creating it.
       // Same reasoning as ensureStream: keep the original cause visible.
-      debugLog('nats event bus consumer lookup failed, attempting to create', { stream, durableName, error });
+      debugLog('nats event bus consumer lookup failed, attempting to create', {
+        stream,
+        durableName,
+        error,
+      });
     }
 
     await manager.consumers.add(stream, {
       durable_name: durableName,
-      ack_policy: AckPolicy.Explicit,
-      deliver_policy: DeliverPolicy.All,
-      replay_policy: ReplayPolicy.Instant,
+      ack_policy: nats.jetstream.AckPolicy.Explicit,
+      deliver_policy: nats.jetstream.DeliverPolicy.All,
+      replay_policy: nats.jetstream.ReplayPolicy.Instant,
       filter_subject: this.getSubject(),
-      ack_wait: nanos(this.options.jetstream?.ackWaitMs ?? 30_000),
+      ack_wait: nats.transport.nanos(this.options.jetstream?.ackWaitMs ?? 30_000),
       max_deliver: this.options.jetstream?.maxDeliver ?? 10,
     });
   }
@@ -532,7 +561,7 @@ export class NatsEventBus implements EventBus {
       return this.connection;
     }
 
-    this.connection = await connectNats(this.options.connectionOptions);
+    this.connection = await (await loadNats()).transport.connect(this.options.connectionOptions);
     // An injected connection that closed gets replaced by one this bus dialled,
     // and the replacement is ours to drain. Without this the replacement would
     // leak on every disconnect().
@@ -549,7 +578,11 @@ export class NatsEventBus implements EventBus {
 
   private emitStatus(status: EventBusStatus): void {
     for (const listener of this.statusListeners) {
-      try { listener(status); } catch { /* observers cannot affect transport */ }
+      try {
+        listener(status);
+      } catch {
+        /* observers cannot affect transport */
+      }
     }
   }
 
@@ -566,13 +599,20 @@ export class NatsEventBus implements EventBus {
       if (this.closed || this.subscriptionLost || epoch !== this.transportEpoch) return;
       this.needsReconciliation = false;
       this.emitStatus('subscribed');
-    } catch { this.emitStatus('error'); }
+    } catch {
+      this.emitStatus('error');
+    }
   }
 
   private watchStatus(connection: NatsConnection): void {
-    if (this.statusMonitor?.connection === connection || typeof connection.status !== 'function') return;
+    if (this.statusMonitor?.connection === connection || typeof connection.status !== 'function')
+      return;
     this.stopStatusMonitor();
-    const monitor = { connection, iterator: connection.status()[Symbol.asyncIterator](), stopped: false };
+    const monitor = {
+      connection,
+      iterator: connection.status()[Symbol.asyncIterator](),
+      stopped: false,
+    };
     this.statusMonitor = monitor;
     void (async () => {
       while (!monitor.stopped) {
@@ -593,7 +633,12 @@ export class NatsEventBus implements EventBus {
           if (this.subscription || this.consumerMessages) this.emitStatus('subscribed');
         } else if (status === 'error') this.emitStatus('error');
       }
-    })().catch(() => { if (!monitor.stopped) { this.subscriptionLost = true; this.emitStatus('disconnected'); } });
+    })().catch(() => {
+      if (!monitor.stopped) {
+        this.subscriptionLost = true;
+        this.emitStatus('disconnected');
+      }
+    });
   }
 
   private stopStatusMonitor(): void {
@@ -601,7 +646,11 @@ export class NatsEventBus implements EventBus {
     this.statusMonitor = undefined;
     if (!monitor) return;
     monitor.stopped = true;
-    try { void Promise.resolve(monitor.iterator.return?.()).catch(() => undefined); } catch { /* an ended transport is already detached */ }
+    try {
+      void Promise.resolve(monitor.iterator.return?.()).catch(() => undefined);
+    } catch {
+      /* an ended transport is already detached */
+    }
   }
 
   private getServer(connection: NatsConnection): string | undefined {
@@ -628,9 +677,30 @@ export class NatsEventBus implements EventBus {
     const durableName = this.options.jetstream?.durableName;
 
     if (!durableName) {
-      throw new Error('NatsEventBus JetStream mode requires jetstream.durableName for persistent per-instance delivery.');
+      throw new Error(
+        'NatsEventBus JetStream mode requires jetstream.durableName for persistent per-instance delivery.',
+      );
     }
 
     return durableName;
   }
+}
+
+interface NatsModules {
+  jetstream: typeof import('@nats-io/jetstream');
+  transport: typeof import('@nats-io/transport-node');
+}
+
+let natsModules: Promise<NatsModules> | undefined;
+
+/** The NATS client packages are optional peer dependencies, loaded on first use. */
+function loadNats(): Promise<NatsModules> {
+  natsModules ??= Promise.all([
+    importPeer('@nats-io/jetstream', 'NatsEventBus', () => import('@nats-io/jetstream')),
+    importPeer('@nats-io/transport-node', 'NatsEventBus', () => import('@nats-io/transport-node')),
+  ]).then(([jetstream, transport]) => ({ jetstream, transport }));
+  natsModules.catch(() => {
+    natsModules = undefined;
+  });
+  return natsModules;
 }

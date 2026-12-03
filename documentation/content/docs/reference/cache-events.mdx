@@ -57,6 +57,8 @@ Three things are true of every handler:
 | `set` | `key`, `levels` | A value is written locally, including the write that follows a resolved loader. |
 | `delete` | `key` | A key is dropped locally, whether by your `delete` call or by an inbound `del` event from a peer. |
 | `delete-pattern` | `pattern` | A pattern delete runs locally, whether local or inbound. |
+| `delete-tags` | `tags` | `invalidateTags` ran on this cache. Peers count an inbound tag invalidation as `invalidation:received`. |
+| `refresh:early` | `key` | A `getOrSet` hit passed the key's `earlyRefresh` point and started a background reload. |
 
 Three details that change how you count these.
 
@@ -290,7 +292,7 @@ Run this without an L2 and the formula changes: `miss` with `level: 'L2'` never 
 
 Two paths generate more events than you would guess from your request rate.
 
-Every poll while a server waits on a distributed lock performs a real read through L1 and L2, so it emits a full set of `hit` or `miss` events. At the default `pollMs: 50` and derived 10,050 ms wait budget, one waiting operation can produce about 201 polls, each followed by an acquisition retry when time remains. In-flight dedupe shares that operation across callers in the same instance while its entry is live.
+Every poll while a server waits on a distributed lock performs a real read through L1 and L2, so it emits a full set of `hit` or `miss` events. Without an event bus, at the default `pollMs: 50` and derived 10,050 ms wait budget, one waiting operation can produce about 201 polls. With a bus, a waiter is woken when the owner finishes and otherwise polls every `reconcileMs` (200 ms by default), so a long wait produces about a quarter as many. In-flight dedupe shares that operation across callers in the same instance while its entry is live.
 
 Enabling the observability dashboard adds one more handler to the same loop. It is O(1) per event and it is the only cost, but it runs on every event you emit.
 

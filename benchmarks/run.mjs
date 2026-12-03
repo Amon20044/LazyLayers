@@ -2,7 +2,9 @@ import { FIXTURES } from './fixtures.mjs';
 import { serialize, serializeWithStats, deserialize } from '../dist/utils/serializer.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const packageVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const packageVersion = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+).version;
 
 // Raw JSON baseline (pure serialization)
 const rawJson = { serialize: (v) => JSON.stringify(v), deserialize: (v) => JSON.parse(v) };
@@ -55,7 +57,9 @@ for (const f of FIXTURES) {
   // --- correctness: all must round-trip ---
   const bentoBack = bento.deserialize(bentoStr).value;
   const llBack = deserialize(ll.buffer);
-  const ok = JSON.stringify(bentoBack) === JSON.stringify(value) && JSON.stringify(llBack) === JSON.stringify(value);
+  const ok =
+    JSON.stringify(bentoBack) === JSON.stringify(value) &&
+    JSON.stringify(llBack) === JSON.stringify(value);
 
   // --- throughput ---
   const bentoSer = opsPerSec(() => bento.serialize(envelope(value)), n, REPS);
@@ -85,9 +89,16 @@ for (const f of FIXTURES) {
   });
 }
 
-const fmtB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : b >= 1024 ? `${(b / 1024).toFixed(1)} kB` : `${b} B`);
+const fmtB = (b) =>
+  b >= 1048576
+    ? `${(b / 1048576).toFixed(2)} MB`
+    : b >= 1024
+      ? `${(b / 1024).toFixed(1)} kB`
+      : `${b} B`;
 console.log('\nNode.js', process.version, '| Benchmarks: JSON vs BentoCache vs LazyLayers\n');
-console.log('Fixture            Roundtrip  Raw JSON   BentoCache  LazyLayers  Saved vs Bento  Encoding      Ser Ratio (LL/Bento)  Deser Ratio (LL/Bento)');
+console.log(
+  'Fixture            Roundtrip  Raw JSON   BentoCache  LazyLayers  Saved vs Bento  Encoding      Ser Ratio (LL/Bento)  Deser Ratio (LL/Bento)',
+);
 for (const r of rows) {
   console.log(
     r.fixture.padEnd(18),

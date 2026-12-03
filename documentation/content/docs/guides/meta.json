@@ -2,8 +2,10 @@
   "title": "Guides",
   "pages": [
     "stampede-protection",
+    "batches-and-freshness",
     "failure-handling",
     "observability",
+    "load-testing",
     "event-buses",
     "buses"
   ]

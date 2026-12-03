@@ -7,6 +7,7 @@
     "---Serverless---",
     "serverless",
     "cloudflare-kv",
+    "coordination",
     "---Production---",
     "production"
   ]
