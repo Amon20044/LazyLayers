@@ -1,0 +1,66 @@
+{
+  "metadata": {
+    "date": "2026-12-03T19:57:27.407Z",
+    "node": "v24.22.2",
+    "cpu": "Apple M5",
+    "cpus": 10,
+    "memoryGB": 16,
+    "config": {
+      "callers": 1000000,
+      "processes": 10,
+      "loaderMs": 25,
+      "redisUrl": "redis://127.0.0.1:6390"
+    },
+    "notes": "Redis 7 in Docker capped at 1 CPU; all processes on one machine; loader is a timer standing in for a query."
+  },
+  "runs": [
+    {
+      "mode": "in-process",
+      "callers": 1000000,
+      "loaderCalls": 1,
+      "servedFromOneLoad": 999999,
+      "fulfilled": 1000000,
+      "distinctValues": 1,
+      "errors": {},
+      "allServedMs": 293.8,
+      "cpuMs": 418,
+      "rssMBAfter": 465.7
+    },
+    {
+      "mode": "distributed",
+      "processes": 10,
+      "callers": 1000000,
+      "loaderCalls": 1,
+      "servedFromOneLoad": 999999,
+      "fulfilled": 1000000,
+      "distinctValues": 1,
+      "errors": {},
+      "allServedMs": 206.4,
+      "slowestProcessMs": 200.1,
+      "cpuMsPerProcess": [
+        76,
+        106,
+        102,
+        77,
+        115,
+        117,
+        110,
+        99,
+        109,
+        106
+      ],
+      "rssMBPerProcess": [
+        110,
+        112.2,
+        110.9,
+        109.6,
+        114,
+        115.5,
+        116.8,
+        111.2,
+        116.1,
+        115.9
+      ]
+    }
+  ]
+}
