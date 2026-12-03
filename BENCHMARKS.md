@@ -13,6 +13,8 @@ section names the command that produced it.
 - [The optimization round of 2026-11-12](#the-optimization-round-of-2026-11-12)
 - [Redis round trips](#redis-round-trips)
 - [Waiting for another server's load](#waiting-for-another-servers-load)
+- [One million callers on one cold key](#one-million-callers-on-one-cold-key)
+- [One million API requests](#one-million-api-requests)
 - [Against other caches](#against-other-caches)
 - [Eviction policies](#eviction-policies)
 - [Memory accounting](#memory-accounting)
@@ -595,13 +597,98 @@ welcome, with a link.
   a few hundred nanoseconds per call on misses, where Lazy Layers spends more on bookkeeping that
   only pays off with several processes.
 
+## One million callers on one cold key
+
+`npm run bench:herd-million`, recorded 2026-12-03 (UTC), same machine. Raw output:
+[`benchmarks/results/8.0.0/herd-million.json`](benchmarks/results/8.0.0/herd-million.json).
+
+1,000,000 concurrent `getOrSet` calls for one missing key. The loader stands in for a 25 ms query and
+counts its calls; every caller checks it received the value from that load.
+
+| Run | Callers | Loader calls | Served that value | All served in |
+|---|---|---|---|---|
+| 10 processes sharing Redis (lease and event bus), 100,000 callers each | 1,000,000 | 1 | 999,999 | 206.4 ms |
+| One process | 1,000,000 | 1 | 999,999 | 293.8 ms |
+
+- Three repeat runs: 133–206 ms across processes and 277–295 ms in one process, one loader call every time,
+  no errors.
+- `inflight.maxWaiters` was raised to the callers per process. The default, 10,000, bounds memory: at
+  1,000,000 callers in one process it rejects the rest with `InflightOverloadError`.
+- All processes and Redis 7 (Docker, 1 CPU) ran on one machine, so there is no network latency between
+  servers and Redis.
+
+## One million API requests
+
+`npm run bench:api-stress`, recorded 2026-12-03 (UTC) on an Apple M5 (10 logical CPUs, 16 GB),
+Node 24.21. Raw output: [`benchmarks/results/8.0.0/api-stress.json`](benchmarks/results/8.0.0/api-stress.json).
+
+One API process (`node:http`, `GET /users/:id` and 1% `PUT`) with `setupCache` and Redis 7 in
+Docker capped at 1 CPU. Four load-generator processes on the same machine send 1,000,000 requests
+over 256 keep-alive connections, with user ids on a Zipf 0.99 curve over 100,000 users. The database
+is simulated: a pool of 10 connections, 2 ms per query. Both runs start cold. CPU and memory are
+sampled inside the server process every 250 ms.
+
+| 1,000,000 requests | 8.0.0 | No cache |
+|---|---|---|
+| Requests per second | 47,058 | 4,394 |
+| Latency p50 | 2.01 ms | 58.02 ms |
+| Latency p99 | 44.72 ms | 66.02 ms |
+| Database queries | 98,515 | 1,000,000 |
+| Server CPU per request | 16 µs | 50.1 µs |
+| Server CPU, average | 75.5% of one core | 22% of one core |
+| Peak RSS | 286.5 MB | 170.2 MB |
+| Peak heap | 128.2 MB | 62.6 MB |
+| Failed requests | 369 | 0 |
+
+Where reads were answered, counted from cache events: L1 726,388, Redis L2 104,384, joined an
+in-flight load 70,683, database 88,363.
+
+What to keep in mind:
+
+- **369 requests (0.04%) failed.** Each was a read whose load raced a `PUT` that deleted the same
+  key; the lease correctly refused to publish the old value, and the read threw
+  `DistributedLockLostError` instead of returning a value. With writes off, 300,000 requests had no
+  failures. Tracked for 8.1.0 in
+  [#28](https://github.com/Amon20044/LazyLayers/issues/28).
+- The p99 is the cold start: the first read of each user waits for the 10-connection pool.
+- L1 holds at most 20,000 entries (64 MB) here, and production setups keep L1 entries for 10 s,
+  so some reads go back to Redis.
+- The load generator shares the machine with the server and Redis, and the database is simulated.
+  The numbers describe the cache and a bare HTTP handler, not your queries or your framework.
+
+### Sizing an instance from this run
+
+These are estimates, not measurements. The website's [benchmarks page](https://lazy-layers-cache.vercel.app/benchmarks/#sizing)
+lists them for common AWS EC2, ECS Fargate, Google Cloud and Cloud Run machines.
+
+```
+requests/s ≈ vCPUs × (1,000,000 ÷ 16 µs) × core factor × 0.7
+```
+
+- One Node.js process per vCPU.
+- Core factor, our assumption: 0.5 for an Arm vCPU (Graviton, Axion), 0.4 for an x86 vCPU (one
+  hyperthread), each against one Apple M5 core.
+- 0.7 keeps 30% CPU in reserve. Burstable machines (t3, t4g, e2-medium) count their baseline.
+- Memory: about 290 MB per process with a 64 MB L1.
+
+Your route's own CPU (authentication, logging, a framework, serialisation) adds to the 16 µs, so
+measure it first. Without a cache, the database usually sets the limit rather than the instance:
+10 connections at 2 ms is about 5,000 queries a second on any machine. Run the script on the
+instance you plan to use for a real number:
+
+```sh
+docker run -d --rm --name ll-stress-redis -p 127.0.0.1:6390:6379 --cpus 1 --memory 256m redis:7-alpine
+npm run bench:api-stress
+```
+
 ## Not measured yet
 
 - Redis over a real network: round trips are counted, not timed, and the lock-wait numbers use an
   in-memory Redis double.
 - Many instances under load at once, and rolling deploys under traffic.
 - Production traces; every trace here is synthetic.
-- Throughput under many concurrent connections.
+- Throughput under many concurrent connections across several API processes; the
+  [one-million-request run](#one-million-api-requests) uses one process on one machine.
 - Competitor timings on an idle machine after S3-FIFO became the default and after the
   optimization round of 2026-11-12.
 

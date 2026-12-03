@@ -31,3 +31,10 @@ Recorded on an Apple M5 (10 logical CPUs), Node 24.21.0, macOS. Exact environmen
 | `herd.json` | `benchmarks/herd.mjs` | Loader calls for 10,000 concurrent callers on one cold key |
 | `release-memory.json` | `benchmarks/release-memory.mjs` | Hot keys, distinct-key surges, oversized values, changing hot sets, L2 failure, memory pressure |
 | `*.log`, `*.meta.json` | `scripts/audit-runner.mjs` | Wall time, peak RSS and exit status of the run |
+
+## 8.0.0
+
+| File | Harness | What it measures |
+|---|---|---|
+| `herd-million.json` | `benchmarks/herd-million.mjs` | 1,000,000 concurrent callers on one cold key, in one process and across 10 processes sharing Redis: loader calls, values served, time |
+| `api-stress.json` | `benchmarks/api-stress.mjs` | 1,000,000 HTTP requests with and without LazyLayers: requests per second, latency percentiles, server CPU and memory every 250 ms, database queries, hits by layer |

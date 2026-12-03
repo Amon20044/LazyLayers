@@ -1,0 +1,4852 @@
+TAP version 13
+# Subtest: RedisStore registers cached scripts and keeps data/lease keys in one slot
+ok 1 - RedisStore registers cached scripts and keeps data/lease keys in one slot
+  ---
+  duration_ms: 9.299083
+  type: 'test'
+  ...
+# Subtest: v2 direct writes and deletes fence an outstanding fill lease
+ok 2 - v2 direct writes and deletes fence an outstanding fill lease
+  ---
+  duration_ms: 1.217083
+  type: 'test'
+  ...
+# Subtest: RedisStore recovers a definite NOSCRIPT without replaying through another mutation
+ok 3 - RedisStore recovers a definite NOSCRIPT without replaying through another mutation
+  ---
+  duration_ms: 0.984875
+  type: 'test'
+  ...
+# Subtest: real Redis keeps the replacement value when a former owner resumes
+ok 4 - real Redis keeps the replacement value when a former owner resumes
+  ---
+  duration_ms: 106.340666
+  type: 'test'
+  ...
+# Subtest: HybridCache never promotes or broadcasts a fill rejected by the ownership check
+ok 5 - HybridCache never promotes or broadcasts a fill rejected by the ownership check
+  ---
+  duration_ms: 22.265417
+  type: 'test'
+  ...
+# Subtest: a load publishes and releases its lease in one Redis operation
+ok 6 - a load publishes and releases its lease in one Redis operation
+  ---
+  duration_ms: 6.288542
+  type: 'test'
+  ...
+# Subtest: MemoryStore.get binary fields cannot mutate retained encoded cache state
+ok 7 - MemoryStore.get binary fields cannot mutate retained encoded cache state
+  ---
+  duration_ms: 8.063375
+  type: 'test'
+  ...
+# Subtest: MemoryStore.inspect binary previews cannot mutate retained encoded cache state
+ok 8 - MemoryStore.inspect binary previews cannot mutate retained encoded cache state
+  ---
+  duration_ms: 1.500459
+  type: 'test'
+  ...
+# Subtest: strict binary decode owns its result while legacy no-option decode keeps its behavior
+ok 9 - strict binary decode owns its result while legacy no-option decode keeps its behavior
+  ---
+  duration_ms: 0.518833
+  type: 'test'
+  ...
+# Subtest: portable strict binary decode owns its result while public legacy view semantics remain
+ok 10 - portable strict binary decode owns its result while public legacy view semantics remain
+  ---
+  duration_ms: 4.385292
+  type: 'test'
+  ...
+# Subtest: audit: wildcard matcher preserves literal and newline semantics over seeded cases
+ok 11 - audit: wildcard matcher preserves literal and newline semantics over seeded cases
+  ---
+  duration_ms: 100.121792
+  type: 'test'
+  ...
+# Subtest: audit: adversarial wildcard matching completes within a bounded subprocess
+ok 12 - audit: adversarial wildcard matching completes within a bounded subprocess
+  ---
+  duration_ms: 85.242292
+  type: 'test'
+  ...
+# Subtest: audit: invalidation metadata rejects nonfinite time and malformed typed keys
+ok 13 - audit: invalidation metadata rejects nonfinite time and malformed typed keys
+  ---
+  duration_ms: 4.534334
+  type: 'test'
+  ...
+# Subtest: audit: event decode bounds key fanout before allocating invalidation operations
+ok 14 - audit: event decode bounds key fanout before allocating invalidation operations
+  ---
+  duration_ms: 8.036625
+  type: 'test'
+  ...
+# Subtest: audit: NATS transport gaps flush L1 and recover trust without owning caller connection
+ok 15 - audit: NATS transport gaps flush L1 and recover trust without owning caller connection
+  ---
+  duration_ms: 17.167875
+  type: 'test'
+  ...
+# Subtest: audit: RabbitMQ exposes consumer and connection loss through status observers
+ok 16 - audit: RabbitMQ exposes consumer and connection loss through status observers
+  ---
+  duration_ms: 1.125875
+  type: 'test'
+  ...
+# Subtest: audit: Redis delivery overflow reconciles trust after active handlers finish
+ok 17 - audit: Redis delivery overflow reconciles trust after active handlers finish
+  ---
+  duration_ms: 3.625208
+  type: 'test'
+  ...
+# Subtest: audit: RabbitMQ rejects unlimited prefetch configuration
+ok 18 - audit: RabbitMQ rejects unlimited prefetch configuration
+  ---
+  duration_ms: 0.66175
+  type: 'test'
+  ...
+# Subtest: audit: RabbitMQ bounds retained deliveries by bytes and heals rejected-message gaps
+ok 19 - audit: RabbitMQ bounds retained deliveries by bytes and heals rejected-message gaps
+  ---
+  duration_ms: 2.113792
+  type: 'test'
+  ...
+# Subtest: audit: RabbitMQ channel-only closure drops subscription trust
+ok 20 - audit: RabbitMQ channel-only closure drops subscription trust
+  ---
+  duration_ms: 0.712333
+  type: 'test'
+  ...
+# Subtest: audit: a failed lease acquisition returns the origin result without overwriting a protected winner
+ok 21 - audit: a failed lease acquisition returns the origin result without overwriting a protected winner
+  ---
+  duration_ms: 38.800333
+  type: 'test'
+  ...
+# Subtest: audit: explicitly unlocked contention fallback does not publish into protected cache state
+ok 22 - audit: explicitly unlocked contention fallback does not publish into protected cache state
+  ---
+  duration_ms: 5.088209
+  type: 'test'
+  ...
+# Subtest: audit: distinct malformed UTF-16 keys retain distinct Redis wire identities
+ok 23 - audit: distinct malformed UTF-16 keys retain distinct Redis wire identities
+  ---
+  duration_ms: 2.272667
+  type: 'test'
+  ...
+# Subtest: audit: Redis v2 nested prefixes cannot delete another namespace by clearing a shorter prefix
+ok 24 - audit: Redis v2 nested prefixes cannot delete another namespace by clearing a shorter prefix
+  ---
+  duration_ms: 3.220292
+  type: 'test'
+  ...
+# Subtest: audit: Redis patterns use only star as wildcard and preserve literal question/bracket bytes
+ok 25 - audit: Redis patterns use only star as wildcard and preserve literal question/bracket bytes
+  ---
+  duration_ms: 1.403666
+  type: 'test'
+  ...
+# Subtest: audit: legacy metadata key collisions are rejected before a Redis command is issued
+ok 26 - audit: legacy metadata key collisions are rejected before a Redis command is issued
+  ---
+  duration_ms: 0.79075
+  type: 'test'
+  ...
+# Subtest: audit: scoped events reject wrong/untagged namespaces before deduplication and publish their scope
+ok 27 - audit: scoped events reject wrong/untagged namespaces before deduplication and publish their scope
+  ---
+  duration_ms: 4.558334
+  type: 'test'
+  ...
+# Subtest: audit: negative keys cannot bypass a small shared memory budget and are released on close
+ok 28 - audit: negative keys cannot bypass a small shared memory budget and are released on close
+  ---
+  duration_ms: 7.49125
+  type: 'test'
+  ...
+# Subtest: audit: event deduplication keys have a byte cap and release their shared reservations
+ok 29 - audit: event deduplication keys have a byte cap and release their shared reservations
+  ---
+  duration_ms: 15.256125
+  type: 'test'
+  ...
+# Subtest: audit: generation-byte saturation never exposes an older v0 entry or accepts a delayed old fill
+ok 30 - audit: generation-byte saturation never exposes an older v0 entry or accepts a delayed old fill
+  ---
+  duration_ms: 9.842
+  type: 'test'
+  ...
+# Subtest: audit: a restarted peer lower-generation delete cannot leave a higher-generation cache value readable
+ok 31 - audit: a restarted peer lower-generation delete cannot leave a higher-generation cache value readable
+  ---
+  duration_ms: 6.031
+  type: 'test'
+  ...
+# Subtest: audit: default unversioned caches evict lower-generation deletes after restart including legacy numeric aliases
+ok 32 - audit: default unversioned caches evict lower-generation deletes after restart including legacy numeric aliases
+  ---
+  duration_ms: 4.961125
+  type: 'test'
+  ...
+# Subtest: audit: concurrent custom reads cannot retain unlimited distinct revision-map key bytes
+ok 33 - audit: concurrent custom reads cannot retain unlimited distinct revision-map key bytes
+  ---
+  duration_ms: 26.18875
+  type: 'test'
+  ...
+# Subtest: audit: a stale custom-L1 publication cannot leave an older value after a replacement write
+ok 34 - audit: a stale custom-L1 publication cannot leave an older value after a replacement write
+  ---
+  duration_ms: 1.481625
+  type: 'test'
+  ...
+# Subtest: audit: built-in L1 keeps a replacement value when an older committed write resumes
+ok 35 - audit: built-in L1 keeps a replacement value when an older committed write resumes
+  ---
+  duration_ms: 5.83025
+  type: 'test'
+  ...
+# Subtest: audit: corrupt Redis bytes are a miss while a legitimate null remains a cache hit
+ok 36 - audit: corrupt Redis bytes are a miss while a legitimate null remains a cache hit
+  ---
+  duration_ms: 6.313042
+  type: 'test'
+  ...
+# Subtest: audit: negative maxEntries zero disables retained misses
+ok 37 - audit: negative maxEntries zero disables retained misses
+  ---
+  duration_ms: 1.94475
+  type: 'test'
+  ...
+# Subtest: audit: non-finite cache metadata budgets are rejected before creating resources
+ok 38 - audit: non-finite cache metadata budgets are rejected before creating resources
+  ---
+  duration_ms: 1.799458
+  type: 'test'
+  ...
+# Subtest: audit: invalid per-operation metadata budgets reject without invoking the loader
+ok 39 - audit: invalid per-operation metadata budgets reject without invoking the loader
+  ---
+  duration_ms: 1.40775
+  type: 'test'
+  ...
+# Subtest: audit: tracked in-flight key bytes are finite even when callers use large distinct keys
+ok 40 - audit: tracked in-flight key bytes are finite even when callers use large distinct keys
+  ---
+  duration_ms: 41.769375
+  type: 'test'
+  ...
+# Subtest: audit: queued origin keys are byte bounded and cancellation releases their ledger reservations
+ok 41 - audit: queued origin keys are byte bounded and cancellation releases their ledger reservations
+  ---
+  duration_ms: 2.731625
+  type: 'test'
+  ...
+# Subtest: audit: a generation-zero restart cannot see a deleted old version when a v1 write queued concurrently
+ok 42 - audit: a generation-zero restart cannot see a deleted old version when a v1 write queued concurrently
+  ---
+  duration_ms: 2.220208
+  type: 'test'
+  ...
+# Subtest: audit: subscription completion cannot restore trust after an immediate transport loss
+ok 43 - audit: subscription completion cannot restore trust after an immediate transport loss
+  ---
+  duration_ms: 0.843083
+  type: 'test'
+  ...
+# Subtest: audit: custom-bus malformed typed keys cannot poison numeric L1 state
+ok 44 - audit: custom-bus malformed typed keys cannot poison numeric L1 state
+  ---
+  duration_ms: 0.932375
+  type: 'test'
+  ...
+# Subtest: audit: local lease expiry survives a backward clock change during an event-loop stall
+ok 45 - audit: local lease expiry survives a backward clock change during an event-loop stall
+  ---
+  duration_ms: 24.860875
+  type: 'test'
+  ...
+# Subtest: audit: read-only L2 queues charge retained key bytes and shed oversized queued work
+ok 46 - audit: read-only L2 queues charge retained key bytes and shed oversized queued work
+  ---
+  duration_ms: 4.859375
+  type: 'test'
+  ...
+# Subtest: audit: corrupt encoded L1 records are removed when Hybrid reads them
+ok 47 - audit: corrupt encoded L1 records are removed when Hybrid reads them
+  ---
+  duration_ms: 1.092375
+  type: 'test'
+  ...
+# Subtest: audit: dashboard previews reject compressed expansion beyond their preview budget
+ok 48 - audit: dashboard previews reject compressed expansion beyond their preview budget
+  ---
+  duration_ms: 10.271041
+  type: 'test'
+  ...
+# Subtest: audit: a poisoned Redis catalogue cannot expose another namespace through inspection
+ok 49 - audit: a poisoned Redis catalogue cannot expose another namespace through inspection
+  ---
+  duration_ms: 0.508959
+  type: 'test'
+  ...
+# Subtest: audit: per-write Redis entry limits and scoped namespace metadata reject malformed configuration
+ok 50 - audit: per-write Redis entry limits and scoped namespace metadata reject malformed configuration
+  ---
+  duration_ms: 0.521291
+  type: 'test'
+  ...
+# Subtest: audit: one hot key has a finite follower budget and every accepted follower shares one load
+ok 51 - audit: one hot key has a finite follower budget and every accepted follower shares one load
+  ---
+  duration_ms: 3.058833
+  type: 'test'
+  ...
+# Subtest: audit: loader errors fan out to accepted followers and release the entire follower budget
+ok 52 - audit: loader errors fan out to accepted followers and release the entire follower budget
+  ---
+  duration_ms: 2.892334
+  type: 'test'
+  ...
+# Subtest: audit: accepted followers retain shutdown response compatibility and release B after settlement
+ok 53 - audit: accepted followers retain shutdown response compatibility and release B after settlement
+  ---
+  duration_ms: 6.793083
+  type: 'test'
+  ...
+# Subtest: audit: small B rejects retained L2 keys before queuing while leaving the active call bounded
+ok 54 - audit: small B rejects retained L2 keys before queuing while leaving the active call bounded
+  ---
+  duration_ms: 4.669792
+  type: 'test'
+  ...
+# Subtest: audit: timed-out L2 calls hold their retained-byte reservation until actual settlement
+ok 55 - audit: timed-out L2 calls hold their retained-byte reservation until actual settlement
+  ---
+  duration_ms: 7.712667
+  type: 'test'
+  ...
+# Subtest: audit: delayed authoritative set hints cannot extend L1 past the snapshot TTL
+ok 56 - audit: delayed authoritative set hints cannot extend L1 past the snapshot TTL
+  ---
+  duration_ms: 50.399
+  type: 'test'
+  ...
+# Subtest: audit: nonencoded custom L1 promotion receives the authoritative remaining TTL for reads and peer hints
+ok 57 - audit: nonencoded custom L1 promotion receives the authoritative remaining TTL for reads and peer hints
+  ---
+  duration_ms: 5.192958
+  type: 'test'
+  ...
+# Subtest: audit: Redis snapshot rejects oversized network payloads before GET and inspection uses its preview cap
+ok 58 - audit: Redis snapshot rejects oversized network payloads before GET and inspection uses its preview cap
+  ---
+  duration_ms: 1.054417
+  type: 'test'
+  ...
+# Subtest: audit: distinct concurrent fills all retain their own values
+ok 59 - audit: distinct concurrent fills all retain their own values
+  ---
+  duration_ms: 21.777
+  type: 'test'
+  ...
+# Subtest: audit: invalidation fences an origin fill already inside asynchronous L1 set
+ok 60 - audit: invalidation fences an origin fill already inside asynchronous L1 set
+  ---
+  duration_ms: 2.743667
+  type: 'test'
+  ...
+# Subtest: audit: close aborts an active leader and its late result cannot repopulate state
+ok 61 - audit: close aborts an active leader and its late result cannot repopulate state
+  ---
+  duration_ms: 1.018667
+  type: 'test'
+  ...
+# Subtest: audit: closed caches reject subsequent reads and writes
+ok 62 - audit: closed caches reject subsequent reads and writes
+  ---
+  duration_ms: 1.667958
+  type: 'test'
+  ...
+# Subtest: audit: numeric remote deletion clears numeric L1 state
+ok 63 - audit: numeric remote deletion clears numeric L1 state
+  ---
+  duration_ms: 2.241875
+  type: 'test'
+  ...
+# Subtest: audit: numeric peer priming clears the matching numeric negative cache
+ok 64 - audit: numeric peer priming clears the matching numeric negative cache
+  ---
+  duration_ms: 2.792167
+  type: 'test'
+  ...
+# Subtest: audit: equal-generation obsolete peer priming reconciles the authoritative L2 value
+ok 65 - audit: equal-generation obsolete peer priming reconciles the authoritative L2 value
+  ---
+  duration_ms: 1.604583
+  type: 'test'
+  ...
+# Subtest: audit: a fill started before subscription readiness cannot publish across initial reconciliation
+ok 66 - audit: a fill started before subscription readiness cannot publish across initial reconciliation
+  ---
+  duration_ms: 7.918084
+  type: 'test'
+  ...
+# Subtest: audit: a key filled while waiting for an origin slot skips the queued loader
+ok 67 - audit: a key filled while waiting for an origin slot skips the queued loader
+  ---
+  duration_ms: 14.170667
+  type: 'test'
+  ...
+# Subtest: audit: a queued leader whose lease expired leaves the queue without invoking origin
+ok 68 - audit: a queued leader whose lease expired leaves the queue without invoking origin
+  ---
+  duration_ms: 89.576375
+  type: 'test'
+  ...
+# Subtest: audit: Redis v2 pattern invalidation fences a cold key containing only a lease
+ok 69 - audit: Redis v2 pattern invalidation fences a cold key containing only a lease
+  ---
+  duration_ms: 1.292625
+  type: 'test'
+  ...
+# Subtest: audit: Redis v2 clear treats prefix glob characters as literal namespace bytes
+ok 70 - audit: Redis v2 clear treats prefix glob characters as literal namespace bytes
+  ---
+  duration_ms: 1.387541
+  type: 'test'
+  ...
+# Subtest: audit: Redis v2 direct delete removes admitted logical keys beginning with __
+ok 71 - audit: Redis v2 direct delete removes admitted logical keys beginning with __
+  ---
+  duration_ms: 0.71625
+  type: 'test'
+  ...
+# Subtest: audit: Redis owner rejection after lease expiration protects the newer value
+ok 72 - audit: Redis owner rejection after lease expiration protects the newer value
+  ---
+  duration_ms: 0.611
+  type: 'test'
+  ...
+# Subtest: audit: delivery recovery survives an unrelated write while L1 reconciliation is pending
+ok 73 - audit: delivery recovery survives an unrelated write while L1 reconciliation is pending
+  ---
+  duration_ms: 5.304416
+  type: 'test'
+  ...
+# Subtest: audit: unique absent-key invalidations have finite retained generation metadata
+ok 74 - audit: unique absent-key invalidations have finite retained generation metadata
+  ---
+  duration_ms: 163.304792
+  type: 'test'
+  ...
+# Subtest: audit: closed event queue cannot resurrect deliveries or retain new events
+ok 75 - audit: closed event queue cannot resurrect deliveries or retain new events
+  ---
+  duration_ms: 46.692542
+  type: 'test'
+  ...
+# Subtest: audit: an unencodable event cannot bypass byte accounting
+ok 76 - audit: an unencodable event cannot bypass byte accounting
+  ---
+  duration_ms: 32.963459
+  type: 'test'
+  ...
+# Subtest: audit: event queue limits must be finite valid integers
+ok 77 - audit: event queue limits must be finite valid integers
+  ---
+  duration_ms: 0.726959
+  type: 'test'
+  ...
+# Subtest: audit: discarding pending events releases bytes and preserves active accounting
+ok 78 - audit: discarding pending events releases bytes and preserves active accounting
+  ---
+  duration_ms: 3.734041
+  type: 'test'
+  ...
+# Subtest: audit: retry admission counts the active publication against the byte budget
+ok 79 - audit: retry admission counts the active publication against the byte budget
+  ---
+  duration_ms: 4.626
+  type: 'test'
+  ...
+# Subtest: audit: retry clear keeps active bytes accounted until publication settles
+ok 80 - audit: retry clear keeps active bytes accounted until publication settles
+  ---
+  duration_ms: 1.077208
+  type: 'test'
+  ...
+# Subtest: public portable default keeps legacy foreign records while strict reads reject them
+ok 81 - public portable default keeps legacy foreign records while strict reads reject them
+  ---
+  duration_ms: 5.325208
+  type: 'test'
+  ...
+# Subtest: Node KV: corrupt and unsupported records reload, while cached null remains a hit
+ok 82 - Node KV: corrupt and unsupported records reload, while cached null remains a hit
+  ---
+  duration_ms: 6.046083
+  type: 'test'
+  ...
+# Subtest: Node KV: configured expanded limits cannot turn oversized records into hits
+ok 83 - Node KV: configured expanded limits cannot turn oversized records into hits
+  ---
+  duration_ms: 24.853375
+  type: 'test'
+  ...
+# Subtest: Worker KV: corrupt and unsupported records reload, while cached null remains a hit
+ok 84 - Worker KV: corrupt and unsupported records reload, while cached null remains a hit
+  ---
+  duration_ms: 2.45475
+  type: 'test'
+  ...
+# Subtest: Worker KV: configured expanded limits cannot turn oversized records into hits
+ok 85 - Worker KV: configured expanded limits cannot turn oversized records into hits
+  ---
+  duration_ms: 3.539958
+  type: 'test'
+  ...
+# Subtest: memory profile exits unsuccessfully for a false ledger assertion
+ok 86 - memory profile exits unsuccessfully for a false ledger assertion
+  ---
+  duration_ms: 394.825209
+  type: 'test'
+  ...
+# Subtest: SSE stops replay, live and heartbeat writes at backpressure and resumes on drain
+ok 87 - SSE stops replay, live and heartbeat writes at backpressure and resumes on drain
+  ---
+  duration_ms: 5.734
+  type: 'test'
+  ...
+# Subtest: SSE has a finite client budget and releases it exactly once on close
+ok 88 - SSE has a finite client budget and releases it exactly once on close
+  ---
+  duration_ms: 1.5425
+  type: 'test'
+  ...
+# Subtest: collector bounds retained oversized keys and error messages while preserving counters
+ok 89 - collector bounds retained oversized keys and error messages while preserving counters
+  ---
+  duration_ms: 3.382834
+  type: 'test'
+  ...
+# Subtest: SSE bounds each frame before serializing an oversized metadata string
+ok 90 - SSE bounds each frame before serializing an oversized metadata string
+  ---
+  duration_ms: 1.321792
+  type: 'test'
+  ...
+# Subtest: normal captured metadata is detached from mutable source references
+ok 91 - normal captured metadata is detached from mutable source references
+  ---
+  duration_ms: 4.331042
+  type: 'test'
+  ...
+# Subtest: new stream limits reject non-finite or non-positive settings
+ok 92 - new stream limits reject non-finite or non-positive settings
+  ---
+  duration_ms: 1.543125
+  type: 'test'
+  ...
+# Subtest: audit: managed KV forwards constructor expanded limits to its internal reader
+ok 93 - audit: managed KV forwards constructor expanded limits to its internal reader
+  ---
+  duration_ms: 20.660375
+  type: 'test'
+  ...
+# Subtest: audit: managed namespace rejects malformed Unicode and excessive scope text before setup
+ok 94 - audit: managed namespace rejects malformed Unicode and excessive scope text before setup
+  ---
+  duration_ms: 1.255334
+  type: 'test'
+  ...
+# Subtest: audit Worker: a KV read completed after deletion cannot restore L1
+ok 95 - audit Worker: a KV read completed after deletion cannot restore L1
+  ---
+  duration_ms: 4.815958
+  type: 'test'
+  ...
+# Subtest: audit Worker: an older KV snapshot cannot replace a newer direct L1 set
+ok 96 - audit Worker: an older KV snapshot cannot replace a newer direct L1 set
+  ---
+  duration_ms: 1.040458
+  type: 'test'
+  ...
+# Subtest: audit Worker: an in-progress KV put invalidated before completion cannot prime L1
+ok 97 - audit Worker: an in-progress KV put invalidated before completion cannot prime L1
+  ---
+  duration_ms: 0.621458
+  type: 'test'
+  ...
+# Subtest: audit Worker: a delayed older put cannot replace newer local publication
+ok 98 - audit Worker: a delayed older put cannot replace newer local publication
+  ---
+  duration_ms: 0.64975
+  type: 'test'
+  ...
+# Subtest: audit Worker: failed fill fallback respects a newer invalidation
+ok 99 - audit Worker: failed fill fallback respects a newer invalidation
+  ---
+  duration_ms: 0.825292
+  type: 'test'
+  ...
+# Subtest: audit Worker: failed KV fallback cannot outlive an explicit short request TTL
+ok 100 - audit Worker: failed KV fallback cannot outlive an explicit short request TTL
+  ---
+  duration_ms: 32.720625
+  type: 'test'
+  ...
+# Subtest: audit Worker: close suppresses an outstanding read promotion
+ok 101 - audit Worker: close suppresses an outstanding read promotion
+  ---
+  duration_ms: 0.703709
+  type: 'test'
+  ...
+# Subtest: audit Worker: close suppresses a loader result before any KV write
+ok 102 - audit Worker: close suppresses a loader result before any KV write
+  ---
+  duration_ms: 0.481917
+  type: 'test'
+  ...
+# Subtest: audit Worker: close prevents a pending KV put from priming L1
+ok 103 - audit Worker: close prevents a pending KV put from priming L1
+  ---
+  duration_ms: 0.455291
+  type: 'test'
+  ...
+# Subtest: audit Worker: new operations on a closed facade reject without loading or writing
+ok 104 - audit Worker: new operations on a closed facade reject without loading or writing
+  ---
+  duration_ms: 1.443583
+  type: 'test'
+  ...
+# Subtest: audit Worker: invalidated replacement flights survive older completion and release active revision state
+ok 105 - audit Worker: invalidated replacement flights survive older completion and release active revision state
+  ---
+  duration_ms: 4.777042
+  type: 'test'
+  ...
+# Subtest: audit Worker: unique absent invalidations do not retain historical generation keys
+ok 106 - audit Worker: unique absent invalidations do not retain historical generation keys
+  ---
+  duration_ms: 1.422917
+  type: 'test'
+  ...
+# Subtest: audit Worker: pattern invalidation fences a pending KV read promotion
+ok 107 - audit Worker: pattern invalidation fences a pending KV read promotion
+  ---
+  duration_ms: 0.8565
+  type: 'test'
+  ...
+# Subtest: a snapshot is served until it expires, then removed
+ok 108 - a snapshot is served until it expires, then removed
+  ---
+  duration_ms: 2.868417
+  type: 'test'
+  ...
+# Subtest: refresh extends only a snapshot holding the same bytes or object
+ok 109 - refresh extends only a snapshot holding the same bytes or object
+  ---
+  duration_ms: 0.274417
+  type: 'test'
+  ...
+# Subtest: the oldest snapshot leaves when the entry or byte limit is reached
+ok 110 - the oldest snapshot leaves when the entry or byte limit is reached
+  ---
+  duration_ms: 1.303916
+  type: 'test'
+  ...
+# Subtest: a refused snapshot never leaves an older one in its place
+ok 111 - a refused snapshot never leaves an older one in its place
+  ---
+  duration_ms: 0.619625
+  type: 'test'
+  ...
+# Subtest: every byte returns to the budget through remove, evictOldest and clear
+ok 112 - every byte returns to the budget through remove, evictOldest and clear
+  ---
+  duration_ms: 0.742042
+  type: 'test'
+  ...
+# Subtest: the negative cache remembers misses until they expire
+ok 113 - the negative cache remembers misses until they expire
+  ---
+  duration_ms: 0.6845
+  type: 'test'
+  ...
+# Subtest: the negative cache stays within its entry and byte limits
+ok 114 - the negative cache stays within its entry and byte limits
+  ---
+  duration_ms: 0.292958
+  type: 'test'
+  ...
+# Subtest: getMany returns values in key order with undefined for misses
+ok 115 - getMany returns values in key order with undefined for misses
+  ---
+  duration_ms: 14.04575
+  type: 'test'
+  ...
+# Subtest: getOrSetMany loads only the distinct misses, once, and stores them
+ok 116 - getOrSetMany loads only the distinct misses, once, and stores them
+  ---
+  duration_ms: 4.998
+  type: 'test'
+  ...
+# Subtest: getOrSetMany accepts an array result and remembers keys the loader omits
+ok 117 - getOrSetMany accepts an array result and remembers keys the loader omits
+  ---
+  duration_ms: 2.241958
+  type: 'test'
+  ...
+# Subtest: a concurrent getOrSet joins a key that a batch is already loading
+ok 118 - a concurrent getOrSet joins a key that a batch is already loading
+  ---
+  duration_ms: 5.607209
+  type: 'test'
+  ...
+# Subtest: a batch fill never overwrites a delete that happened while it loaded
+ok 119 - a batch fill never overwrites a delete that happened while it loaded
+  ---
+  duration_ms: 7.664875
+  type: 'test'
+  ...
+# Subtest: a failing batch loader rejects every caller waiting on it
+ok 120 - a failing batch loader rejects every caller waiting on it
+  ---
+  duration_ms: 2.93275
+  type: 'test'
+  ...
+# Subtest: a namespace prefixes its keys and clear() removes only its own keys
+ok 121 - a namespace prefixes its keys and clear() removes only its own keys
+  ---
+  duration_ms: 3.307459
+  type: 'test'
+  ...
+# Subtest: namespaces nest and pass unprefixed keys to batch loaders
+ok 122 - namespaces nest and pass unprefixed keys to batch loaders
+  ---
+  duration_ms: 1.597667
+  type: 'test'
+  ...
+# Subtest: a namespace name cannot contain the pattern wildcard
+ok 123 - a namespace name cannot contain the pattern wildcard
+  ---
+  duration_ms: 1.103334
+  type: 'test'
+  ...
+# Subtest: stale-while-revalidate serves the old value at once and refreshes once
+ok 124 - stale-while-revalidate serves the old value at once and refreshes once
+  ---
+  duration_ms: 134.711667
+  type: 'test'
+  ...
+# Subtest: stale-while-revalidate never serves a value after it was invalidated
+ok 125 - stale-while-revalidate never serves a value after it was invalidated
+  ---
+  duration_ms: 1.107667
+  type: 'test'
+  ...
+# Subtest: ttlJitter spreads expiry within the configured fraction
+ok 126 - ttlJitter spreads expiry within the configured fraction
+  ---
+  duration_ms: 4.06825
+  type: 'test'
+  ...
+# Subtest: an injected logger receives debug lines with fields first
+ok 127 - an injected logger receives debug lines with fields first
+  ---
+  duration_ms: 0.572666
+  type: 'test'
+  ...
+# Subtest: ms() converts readable durations
+ok 128 - ms() converts readable durations
+  ---
+  duration_ms: 0.283792
+  type: 'test'
+  ...
+# Subtest: Node gzip policy and the Worker facade emit the same HC1 bytes
+ok 129 - Node gzip policy and the Worker facade emit the same HC1 bytes
+  ---
+  duration_ms: 30.653542
+  type: 'test'
+  ...
+# Subtest: portable serializer keeps null, sentinel, and earlier JSON records distinct
+ok 130 - portable serializer keeps null, sentinel, and earlier JSON records distinct
+  ---
+  duration_ms: 0.76425
+  type: 'test'
+  ...
+# Subtest: Worker facade misses Node-only tags and rejects an untagged payload
+ok 131 - Worker facade misses Node-only tags and rejects an untagged payload
+  ---
+  duration_ms: 0.726417
+  type: 'test'
+  ...
+# Subtest: compression none and a poor gzip saving stay raw MessagePack
+ok 132 - compression none and a poor gzip saving stay raw MessagePack
+  ---
+  duration_ms: 13.973708
+  type: 'test'
+  ...
+# Subtest: KV compression mode is validated by the facade
+ok 133 - KV compression mode is validated by the facade
+  ---
+  duration_ms: 0.546625
+  type: 'test'
+  ...
+# Subtest: stores and retrieves values
+ok 134 - stores and retrieves values
+  ---
+  duration_ms: 9.331583
+  type: 'test'
+  ...
+# Subtest: expires values after ttl
+ok 135 - expires values after ttl
+  ---
+  duration_ms: 20.836083
+  type: 'test'
+  ...
+# Subtest: respects l1 max entries
+ok 136 - respects l1 max entries
+  ---
+  duration_ms: 2.308166
+  type: 'test'
+  ...
+# Subtest: deduplicates concurrent lazy loads with inflight entries
+ok 137 - deduplicates concurrent lazy loads with inflight entries
+  ---
+  duration_ms: 15.712166
+  type: 'test'
+  ...
+# Subtest: keeps existing inflight entries protected when inflight capacity is full
+ok 138 - keeps existing inflight entries protected when inflight capacity is full
+  ---
+  duration_ms: 2.00375
+  type: 'test'
+  ...
+# Subtest: bypasses inflight tracking when maxEntries is zero
+ok 139 - bypasses inflight tracking when maxEntries is zero
+  ---
+  duration_ms: 13.054458
+  type: 'test'
+  ...
+# [ERROR] l2 cache operation failed open {
+#   operation: 'set',
+#   key: 'safe',
+#   state: 'open',
+#   error: Error: l2 set failed
+#       at Object.set (file:///Users/apple/Desktop/LazyLayers/test/cache.test.js:226:13)
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:549:33
+#       at boundedCall (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2146:44)
+# }
+# [ERROR] event-bus publish failed open {
+#   type: 'del',
+#   state: 'open',
+#   error: Error: publish failed
+#       at Object.publish (file:///Users/apple/Desktop/LazyLayers/test/cache.test.js:279:13)
+#       at HybridCache.publishInvalidation (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2098:41)
+#       at HybridCache.delete (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:1551:20)
+#       at async TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/cache.test.js:294:3)
+#       at async Test.run (node:internal/test_runner/test:1409:7)
+#       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+# }
+# Subtest: allows getOrSet to override ttl per key
+ok 140 - allows getOrSet to override ttl per key
+  ---
+  duration_ms: 18.602208
+  type: 'test'
+  ...
+# Subtest: warms l1 from l2 on l1 miss
+ok 141 - warms l1 from l2 on l1 miss
+  ---
+  duration_ms: 2.182959
+  type: 'test'
+  ...
+# Subtest: deletes values by wildcard pattern
+ok 142 - deletes values by wildcard pattern
+  ---
+  duration_ms: 1.233583
+  type: 'test'
+  ...
+# Subtest: fails open when l2 operations fail
+ok 143 - fails open when l2 operations fail
+  ---
+  duration_ms: 2.16025
+  type: 'test'
+  ...
+# Subtest: fails open when event bus publish fails
+ok 144 - fails open when event bus publish fails
+  ---
+  duration_ms: 0.774208
+  type: 'test'
+  ...
+# Subtest: negative caching avoids repeated loaders for known misses
+ok 145 - negative caching avoids repeated loaders for known misses
+  ---
+  duration_ms: 0.467208
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'profile',
+#   error: Error: db down
+#       at file:///Users/apple/Desktop/LazyLayers/test/cache.test.js:345:13
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2306:20
+# }
+# Subtest: fail-safe returns stale value when loader fails
+ok 146 - fail-safe returns stale value when loader fails
+  ---
+  duration_ms: 18.585375
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'profile',
+#   error: LoaderTimeoutError: soft-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'soft-timeout'
+#   }
+# }
+# Subtest: soft timeout returns stale value
+ok 147 - soft timeout returns stale value
+  ---
+  duration_ms: 22.752875
+  type: 'test'
+  ...
+# Subtest: emits observability events
+ok 148 - emits observability events
+  ---
+  duration_ms: 0.62425
+  type: 'test'
+  ...
+# Subtest: distributed lock prevents cross-instance duplicate loaders
+ok 149 - distributed lock prevents cross-instance duplicate loaders
+  ---
+  duration_ms: 25.798625
+  type: 'test'
+  ...
+# Subtest: versioning writes new generations after deletes
+ok 150 - versioning writes new generations after deletes
+  ---
+  duration_ms: 0.833667
+  type: 'test'
+  ...
+# Subtest: dedupes invalidation events by id
+ok 151 - dedupes invalidation events by id
+  ---
+  duration_ms: 1.297208
+  type: 'test'
+  ...
+# Subtest: nats jetstream mode requires a durable consumer name
+ok 152 - nats jetstream mode requires a durable consumer name
+  ---
+  duration_ms: 0.939375
+  type: 'test'
+  ...
+# Subtest: nats core mode can use an injected connection
+ok 153 - nats core mode can use an injected connection
+  ---
+  duration_ms: 0.528042
+  type: 'test'
+  ...
+# Subtest: nats core mode preflight connect checks the injected connection
+ok 154 - nats core mode preflight connect checks the injected connection
+  ---
+  duration_ms: 0.377791
+  type: 'test'
+  ...
+# Subtest: nats jetstream health check reports missing durable name before network connection
+ok 155 - nats jetstream health check reports missing durable name before network connection
+  ---
+  duration_ms: 0.2205
+  type: 'test'
+  ...
+# Subtest: redis event bus health checks publisher and subscriber
+ok 156 - redis event bus health checks publisher and subscriber
+  ---
+  duration_ms: 0.383583
+  type: 'test'
+  ...
+# Subtest: rabbitmq health reports missing url before initialization
+ok 157 - rabbitmq health reports missing url before initialization
+  ---
+  duration_ms: 0.303417
+  type: 'test'
+  ...
+# Subtest: production logging option suppresses cache logs
+ok 158 - production logging option suppresses cache logs
+  ---
+  duration_ms: 0.322167
+  type: 'test'
+  ...
+# Subtest: development logging option enables cache logs
+ok 159 - development logging option enables cache logs
+  ---
+  duration_ms: 0.215375
+  type: 'test'
+  ...
+# Subtest: createCache returns a LazyLayersCache compatibility instance
+ok 160 - createCache returns a LazyLayersCache compatibility instance
+  ---
+  duration_ms: 0.128291
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache defaults to L1 only when L2 is not provided
+ok 161 - LazyLayersCache defaults to L1 only when L2 is not provided
+  ---
+  duration_ms: 0.21225
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache can explicitly disable L2 with l2 false
+ok 162 - LazyLayersCache can explicitly disable L2 with l2 false
+  ---
+  duration_ms: 0.129709
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache can explicitly disable L1 and use only L2
+ok 163 - LazyLayersCache can explicitly disable L1 and use only L2
+  ---
+  duration_ms: 0.409666
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache with both layers disabled does not retain values
+ok 164 - LazyLayersCache with both layers disabled does not retain values
+  ---
+  duration_ms: 0.131084
+  type: 'test'
+  ...
+# Subtest: getOrSet broadcasts loader result so peer instances populate L1 without rerunning the loader
+ok 165 - getOrSet broadcasts loader result so peer instances populate L1 without rerunning the loader
+  ---
+  duration_ms: 2.60325
+  type: 'test'
+  ...
+# Subtest: getOrSet broadcast can be disabled via broadcastSet=false
+ok 166 - getOrSet broadcast can be disabled via broadcastSet=false
+  ---
+  duration_ms: 0.406458
+  type: 'test'
+  ...
+# Subtest: direct set() calls do not broadcast set events
+ok 167 - direct set() calls do not broadcast set events
+  ---
+  duration_ms: 0.424708
+  type: 'test'
+  ...
+# Subtest: remote set events emit set:received and clear negative cache
+ok 168 - remote set events emit set:received and clear negative cache
+  ---
+  duration_ms: 0.785042
+  type: 'test'
+  ...
+# Subtest: remote set events with older generations are ignored after a delete
+ok 169 - remote set events with older generations are ignored after a delete
+  ---
+  duration_ms: 0.5575
+  type: 'test'
+  ...
+# Subtest: remote deletes advance to their generation before later remote sets are accepted
+ok 170 - remote deletes advance to their generation before later remote sets are accepted
+  ---
+  duration_ms: 0.668292
+  type: 'test'
+  ...
+# Subtest: getOrSet skips set broadcasts when the encoded payload exceeds broadcastSetMaxBytes
+ok 171 - getOrSet skips set broadcasts when the encoded payload exceeds broadcastSetMaxBytes
+  ---
+  duration_ms: 1.237
+  type: 'test'
+  ...
+# Subtest: remote set events from self source are ignored
+ok 172 - remote set events from self source are ignored
+  ---
+  duration_ms: 0.526
+  type: 'test'
+  ...
+# Subtest: Cloudflare KV L2 retains the requested logical TTL below the platform minimum
+ok 173 - Cloudflare KV L2 retains the requested logical TTL below the platform minimum
+  ---
+  duration_ms: 35.530875
+  type: 'test'
+  ...
+# Subtest: Cloudflare KV L2 scopes and paginates pattern deletion
+ok 174 - Cloudflare KV L2 scopes and paginates pattern deletion
+  ---
+  duration_ms: 3.739542
+  type: 'test'
+  ...
+# Subtest: setupCache selects KV L2 without implicitly using REDIS_URL
+ok 175 - setupCache selects KV L2 without implicitly using REDIS_URL
+  ---
+  duration_ms: 17.799208
+  type: 'test'
+  ...
+# Subtest: Cloudflare platform event parser accepts build and KV lifecycle events only
+ok 176 - Cloudflare platform event parser accepts build and KV lifecycle events only
+  ---
+  duration_ms: 0.531208
+  type: 'test'
+  ...
+# Subtest: Node and Worker KV stores share the same HC1 MessagePack wire format
+ok 177 - Node and Worker KV stores share the same HC1 MessagePack wire format
+  ---
+  duration_ms: 3.489458
+  type: 'test'
+  ...
+# Subtest: adaptive KV gzip saves large MessagePack values and remains readable in both runtimes
+ok 178 - adaptive KV gzip saves large MessagePack values and remains readable in both runtimes
+  ---
+  duration_ms: 19.833375
+  type: 'test'
+  ...
+# Subtest: existing HC1J records and cached null stay readable across both KV stores
+ok 179 - existing HC1J records and cached null stay readable across both KV stores
+  ---
+  duration_ms: 1.977875
+  type: 'test'
+  ...
+# Subtest: KV compression opt-out and small values retain interoperable MessagePack
+ok 180 - KV compression opt-out and small values retain interoperable MessagePack
+  ---
+  duration_ms: 1.281166
+  type: 'test'
+  ...
+# Subtest: Worker cache deduplicates loaders and invalidates a key family
+ok 181 - Worker cache deduplicates loaders and invalidates a key family
+  ---
+  duration_ms: 9.012083
+  type: 'test'
+  ...
+# Subtest: Worker L1 isolates prefixes and preserves the same value types as KV
+ok 182 - Worker L1 isolates prefixes and preserves the same value types as KV
+  ---
+  duration_ms: 0.963917
+  type: 'test'
+  ...
+# Subtest: Worker pattern scan bound rejects a broad purge before deleting keys
+ok 183 - Worker pattern scan bound rejects a broad purge before deleting keys
+  ---
+  duration_ms: 0.792333
+  type: 'test'
+  ...
+# Subtest: Worker and managed Node caches publish application invalidations
+ok 184 - Worker and managed Node caches publish application invalidations
+  ---
+  duration_ms: 2.427709
+  type: 'test'
+  ...
+# Subtest: Queue REST sender posts a JSON invalidation with bearer auth
+ok 185 - Queue REST sender posts a JSON invalidation with bearer auth
+  ---
+  duration_ms: 3.387667
+  type: 'test'
+  ...
+# Subtest: Node REST namespace sends binary KV operations with scoped bearer auth
+ok 186 - Node REST namespace sends binary KV operations with scoped bearer auth
+  ---
+  duration_ms: 1.641583
+  type: 'test'
+  ...
+# Subtest: values of every shape come back exactly, below and above the size limit
+ok 187 - values of every shape come back exactly, below and above the size limit
+  ---
+  duration_ms: 9.652
+  type: 'test'
+  ...
+# Subtest: decoded values never share memory with each other or with the store
+ok 188 - decoded values never share memory with each other or with the store
+  ---
+  duration_ms: 1.461709
+  type: 'test'
+  ...
+# Subtest: the wire form handed out is the record as encoded, and a copy
+ok 189 - the wire form handed out is the record as encoded, and a copy
+  ---
+  duration_ms: 1.179042
+  type: 'test'
+  ...
+# Subtest: a small record from outside is validated on its first read, and a corrupt one is a miss
+ok 190 - a small record from outside is validated on its first read, and a corrupt one is a miss
+  ---
+  duration_ms: 2.84875
+  type: 'test'
+  ...
+# Subtest: the dashboard inspection decodes compact entries
+ok 191 - the dashboard inspection decodes compact entries
+  ---
+  duration_ms: 1.396583
+  type: 'test'
+  ...
+# Subtest: an evicted compact entry still answers as a fail-safe snapshot
+ok 192 - an evicted compact entry still answers as a fail-safe snapshot
+  ---
+  duration_ms: 16.642083
+  type: 'test'
+  ...
+# Subtest: a small encoded entry costs a fraction of a Buffer per entry
+ok 193 - a small encoded entry costs a fraction of a Buffer per entry
+  ---
+  duration_ms: 169.239583
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): an absent key reads as undefined
+ok 194 - MemoryStore (encoded, s3fifo default): an absent key reads as undefined
+  ---
+  duration_ms: 7.268167
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): values round-trip unchanged
+ok 195 - MemoryStore (encoded, s3fifo default): values round-trip unchanged
+  ---
+  duration_ms: 5.579583
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): a write replaces the previous value
+ok 196 - MemoryStore (encoded, s3fifo default): a write replaces the previous value
+  ---
+  duration_ms: 0.757833
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): delete removes only that key
+ok 197 - MemoryStore (encoded, s3fifo default): delete removes only that key
+  ---
+  duration_ms: 0.497792
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): deleteByPattern removes matching keys and keeps the rest
+ok 198 - MemoryStore (encoded, s3fifo default): deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 0.825833
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): clear removes every key
+ok 199 - MemoryStore (encoded, s3fifo default): clear removes every key
+  ---
+  duration_ms: 0.448167
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): getOrSet loads once on a miss and serves the stored value after
+ok 200 - MemoryStore (encoded, s3fifo default): getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 0.439875
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): size counts live entries
+ok 201 - MemoryStore (encoded, s3fifo default): size counts live entries
+  ---
+  duration_ms: 0.616542
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): an entry expires after its TTL
+ok 202 - MemoryStore (encoded, s3fifo default): an entry expires after its TTL
+  ---
+  duration_ms: 48.687917
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, s3fifo default): inspection, when supported, reports keys without changing them
+ok 203 - MemoryStore (encoded, s3fifo default): inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 3.016125
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): an absent key reads as undefined
+ok 204 - MemoryStore (encoded, lru): an absent key reads as undefined
+  ---
+  duration_ms: 0.659709
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): values round-trip unchanged
+ok 205 - MemoryStore (encoded, lru): values round-trip unchanged
+  ---
+  duration_ms: 1.377916
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): a write replaces the previous value
+ok 206 - MemoryStore (encoded, lru): a write replaces the previous value
+  ---
+  duration_ms: 0.364417
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): delete removes only that key
+ok 207 - MemoryStore (encoded, lru): delete removes only that key
+  ---
+  duration_ms: 0.277083
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): deleteByPattern removes matching keys and keeps the rest
+ok 208 - MemoryStore (encoded, lru): deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 0.356458
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): clear removes every key
+ok 209 - MemoryStore (encoded, lru): clear removes every key
+  ---
+  duration_ms: 0.257584
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): getOrSet loads once on a miss and serves the stored value after
+ok 210 - MemoryStore (encoded, lru): getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 0.272125
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): size counts live entries
+ok 211 - MemoryStore (encoded, lru): size counts live entries
+  ---
+  duration_ms: 0.244375
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): an entry expires after its TTL
+ok 212 - MemoryStore (encoded, lru): an entry expires after its TTL
+  ---
+  duration_ms: 49.299167
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, lru): inspection, when supported, reports keys without changing them
+ok 213 - MemoryStore (encoded, lru): inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 1.017917
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): an absent key reads as undefined
+ok 214 - MemoryStore (encoded, sieve): an absent key reads as undefined
+  ---
+  duration_ms: 0.423083
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): values round-trip unchanged
+ok 215 - MemoryStore (encoded, sieve): values round-trip unchanged
+  ---
+  duration_ms: 1.024292
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): a write replaces the previous value
+ok 216 - MemoryStore (encoded, sieve): a write replaces the previous value
+  ---
+  duration_ms: 0.618875
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): delete removes only that key
+ok 217 - MemoryStore (encoded, sieve): delete removes only that key
+  ---
+  duration_ms: 0.630083
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): deleteByPattern removes matching keys and keeps the rest
+ok 218 - MemoryStore (encoded, sieve): deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 0.404459
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): clear removes every key
+ok 219 - MemoryStore (encoded, sieve): clear removes every key
+  ---
+  duration_ms: 0.302917
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): getOrSet loads once on a miss and serves the stored value after
+ok 220 - MemoryStore (encoded, sieve): getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 0.272291
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): size counts live entries
+ok 221 - MemoryStore (encoded, sieve): size counts live entries
+  ---
+  duration_ms: 0.311167
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): an entry expires after its TTL
+ok 222 - MemoryStore (encoded, sieve): an entry expires after its TTL
+  ---
+  duration_ms: 50.368584
+  type: 'test'
+  ...
+# Subtest: MemoryStore (encoded, sieve): inspection, when supported, reports keys without changing them
+ok 223 - MemoryStore (encoded, sieve): inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 0.617292
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): an absent key reads as undefined
+ok 224 - MemoryStore (reference, fifo): an absent key reads as undefined
+  ---
+  duration_ms: 0.290167
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): values round-trip unchanged
+ok 225 - MemoryStore (reference, fifo): values round-trip unchanged
+  ---
+  duration_ms: 0.793875
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): a write replaces the previous value
+ok 226 - MemoryStore (reference, fifo): a write replaces the previous value
+  ---
+  duration_ms: 0.247333
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): delete removes only that key
+ok 227 - MemoryStore (reference, fifo): delete removes only that key
+  ---
+  duration_ms: 0.199917
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): deleteByPattern removes matching keys and keeps the rest
+ok 228 - MemoryStore (reference, fifo): deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 0.240333
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): clear removes every key
+ok 229 - MemoryStore (reference, fifo): clear removes every key
+  ---
+  duration_ms: 0.180334
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): getOrSet loads once on a miss and serves the stored value after
+ok 230 - MemoryStore (reference, fifo): getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 0.17225
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): size counts live entries
+ok 231 - MemoryStore (reference, fifo): size counts live entries
+  ---
+  duration_ms: 0.164292
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): an entry expires after its TTL
+ok 232 - MemoryStore (reference, fifo): an entry expires after its TTL
+  ---
+  duration_ms: 55.790708
+  type: 'test'
+  ...
+# Subtest: MemoryStore (reference, fifo): inspection, when supported, reports keys without changing them
+ok 233 - MemoryStore (reference, fifo): inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 0.806708
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: an absent key reads as undefined
+ok 234 - CloudflareKVStore: an absent key reads as undefined
+  ---
+  duration_ms: 0.505625
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: values round-trip unchanged
+ok 235 - CloudflareKVStore: values round-trip unchanged
+  ---
+  duration_ms: 13.526458
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: a write replaces the previous value
+ok 236 - CloudflareKVStore: a write replaces the previous value
+  ---
+  duration_ms: 0.313084
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: delete removes only that key
+ok 237 - CloudflareKVStore: delete removes only that key
+  ---
+  duration_ms: 0.17375
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: deleteByPattern removes matching keys and keeps the rest
+ok 238 - CloudflareKVStore: deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 0.186834
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: clear removes every key
+ok 239 - CloudflareKVStore: clear removes every key
+  ---
+  duration_ms: 0.115
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: getOrSet loads once on a miss and serves the stored value after
+ok 240 - CloudflareKVStore: getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 0.147041
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: size counts live entries
+ok 241 - CloudflareKVStore: size counts live entries
+  ---
+  duration_ms: 0.178334
+  type: 'test'
+  ...
+# Subtest: CloudflareKVStore: inspection, when supported, reports keys without changing them
+ok 242 - CloudflareKVStore: inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 0.080541
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): an absent key reads as undefined
+ok 243 - RemoteCacheStore (local coordination): an absent key reads as undefined
+  ---
+  duration_ms: 0.435292
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): values round-trip unchanged
+ok 244 - RemoteCacheStore (local coordination): values round-trip unchanged
+  ---
+  duration_ms: 6.057625
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): a write replaces the previous value
+ok 245 - RemoteCacheStore (local coordination): a write replaces the previous value
+  ---
+  duration_ms: 0.747292
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): delete removes only that key
+ok 246 - RemoteCacheStore (local coordination): delete removes only that key
+  ---
+  duration_ms: 0.830292
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): deleteByPattern removes matching keys and keeps the rest
+ok 247 - RemoteCacheStore (local coordination): deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 0.701416
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): clear removes every key
+ok 248 - RemoteCacheStore (local coordination): clear removes every key
+  ---
+  duration_ms: 0.1815
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): getOrSet loads once on a miss and serves the stored value after
+ok 249 - RemoteCacheStore (local coordination): getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 0.24075
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): size counts live entries
+ok 250 - RemoteCacheStore (local coordination): size counts live entries
+  ---
+  duration_ms: 0.4185
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): an entry expires after its TTL
+ok 251 - RemoteCacheStore (local coordination): an entry expires after its TTL
+  ---
+  duration_ms: 58.659166
+  type: 'test'
+  ...
+# Subtest: RemoteCacheStore (local coordination): inspection, when supported, reports keys without changing them
+ok 252 - RemoteCacheStore (local coordination): inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 0.241
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): an absent key reads as undefined
+ok 253 - RedisStore (v2): an absent key reads as undefined
+  ---
+  duration_ms: 15.490167
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): values round-trip unchanged
+ok 254 - RedisStore (v2): values round-trip unchanged
+  ---
+  duration_ms: 29.373375
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): a write replaces the previous value
+ok 255 - RedisStore (v2): a write replaces the previous value
+  ---
+  duration_ms: 5.564625
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): delete removes only that key
+ok 256 - RedisStore (v2): delete removes only that key
+  ---
+  duration_ms: 7.575958
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): deleteByPattern removes matching keys and keeps the rest
+ok 257 - RedisStore (v2): deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 11.325583
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): clear removes every key
+ok 258 - RedisStore (v2): clear removes every key
+  ---
+  duration_ms: 8.397084
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): getOrSet loads once on a miss and serves the stored value after
+ok 259 - RedisStore (v2): getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 5.705
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): size counts live entries
+ok 260 - RedisStore (v2): size counts live entries
+  ---
+  duration_ms: 7.361209
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): an entry expires after its TTL
+ok 261 - RedisStore (v2): an entry expires after its TTL
+  ---
+  duration_ms: 56.705
+  type: 'test'
+  ...
+# Subtest: RedisStore (v2): inspection, when supported, reports keys without changing them
+ok 262 - RedisStore (v2): inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 7.106
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): an absent key reads as undefined
+ok 263 - RedisStore (legacy): an absent key reads as undefined
+  ---
+  duration_ms: 3.227
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): values round-trip unchanged
+ok 264 - RedisStore (legacy): values round-trip unchanged
+  ---
+  duration_ms: 24.571042
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): a write replaces the previous value
+ok 265 - RedisStore (legacy): a write replaces the previous value
+  ---
+  duration_ms: 4.997625
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): delete removes only that key
+ok 266 - RedisStore (legacy): delete removes only that key
+  ---
+  duration_ms: 6.145958
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): deleteByPattern removes matching keys and keeps the rest
+ok 267 - RedisStore (legacy): deleteByPattern removes matching keys and keeps the rest
+  ---
+  duration_ms: 8.891208
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): clear removes every key
+ok 268 - RedisStore (legacy): clear removes every key
+  ---
+  duration_ms: 6.936458
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): getOrSet loads once on a miss and serves the stored value after
+ok 269 - RedisStore (legacy): getOrSet loads once on a miss and serves the stored value after
+  ---
+  duration_ms: 7.727208
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): size counts live entries
+ok 270 - RedisStore (legacy): size counts live entries
+  ---
+  duration_ms: 5.88275
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): an entry expires after its TTL
+ok 271 - RedisStore (legacy): an entry expires after its TTL
+  ---
+  duration_ms: 66.019584
+  type: 'test'
+  ...
+# Subtest: RedisStore (legacy): inspection, when supported, reports keys without changing them
+ok 272 - RedisStore (legacy): inspection, when supported, reports keys without changing them
+  ---
+  duration_ms: 5.751584
+  type: 'test'
+  ...
+# Subtest: policy lru: an empty policy has no victim
+ok 273 - policy lru: an empty policy has no victim
+  ---
+  duration_ms: 0.208292
+  type: 'test'
+  ...
+# Subtest: policy lru: victims are always live slots, and every slot is evicted exactly once
+ok 274 - policy lru: victims are always live slots, and every slot is evicted exactly once
+  ---
+  duration_ms: 0.228791
+  type: 'test'
+  ...
+# Subtest: policy lru: a removed slot is never chosen, and a reused slot behaves as new
+ok 275 - policy lru: a removed slot is never chosen, and a reused slot behaves as new
+  ---
+  duration_ms: 0.117125
+  type: 'test'
+  ...
+# Subtest: policy lru: peekVictims is bounded, reports live slots and changes nothing
+ok 276 - policy lru: peekVictims is bounded, reports live slots and changes nothing
+  ---
+  duration_ms: 0.21325
+  type: 'test'
+  ...
+# Subtest: policy lru: resize keeps existing state
+ok 277 - policy lru: resize keeps existing state
+  ---
+  duration_ms: 0.203333
+  type: 'test'
+  ...
+# Subtest: policy lru: clear forgets every slot
+ok 278 - policy lru: clear forgets every slot
+  ---
+  duration_ms: 0.083334
+  type: 'test'
+  ...
+# Subtest: policy lru: stats are finite numbers
+ok 279 - policy lru: stats are finite numbers
+  ---
+  duration_ms: 0.095833
+  type: 'test'
+  ...
+# Subtest: policy sieve: an empty policy has no victim
+ok 280 - policy sieve: an empty policy has no victim
+  ---
+  duration_ms: 0.066625
+  type: 'test'
+  ...
+# Subtest: policy sieve: victims are always live slots, and every slot is evicted exactly once
+ok 281 - policy sieve: victims are always live slots, and every slot is evicted exactly once
+  ---
+  duration_ms: 0.119042
+  type: 'test'
+  ...
+# Subtest: policy sieve: a removed slot is never chosen, and a reused slot behaves as new
+ok 282 - policy sieve: a removed slot is never chosen, and a reused slot behaves as new
+  ---
+  duration_ms: 0.054291
+  type: 'test'
+  ...
+# Subtest: policy sieve: peekVictims is bounded, reports live slots and changes nothing
+ok 283 - policy sieve: peekVictims is bounded, reports live slots and changes nothing
+  ---
+  duration_ms: 0.15
+  type: 'test'
+  ...
+# Subtest: policy sieve: resize keeps existing state
+ok 284 - policy sieve: resize keeps existing state
+  ---
+  duration_ms: 0.096875
+  type: 'test'
+  ...
+# Subtest: policy sieve: clear forgets every slot
+ok 285 - policy sieve: clear forgets every slot
+  ---
+  duration_ms: 0.042209
+  type: 'test'
+  ...
+# Subtest: policy sieve: stats are finite numbers
+ok 286 - policy sieve: stats are finite numbers
+  ---
+  duration_ms: 0.061667
+  type: 'test'
+  ...
+# Subtest: policy sieve-k3: an empty policy has no victim
+ok 287 - policy sieve-k3: an empty policy has no victim
+  ---
+  duration_ms: 0.036
+  type: 'test'
+  ...
+# Subtest: policy sieve-k3: victims are always live slots, and every slot is evicted exactly once
+ok 288 - policy sieve-k3: victims are always live slots, and every slot is evicted exactly once
+  ---
+  duration_ms: 0.0715
+  type: 'test'
+  ...
+# Subtest: policy sieve-k3: a removed slot is never chosen, and a reused slot behaves as new
+ok 289 - policy sieve-k3: a removed slot is never chosen, and a reused slot behaves as new
+  ---
+  duration_ms: 0.039833
+  type: 'test'
+  ...
+# Subtest: policy sieve-k3: peekVictims is bounded, reports live slots and changes nothing
+ok 290 - policy sieve-k3: peekVictims is bounded, reports live slots and changes nothing
+  ---
+  duration_ms: 0.107875
+  type: 'test'
+  ...
+# Subtest: policy sieve-k3: resize keeps existing state
+ok 291 - policy sieve-k3: resize keeps existing state
+  ---
+  duration_ms: 0.08775
+  type: 'test'
+  ...
+# Subtest: policy sieve-k3: clear forgets every slot
+ok 292 - policy sieve-k3: clear forgets every slot
+  ---
+  duration_ms: 0.038875
+  type: 'test'
+  ...
+# Subtest: policy sieve-k3: stats are finite numbers
+ok 293 - policy sieve-k3: stats are finite numbers
+  ---
+  duration_ms: 0.041667
+  type: 'test'
+  ...
+# Subtest: policy fifo: an empty policy has no victim
+ok 294 - policy fifo: an empty policy has no victim
+  ---
+  duration_ms: 0.039667
+  type: 'test'
+  ...
+# Subtest: policy fifo: victims are always live slots, and every slot is evicted exactly once
+ok 295 - policy fifo: victims are always live slots, and every slot is evicted exactly once
+  ---
+  duration_ms: 0.08525
+  type: 'test'
+  ...
+# Subtest: policy fifo: a removed slot is never chosen, and a reused slot behaves as new
+ok 296 - policy fifo: a removed slot is never chosen, and a reused slot behaves as new
+  ---
+  duration_ms: 0.037667
+  type: 'test'
+  ...
+# Subtest: policy fifo: peekVictims is bounded, reports live slots and changes nothing
+ok 297 - policy fifo: peekVictims is bounded, reports live slots and changes nothing
+  ---
+  duration_ms: 0.081666
+  type: 'test'
+  ...
+# Subtest: policy fifo: resize keeps existing state
+ok 298 - policy fifo: resize keeps existing state
+  ---
+  duration_ms: 0.056583
+  type: 'test'
+  ...
+# Subtest: policy fifo: clear forgets every slot
+ok 299 - policy fifo: clear forgets every slot
+  ---
+  duration_ms: 0.038708
+  type: 'test'
+  ...
+# Subtest: policy fifo: stats are finite numbers
+ok 300 - policy fifo: stats are finite numbers
+  ---
+  duration_ms: 0.044542
+  type: 'test'
+  ...
+# Subtest: policy s3fifo: an empty policy has no victim
+ok 301 - policy s3fifo: an empty policy has no victim
+  ---
+  duration_ms: 0.080458
+  type: 'test'
+  ...
+# Subtest: policy s3fifo: victims are always live slots, and every slot is evicted exactly once
+ok 302 - policy s3fifo: victims are always live slots, and every slot is evicted exactly once
+  ---
+  duration_ms: 0.419208
+  type: 'test'
+  ...
+# Subtest: policy s3fifo: a removed slot is never chosen, and a reused slot behaves as new
+ok 303 - policy s3fifo: a removed slot is never chosen, and a reused slot behaves as new
+  ---
+  duration_ms: 0.080583
+  type: 'test'
+  ...
+# Subtest: policy s3fifo: peekVictims is bounded, reports live slots and changes nothing
+ok 304 - policy s3fifo: peekVictims is bounded, reports live slots and changes nothing
+  ---
+  duration_ms: 0.224583
+  type: 'test'
+  ...
+# Subtest: policy s3fifo: resize keeps existing state
+ok 305 - policy s3fifo: resize keeps existing state
+  ---
+  duration_ms: 0.151333
+  type: 'test'
+  ...
+# Subtest: policy s3fifo: clear forgets every slot
+ok 306 - policy s3fifo: clear forgets every slot
+  ---
+  duration_ms: 0.053167
+  type: 'test'
+  ...
+# Subtest: policy s3fifo: stats are finite numbers
+ok 307 - policy s3fifo: stats are finite numbers
+  ---
+  duration_ms: 0.082334
+  type: 'test'
+  ...
+# Subtest: BroadcastEventBus: a delete event reaches the other bus intact
+ok 308 - BroadcastEventBus: a delete event reaches the other bus intact
+  ---
+  duration_ms: 0.440708
+  type: 'test'
+  ...
+# Subtest: BroadcastEventBus: a pattern event reaches the other bus intact
+ok 309 - BroadcastEventBus: a pattern event reaches the other bus intact
+  ---
+  duration_ms: 0.14775
+  type: 'test'
+  ...
+# Subtest: BroadcastEventBus: disconnect can be called twice
+ok 310 - BroadcastEventBus: disconnect can be called twice
+  ---
+  duration_ms: 0.060875
+  type: 'test'
+  ...
+# Subtest: RedisEventBus: a delete event reaches the other bus intact
+ok 311 - RedisEventBus: a delete event reaches the other bus intact
+  ---
+  duration_ms: 15.223084
+  type: 'test'
+  ...
+# Subtest: RedisEventBus: a pattern event reaches the other bus intact
+ok 312 - RedisEventBus: a pattern event reaches the other bus intact
+  ---
+  duration_ms: 5.960667
+  type: 'test'
+  ...
+# Subtest: RedisEventBus: disconnect can be called twice
+ok 313 - RedisEventBus: disconnect can be called twice
+  ---
+  duration_ms: 3.688125
+  type: 'test'
+  ...
+# Subtest: core on memory storage: values, expiry, locks, conditional delete
+ok 314 - core on memory storage: values, expiry, locks, conditional delete
+  ---
+  duration_ms: 3.979708
+  type: 'test'
+  ...
+# Subtest: core on memory storage: counters keep their window; expired windows restart
+ok 315 - core on memory storage: counters keep their window; expired windows restart
+  ---
+  duration_ms: 58.553292
+  type: 'test'
+  ...
+# Subtest: core on memory storage: expired keys are purged in batches
+ok 316 - core on memory storage: expired keys are purged in batches
+  ---
+  duration_ms: 0.605875
+  type: 'test'
+  ...
+# Subtest: core on sqlite storage: values, expiry, locks, conditional delete
+ok 317 - core on sqlite storage: values, expiry, locks, conditional delete
+  ---
+  duration_ms: 5.783541
+  type: 'test'
+  ...
+# Subtest: core on sqlite storage: counters keep their window; expired windows restart
+ok 318 - core on sqlite storage: counters keep their window; expired windows restart
+  ---
+  duration_ms: 0.550833
+  type: 'test'
+  ...
+# Subtest: core on sqlite storage: expired keys are purged in batches
+ok 319 - core on sqlite storage: expired keys are purged in batches
+  ---
+  duration_ms: 0.796166
+  type: 'test'
+  ...
+# Subtest: SQLite storage persists: a new core over the same database sees the keys
+ok 320 - SQLite storage persists: a new core over the same database sees the keys
+  ---
+  duration_ms: 0.388584
+  type: 'test'
+  ...
+# Subtest: cache tier: LRU by bytes, TTL, pattern deletes (no line terminators), sizes
+ok 321 - cache tier: LRU by bytes, TTL, pattern deletes (no line terminators), sizes
+  ---
+  duration_ms: 0.580125
+  type: 'test'
+  ...
+# Subtest: Durable Object handler: RPC allow-list, cleanup alarm planned once, alarm purges and stops
+ok 322 - Durable Object handler: RPC allow-list, cleanup alarm planned once, alarm purges and stops
+  ---
+  duration_ms: 7.061542
+  type: 'test'
+  ...
+# Subtest: Durable Object coordination: keys spread over shards, grouped calls, fan-out, read retry only
+ok 323 - Durable Object coordination: keys spread over shards, grouped calls, fan-out, read retry only
+  ---
+  duration_ms: 2.402
+  type: 'test'
+  ...
+# Subtest: fixed-window rate limit: shared by instances, resets with the window
+ok 324 - fixed-window rate limit: shared by instances, resets with the window
+  ---
+  duration_ms: 0.376833
+  type: 'test'
+  ...
+# Subtest: two caches sharing a RemoteCacheStore L2 and a BroadcastEventBus: fills and deletes reach both
+ok 325 - two caches sharing a RemoteCacheStore L2 and a BroadcastEventBus: fills and deletes reach both
+  ---
+  duration_ms: 24.761625
+  type: 'test'
+  ...
+# Subtest: the coordination entry point loads no Redis, NATS, RabbitMQ or native codec code (ESM and CommonJS)
+ok 326 - the coordination entry point loads no Redis, NATS, RabbitMQ or native codec code (ESM and CommonJS)
+  ---
+  duration_ms: 152.565833
+  type: 'test'
+  ...
+# Subtest: MongoDB coordination: atomic locks and counters under concurrency, expiry, conditional delete
+ok 327 - MongoDB coordination: atomic locks and counters under concurrency, expiry, conditional delete
+  ---
+  duration_ms: 942.160417
+  type: 'test'
+  ...
+# Subtest: MongoDB change-stream bus: other instances receive events, not the sender; standalone servers stay off
+ok 328 - MongoDB change-stream bus: other instances receive events, not the sender; standalone servers stay off
+  ---
+  duration_ms: 1613.995875
+  type: 'test'
+  ...
+# Subtest: broadcast events keep every field a set event carries (dates, binary, 64-bit integers, nesting)
+ok 329 - broadcast events keep every field a set event carries (dates, binary, 64-bit integers, nesting)
+  ---
+  duration_ms: 0.709958
+  type: 'test'
+  ...
+# Subtest: strict decode distinguishes malformed records from cached null
+ok 330 - strict decode distinguishes malformed records from cached null
+  ---
+  duration_ms: 1.812666
+  type: 'test'
+  ...
+# Subtest: strict readers reject malformed UTF-8 while public legacy defaults remain compatible
+ok 331 - strict readers reject malformed UTF-8 while public legacy defaults remain compatible
+  ---
+  duration_ms: 2.434292
+  type: 'test'
+  ...
+# Subtest: L1 rejects corrupt wire UTF-8 rather than returning replacement data
+ok 332 - L1 rejects corrupt wire UTF-8 rather than returning replacement data
+  ---
+  duration_ms: 3.682708
+  type: 'test'
+  ...
+# Subtest: explicit exported decode limits preserve unbounded-default compatibility
+ok 333 - explicit exported decode limits preserve unbounded-default compatibility
+  ---
+  duration_ms: 1.31325
+  type: 'test'
+  ...
+# Subtest: raw JSON and MessagePack honor encoded and expanded byte limits
+ok 334 - raw JSON and MessagePack honor encoded and expanded byte limits
+  ---
+  duration_ms: 0.3995
+  type: 'test'
+  ...
+# Subtest: gzip output cap prevents expanded output from becoming a cache hit
+ok 335 - gzip output cap prevents expanded output from becoming a cache hit
+  ---
+  duration_ms: 1.497542
+  type: 'test'
+  ...
+# Subtest: native length-prefixed codecs reject oversized advertised output
+ok 336 - native length-prefixed codecs reject oversized advertised output
+  ---
+  duration_ms: 0.203666
+  type: 'test'
+  ...
+# Subtest: every installed compressed codec enforces explicit expanded output limits
+ok 337 - every installed compressed codec enforces explicit expanded output limits
+  ---
+  duration_ms: 2.037333
+  type: 'test'
+  ...
+# Subtest: explicit string limits reject before allocating a UTF-8 buffer
+ok 338 - explicit string limits reject before allocating a UTF-8 buffer
+  ---
+  duration_ms: 0.160125
+  type: 'test'
+  ...
+# Subtest: a tiny MessagePack header cannot allocate an advertised large array
+ok 339 - a tiny MessagePack header cannot allocate an advertised large array
+  ---
+  duration_ms: 0.196583
+  type: 'test'
+  ...
+# Subtest: strict depth, per-collection and aggregate-value budgets bound parser work
+ok 340 - strict depth, per-collection and aggregate-value budgets bound parser work
+  ---
+  duration_ms: 0.667458
+  type: 'test'
+  ...
+# Subtest: known emitted MessagePack extensions keep their legacy round-trip values
+ok 341 - known emitted MessagePack extensions keep their legacy round-trip values
+  ---
+  duration_ms: 2.823792
+  type: 'test'
+  ...
+# Subtest: foreign record/reference/bundled extensions become reloadable misses
+ok 342 - foreign record/reference/bundled extensions become reloadable misses
+  ---
+  duration_ms: 0.116959
+  type: 'test'
+  ...
+# Subtest: portable raw and gzip records enforce the configured decoded cap
+ok 343 - portable raw and gzip records enforce the configured decoded cap
+  ---
+  duration_ms: 9.195958
+  type: 'test'
+  ...
+# Subtest: invalid decode limits fail at configuration boundaries
+ok 344 - invalid decode limits fail at configuration boundaries
+  ---
+  duration_ms: 0.397417
+  type: 'test'
+  ...
+# Subtest: L1 uses configured strict limits and cleans up rejected decoded records
+ok 345 - L1 uses configured strict limits and cleans up rejected decoded records
+  ---
+  duration_ms: 0.89675
+  type: 'test'
+  ...
+# Subtest: Redis lock renewal only extends a live lock owned by the supplied token
+ok 346 - Redis lock renewal only extends a live lock owned by the supplied token
+  ---
+  duration_ms: 287.619667
+  type: 'test'
+  ...
+# Subtest: real Redis expiry herd shares one load without lock configuration
+ok 347 - real Redis expiry herd shares one load without lock configuration
+  ---
+  duration_ms: 2231.462542
+  type: 'test'
+  ...
+# Subtest: real Redis renews a slow loader beyond its original lease
+ok 348 - real Redis renews a slow loader beyond its original lease
+  ---
+  duration_ms: 469.854208
+  type: 'test'
+  ...
+# Subtest: default getOrSet shares a refresh after expiry even when it exceeds the old two-second wait
+ok 349 - default getOrSet shares a refresh after expiry even when it exceeds the old two-second wait
+  ---
+  duration_ms: 2220.062416
+  type: 'test'
+  ...
+# Subtest: expiry in L1 alone refills from L2 without invoking the loader
+ok 350 - expiry in L1 alone refills from L2 without invoking the loader
+  ---
+  duration_ms: 27.749458
+  type: 'test'
+  ...
+# Subtest: slow loads renew their lease automatically and release it after completion
+ok 351 - slow loads renew their lease automatically and release it after completion
+  ---
+  duration_ms: 593.749541
+  type: 'test'
+  ...
+# Subtest: contention timeout rejects without running the loader and exposes an exported error
+ok 352 - contention timeout rejects without running the loader and exposes an exported error
+  ---
+  duration_ms: 34.300167
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'hot',
+#   error: Error: origin failed
+#       at TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/distributed-lock.test.js:160:17)
+#       at async Test.run (node:internal/test_runner/test:1409:7)
+#       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+# }
+# Subtest: contention timeout serves eligible stale data without refreshing its expiry
+ok 353 - contention timeout serves eligible stale data without refreshing its expiry
+  ---
+  duration_ms: 51.108375
+  type: 'test'
+  ...
+# Subtest: the old unlocked fallback remains an explicit per-call opt-in
+ok 354 - the old unlocked fallback remains an explicit per-call opt-in
+  ---
+  duration_ms: 1.179625
+  type: 'test'
+  ...
+# Subtest: waiters retry a released lock after the original loader fails
+ok 355 - waiters retry a released lock after the original loader fails
+  ---
+  duration_ms: 1.919875
+  type: 'test'
+  ...
+# [ERROR] l2 cache operation failed open {
+#   operation: 'acquireLock',
+#   key: 'hot',
+#   state: 'closed',
+#   error: Error: Redis unavailable
+#       at l2.acquireLock (file:///Users/apple/Desktop/LazyLayers/test/distributed-lock.test.js:188:11)
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:1930:76
+#       at boundedCall (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2146:44)
+# }
+# Subtest: waiters can take over an expired lock left by a crashed owner
+ok 356 - waiters can take over an expired lock left by a crashed owner
+  ---
+  duration_ms: 51.987042
+  type: 'test'
+  ...
+# Subtest: acquisition rechecks the cache to avoid loading a result published after the original miss
+ok 357 - acquisition rechecks the cache to avoid loading a result published after the original miss
+  ---
+  duration_ms: 1.217875
+  type: 'test'
+  ...
+# Subtest: initial Redis lock failure preserves fail-open behavior
+ok 358 - initial Redis lock failure preserves fail-open behavior
+  ---
+  duration_ms: 1.490459
+  type: 'test'
+  ...
+# [ERROR] l2 cache operation failed open {
+#   operation: 'acquireLock',
+#   key: 'hot',
+#   state: 'closed',
+#   error: Error: Redis unavailable
+#       at l2.acquireLock (file:///Users/apple/Desktop/LazyLayers/test/distributed-lock.test.js:199:11)
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:1930:76
+#       at boundedCall (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2146:44)
+# }
+# [ERROR] l2 cache operation failed open {
+#   operation: 'acquireLock',
+#   key: 'hot',
+#   state: 'closed',
+#   error: Error: Redis unavailable
+#       at l2.acquireLock (file:///Users/apple/Desktop/LazyLayers/test/distributed-lock.test.js:199:11)
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:1930:76
+#       at boundedCall (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2146:44)
+# }
+# [ERROR] l2 cache operation failed open {
+#   operation: 'acquireLock',
+#   key: 'hot',
+#   state: 'closed',
+#   error: Error: Redis unavailable
+#       at l2.acquireLock (file:///Users/apple/Desktop/LazyLayers/test/distributed-lock.test.js:199:11)
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:1930:76
+#       at boundedCall (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2146:44)
+# }
+# [ERROR] l2 cache operation failed open {
+#   operation: 'acquireLock',
+#   key: 'hot',
+#   state: 'closed',
+#   error: Error: Redis unavailable
+#       at l2.acquireLock (file:///Users/apple/Desktop/LazyLayers/test/distributed-lock.test.js:199:11)
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:1930:76
+#       at boundedCall (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2146:44)
+# }
+# Subtest: Redis errors after observed contention do not bypass the known owner
+ok 359 - Redis errors after observed contention do not bypass the known owner
+  ---
+  duration_ms: 31.321584
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'hot',
+#   error: DistributedLockLostError: Lost the distributed cache lock for hot
+#       at lose (file:///Users/apple/Desktop/LazyLayers/dist/cache/distributedLock.js:46:17)
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/distributedLock.js:72:21) {
+#     key: 'hot',
+#     code: 'DISTRIBUTED_LOCK_LOST'
+#   }
+# }
+# Subtest: lost ownership aborts the loader and prevents a late result from overwriting the new owner
+ok 360 - lost ownership aborts the loader and prevents a late result from overwriting the new owner
+  ---
+  duration_ms: 44.81125
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'hot',
+#   error: DistributedLockLostError: Lost the distributed cache lock for hot
+#       at Timeout.lose (file:///Users/apple/Desktop/LazyLayers/dist/cache/distributedLock.js:46:17)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     key: 'hot',
+#     code: 'DISTRIBUTED_LOCK_LOST'
+#   }
+# }
+# Subtest: a hung renewal is bounded by the current lease deadline
+ok 361 - a hung renewal is bounded by the current lease deadline
+  ---
+  duration_ms: 62.435541
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'hot',
+#   error: DistributedLockLostError: Lost the distributed cache lock for hot
+#       at Timeout.lose (file:///Users/apple/Desktop/LazyLayers/dist/cache/distributedLock.js:46:17)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     key: 'hot',
+#     code: 'DISTRIBUTED_LOCK_LOST'
+#   }
+# }
+# Subtest: custom stores without renewal remain compatible but cannot publish after their lease expires
+ok 362 - custom stores without renewal remain compatible but cannot publish after their lease expires
+  ---
+  duration_ms: 111.10475
+  type: 'test'
+  ...
+# Subtest: invalid lock timings reject rather than creating an unbounded wait
+ok 363 - invalid lock timings reject rather than creating an unbounded wait
+  ---
+  duration_ms: 1.45175
+  type: 'test'
+  ...
+# [ERROR] l2 cache operation failed open {
+#   operation: 'renewLock',
+#   key: 'hot',
+#   state: 'closed',
+#   error: L2OperationTimeoutError: L2 operation timed out after 2000ms: renewLock
+#       at Timeout._onTimeout (file:///Users/apple/Desktop/LazyLayers/dist/cache/l2OperationGate.js:118:24)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     operation: 'renewLock',
+#     timeoutMs: 2000,
+#     code: 'L2_OPERATION_TIMEOUT'
+#   }
+# }
+# Subtest: local default dedupe survives the former five-second entry lifetime
+ok 364 - local default dedupe survives the former five-second entry lifetime
+  ---
+  duration_ms: 5101.781833
+  type: 'test'
+  ...
+# Subtest: an older completion does not remove a replacement in-flight entry
+ok 365 - an older completion does not remove a replacement in-flight entry
+  ---
+  duration_ms: 12.182042
+  type: 'test'
+  ...
+# Subtest: Live managed setup: production Redis path is ready and closes cleanly
+ok 366 - Live managed setup: production Redis path is ready and closes cleanly
+  ---
+  duration_ms: 81.976708
+  type: 'test'
+  ...
+# Subtest: Live Redis E2E: Real RedisStore & RedisEventBus cross-instance coherence
+ok 367 - Live Redis E2E: Real RedisStore & RedisEventBus cross-instance coherence
+  ---
+  duration_ms: 488.039292
+  type: 'test'
+  ...
+# Subtest: Live Redis E2E: Distributed Lock stampede collapse across independent instances
+ok 368 - Live Redis E2E: Distributed Lock stampede collapse across independent instances
+  ---
+  duration_ms: 113.726209
+  type: 'test'
+  ...
+# Subtest: Live RabbitMQ E2E: Durable fanout and cross-instance invalidation
+ok 369 - Live RabbitMQ E2E: Durable fanout and cross-instance invalidation
+  ---
+  duration_ms: 317.250292
+  type: 'test'
+  ...
+# Subtest: Live NATS E2E: Core fanout and JetStream stream broadcast
+ok 370 - Live NATS E2E: Core fanout and JetStream stream broadcast
+  ---
+  duration_ms: 695.137583
+  type: 'test'
+  ...
+# [lazy-layers-cache] Observability dashboard enabled (mounted handler). It exposes cache contents + live activity and is intended for development/staging. Avoid leaving it on in production. Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.
+# [lazy-layers-cache] Observability dashboard enabled (mounted handler). It exposes cache contents + live activity and is intended for development/staging. Avoid leaving it on in production. Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.
+# [lazy-layers-cache] Observability dashboard enabled (mounted handler). It exposes cache contents + live activity and is intended for development/staging. Avoid leaving it on in production. Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.
+# [lazy-layers-cache] Observability dashboard enabled (mounted handler). It exposes cache contents + live activity and is intended for development/staging. Avoid leaving it on in production. Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.
+# [lazy-layers-cache] Observability dashboard enabled (mounted handler). It exposes cache contents + live activity and is intended for development/staging. Avoid leaving it on in production. Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.
+# Subtest: Live Cluster Monitoring: 5-Node Redis Cluster with Live Observability & Prometheus Monitoring
+ok 371 - Live Cluster Monitoring: 5-Node Redis Cluster with Live Observability & Prometheus Monitoring
+  ---
+  duration_ms: 664.038125
+  type: 'test'
+  ...
+# Subtest: Live Cluster Fanout: 5-Node RabbitMQ & NATS cross-instance invalidation
+ok 372 - Live Cluster Fanout: 5-Node RabbitMQ & NATS cross-instance invalidation
+  ---
+  duration_ms: 1880.432
+  type: 'test'
+  ...
+# Subtest: E2E: 5-Node Cluster concurrent stampede & automatic L1 priming
+ok 373 - E2E: 5-Node Cluster concurrent stampede & automatic L1 priming
+  ---
+  duration_ms: 51.352042
+  type: 'test'
+  ...
+# Subtest: E2E: Per-key generation counters reject out-of-order stale sets
+ok 374 - E2E: Per-key generation counters reject out-of-order stale sets
+  ---
+  duration_ms: 37.54375
+  type: 'test'
+  ...
+# [ERROR] l2 cache operation failed open {
+#   operation: 'get',
+#   key: 'status:1',
+#   state: 'closed',
+#   error: Error: Redis connection lost ECONNREFUSED
+#       at TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/e2e.test.js:476:26)
+#       at async Test.run (node:internal/test_runner/test:1409:7)
+#       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+# }
+# [ERROR] l2 cache operation failed open {
+#   operation: 'get',
+#   key: 'status:2',
+#   state: 'closed',
+#   error: Error: Redis timeout ETIMEDOUT
+#       at TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/e2e.test.js:483:26)
+#       at async Test.run (node:internal/test_runner/test:1409:7)
+#       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+# }
+# [ERROR] l2 cache operation failed open {
+#   operation: 'get',
+#   key: 'status:3',
+#   state: 'closed',
+#   error: Error: Redis down
+#       at TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/e2e.test.js:490:26)
+#       at async Test.run (node:internal/test_runner/test:1409:7)
+#       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+# }
+# Subtest: E2E: Wildcard pattern invalidation clears matching keys across all nodes
+ok 375 - E2E: Wildcard pattern invalidation clears matching keys across all nodes
+  ---
+  duration_ms: 61.543
+  type: 'test'
+  ...
+# Subtest: E2E: Circuit breaker trips on Redis failure, failing open without throwing
+ok 376 - E2E: Circuit breaker trips on Redis failure, failing open without throwing
+  ---
+  duration_ms: 67.216625
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'config:api',
+#   error: LoaderTimeoutError: hard-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'hard-timeout'
+#   }
+# }
+# [lazy-layers-cache] Observability dashboard enabled (mounted handler). It exposes cache contents + live activity and is intended for development/staging. Avoid leaving it on in production. Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.
+# Subtest: E2E: Stale fallback serves previous L1 value when loader times out
+ok 377 - E2E: Stale fallback serves previous L1 value when loader times out
+  ---
+  duration_ms: 115.207042
+  type: 'test'
+  ...
+# Subtest: E2E: Observability handler serves UI, JSON APIs, and Prometheus metrics
+ok 378 - E2E: Observability handler serves UI, JSON APIs, and Prometheus metrics
+  ---
+  duration_ms: 3.363084
+  type: 'test'
+  ...
+# Subtest: E2E: Serializer size-tiering and 100% roundtrip fidelity across types
+ok 379 - E2E: Serializer size-tiering and 100% roundtrip fidelity across types
+  ---
+  duration_ms: 4.535541
+  type: 'test'
+  ...
+# Subtest: a hit after the early-refresh point serves the cached value and reloads it once
+ok 380 - a hit after the early-refresh point serves the cached value and reloads it once
+  ---
+  duration_ms: 181.935833
+  type: 'test'
+  ...
+# Subtest: concurrent hits start one refresh, and none of them waits for it
+ok 381 - concurrent hits start one refresh, and none of them waits for it
+  ---
+  duration_ms: 257.002375
+  type: 'test'
+  ...
+# Subtest: a failed refresh keeps the value and waits until halfway to expiry before retrying
+ok 382 - a failed refresh keeps the value and waits until halfway to expiry before retrying
+  ---
+  duration_ms: 342.001416
+  type: 'test'
+  ...
+# Subtest: with an L2, the lifetime is the L2 TTL, and a value read back from L2 keeps its age
+ok 383 - with an L2, the lifetime is the L2 TTL, and a value read back from L2 keeps its age
+  ---
+  duration_ms: 561.166208
+  type: 'test'
+  ...
+# Subtest: a delete during a refresh is not undone by it
+ok 384 - a delete during a refresh is not undone by it
+  ---
+  duration_ms: 206.004708
+  type: 'test'
+  ...
+# Subtest: get() never refreshes, and a cache without earlyRefresh never reloads early
+ok 385 - get() never refreshes, and a cache without earlyRefresh never reloads early
+  ---
+  duration_ms: 153.6
+  type: 'test'
+  ...
+# Subtest: earlyRefresh must be a fraction between 0 and 1
+ok 386 - earlyRefresh must be a fraction between 0 and 1
+  ---
+  duration_ms: 1.960125
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips string
+ok 387 - MemoryStore round-trips string
+  ---
+  duration_ms: 2.62575
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips empty string
+ok 388 - MemoryStore round-trips empty string
+  ---
+  duration_ms: 0.221709
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips number
+ok 389 - MemoryStore round-trips number
+  ---
+  duration_ms: 0.167541
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips zero
+ok 390 - MemoryStore round-trips zero
+  ---
+  duration_ms: 0.144417
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips false
+ok 391 - MemoryStore round-trips false
+  ---
+  duration_ms: 0.13625
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips null
+ok 392 - MemoryStore round-trips null
+  ---
+  duration_ms: 0.138792
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips object
+ok 393 - MemoryStore round-trips object
+  ---
+  duration_ms: 0.588791
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips array
+ok 394 - MemoryStore round-trips array
+  ---
+  duration_ms: 0.233666
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips date string
+ok 395 - MemoryStore round-trips date string
+  ---
+  duration_ms: 0.177583
+  type: 'test'
+  ...
+# Subtest: MemoryStore round-trips large payload
+ok 396 - MemoryStore round-trips large payload
+  ---
+  duration_ms: 0.451292
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles *
+ok 397 - MemoryStore deleteByPattern handles *
+  ---
+  duration_ms: 0.477167
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles user:*
+ok 398 - MemoryStore deleteByPattern handles user:*
+  ---
+  duration_ms: 0.2435
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles *:1
+ok 399 - MemoryStore deleteByPattern handles *:1
+  ---
+  duration_ms: 0.150625
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles user:?
+ok 400 - MemoryStore deleteByPattern handles user:?
+  ---
+  duration_ms: 0.115
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles literal.+
+ok 401 - MemoryStore deleteByPattern handles literal.+
+  ---
+  duration_ms: 0.096917
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles prefix*suffix
+ok 402 - MemoryStore deleteByPattern handles prefix*suffix
+  ---
+  duration_ms: 0.154292
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles no-match:*
+ok 403 - MemoryStore deleteByPattern handles no-match:*
+  ---
+  duration_ms: 0.136959
+  type: 'test'
+  ...
+# Subtest: MemoryStore deleteByPattern handles order:*
+ok 404 - MemoryStore deleteByPattern handles order:*
+  ---
+  duration_ms: 0.125208
+  type: 'test'
+  ...
+# Subtest: MemoryStore keeps newest 1 entries
+ok 405 - MemoryStore keeps newest 1 entries
+  ---
+  duration_ms: 0.389583
+  type: 'test'
+  ...
+# Subtest: MemoryStore keeps newest 2 entries
+ok 406 - MemoryStore keeps newest 2 entries
+  ---
+  duration_ms: 0.113542
+  type: 'test'
+  ...
+# Subtest: MemoryStore keeps newest 3 entries
+ok 407 - MemoryStore keeps newest 3 entries
+  ---
+  duration_ms: 0.102542
+  type: 'test'
+  ...
+# Subtest: MemoryStore keeps newest 5 entries
+ok 408 - MemoryStore keeps newest 5 entries
+  ---
+  duration_ms: 0.067875
+  type: 'test'
+  ...
+# Subtest: MemoryStore per-call ttl overrides constructor ttl
+ok 409 - MemoryStore per-call ttl overrides constructor ttl
+  ---
+  duration_ms: 15.453958
+  type: 'test'
+  ...
+# Subtest: MemoryStore level ttl overrides constructor ttl
+ok 410 - MemoryStore level ttl overrides constructor ttl
+  ---
+  duration_ms: 15.354542
+  type: 'test'
+  ...
+# Subtest: MemoryStore default ttl keeps fresh values
+ok 411 - MemoryStore default ttl keeps fresh values
+  ---
+  duration_ms: 0.28
+  type: 'test'
+  ...
+# Subtest: MemoryStore delete only removes one key
+ok 412 - MemoryStore delete only removes one key
+  ---
+  duration_ms: 0.15125
+  type: 'test'
+  ...
+# Subtest: MemoryStore clear removes all keys
+ok 413 - MemoryStore clear removes all keys
+  ---
+  duration_ms: 0.147
+  type: 'test'
+  ...
+# Subtest: MemoryStore getOrSet does not store undefined
+ok 414 - MemoryStore getOrSet does not store undefined
+  ---
+  duration_ms: 0.087666
+  type: 'test'
+  ...
+# Subtest: MemoryStore getOrSet reuses cached value
+ok 415 - MemoryStore getOrSet reuses cached value
+  ---
+  duration_ms: 0.087417
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache layer mode emits levels for default L1
+ok 416 - LazyLayersCache layer mode emits levels for default L1
+  ---
+  duration_ms: 2.142417
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache layer mode emits levels for explicit L2 off
+ok 417 - LazyLayersCache layer mode emits levels for explicit L2 off
+  ---
+  duration_ms: 0.259375
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache layer mode emits levels for L2 only
+ok 418 - LazyLayersCache layer mode emits levels for L2 only
+  ---
+  duration_ms: 1.095208
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache layer mode emits levels for L1 plus L2
+ok 419 - LazyLayersCache layer mode emits levels for L1 plus L2
+  ---
+  duration_ms: 0.343917
+  type: 'test'
+  ...
+# Subtest: LazyLayersCache layer mode emits levels for no layers
+ok 420 - LazyLayersCache layer mode emits levels for no layers
+  ---
+  duration_ms: 0.241458
+  type: 'test'
+  ...
+# Subtest: HybridCache promotes L2 hit into L1
+ok 421 - HybridCache promotes L2 hit into L1
+  ---
+  duration_ms: 2.082458
+  type: 'test'
+  ...
+# Subtest: HybridCache with L1 disabled does not promote L2 hits
+ok 422 - HybridCache with L1 disabled does not promote L2 hits
+  ---
+  duration_ms: 0.403334
+  type: 'test'
+  ...
+# Subtest: HybridCache has checks L2 when L1 misses
+ok 423 - HybridCache has checks L2 when L1 misses
+  ---
+  duration_ms: 0.242375
+  type: 'test'
+  ...
+# Subtest: HybridCache delete removes L1 and L2
+ok 424 - HybridCache delete removes L1 and L2
+  ---
+  duration_ms: 0.643583
+  type: 'test'
+  ...
+# Subtest: HybridCache clear removes matching data from both layers
+ok 425 - HybridCache clear removes matching data from both layers
+  ---
+  duration_ms: 0.431458
+  type: 'test'
+  ...
+# Subtest: HybridCache deleteByPattern keeps unrelated keys
+ok 426 - HybridCache deleteByPattern keeps unrelated keys
+  ---
+  duration_ms: 0.369875
+  type: 'test'
+  ...
+# Subtest: HybridCache per-call ttl applies to getOrSet writes
+ok 427 - HybridCache per-call ttl applies to getOrSet writes
+  ---
+  duration_ms: 18.414083
+  type: 'test'
+  ...
+# Subtest: HybridCache inflight disabled runs concurrent loaders
+ok 428 - HybridCache inflight disabled runs concurrent loaders
+  ---
+  duration_ms: 7.198833
+  type: 'test'
+  ...
+# Subtest: HybridCache expired inflight starts a new loader
+ok 429 - HybridCache expired inflight starts a new loader
+  ---
+  duration_ms: 7.318042
+  type: 'test'
+  ...
+# Subtest: HybridCache negative cache can be disabled per instance
+ok 430 - HybridCache negative cache can be disabled per instance
+  ---
+  duration_ms: 0.536417
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'error',
+#   error: Error: loader failed
+#       at file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:677:13
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2306:20
+# }
+# Subtest: HybridCache negative cache expires
+ok 431 - HybridCache negative cache expires
+  ---
+  duration_ms: 18.071666
+  type: 'test'
+  ...
+# Subtest: HybridCache negative cache maxEntries evicts oldest miss
+ok 432 - HybridCache negative cache maxEntries evicts oldest miss
+  ---
+  duration_ms: 0.486042
+  type: 'test'
+  ...
+# Subtest: HybridCache delete clears negative cache for key
+ok 433 - HybridCache delete clears negative cache for key
+  ---
+  duration_ms: 0.292791
+  type: 'test'
+  ...
+# Subtest: HybridCache deleteByPattern clears matching negative entries
+ok 434 - HybridCache deleteByPattern clears matching negative entries
+  ---
+  duration_ms: 0.246541
+  type: 'test'
+  ...
+# Subtest: HybridCache loader error throws without failSafe
+ok 435 - HybridCache loader error throws without failSafe
+  ---
+  duration_ms: 1.074833
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'profile',
+#   error: Error: db down
+#       at file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:695:13
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2306:20
+# }
+# Subtest: HybridCache stale entry expires after failSafe ttl
+ok 436 - HybridCache stale entry expires after failSafe ttl
+  ---
+  duration_ms: 21.108959
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'slow',
+#   error: LoaderTimeoutError: hard-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'hard-timeout'
+#   }
+# }
+# Subtest: HybridCache hard timeout rejects without stale
+ok 437 - HybridCache hard timeout rejects without stale
+  ---
+  duration_ms: 6.380958
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'slow',
+#   error: LoaderTimeoutError: hard-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'hard-timeout'
+#   }
+# }
+# Subtest: HybridCache hard timeout returns stale when failSafe has stale
+ok 438 - HybridCache hard timeout returns stale when failSafe has stale
+  ---
+  duration_ms: 22.120166
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'signal',
+#   error: LoaderTimeoutError: hard-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'hard-timeout'
+#   }
+# }
+# [ERROR] cache event handler failed {
+#   event: 'set',
+#   error: Error: metrics down
+#       at HybridCache.events (file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:754:15)
+#       at HybridCache.emit (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2781:17)
+#       at HybridCache.finishWrite (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:568:18)
+#       at HybridCache.writeValue (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:526:25)
+#       at HybridCache.set (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:471:20)
+#       at TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:759:15)
+#       at Test.runInAsyncScope (node:async_hooks:227:14)
+#       at Test.run (node:internal/test_runner/test:1402:25)
+#       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+#       at Test.postRun (node:internal/test_runner/test:1542:19)
+# }
+# [ERROR] cache event handler failed {
+#   event: 'hit',
+#   error: Error: metrics down
+#       at HybridCache.events (file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:754:15)
+#       at HybridCache.emit (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2781:17)
+#       at HybridCache.recordL1Hit (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:668:18)
+#       at HybridCache.readKey (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:594:26)
+#       at HybridCache.get (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:575:21)
+#       at TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:761:28)
+#       at async Test.run (node:internal/test_runner/test:1409:7)
+#       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+# }
+# Subtest: HybridCache loader receives abort signal
+ok 439 - HybridCache loader receives abort signal
+  ---
+  duration_ms: 5.977
+  type: 'test'
+  ...
+# Subtest: HybridCache event handler errors do not break operations
+ok 440 - HybridCache event handler errors do not break operations
+  ---
+  duration_ms: 0.747708
+  type: 'test'
+  ...
+# Subtest: HybridCache ignores invalidation events from same source
+ok 441 - HybridCache ignores invalidation events from same source
+  ---
+  duration_ms: 0.848875
+  type: 'test'
+  ...
+# Subtest: HybridCache applies remote delete invalidation
+ok 442 - HybridCache applies remote delete invalidation
+  ---
+  duration_ms: 1.814709
+  type: 'test'
+  ...
+# Subtest: HybridCache applies remote pattern invalidation
+ok 443 - HybridCache applies remote pattern invalidation
+  ---
+  duration_ms: 1.760208
+  type: 'test'
+  ...
+# [ERROR] event-bus publish failed open {
+#   type: 'del',
+#   state: 'open',
+#   error: Error: bus down
+#       at Object.publish (file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:881:13)
+#       at HybridCache.publishInvalidation (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2098:41)
+#       at HybridCache.delete (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:1551:20)
+#       at async TestContext.<anonymous> (file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:892:3)
+#       at async Test.run (node:internal/test_runner/test:1409:7)
+#       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+# }
+# [ERROR] l2 cache operation failed open {
+#   operation: 'set',
+#   key: 'a',
+#   state: 'open',
+#   error: Error: l2 down
+#       at Object.set (file:///Users/apple/Desktop/LazyLayers/test/edge-cases.test.js:903:13)
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:549:33
+#       at boundedCall (file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2146:44)
+# }
+# Subtest: HybridCache can skip event subscription
+ok 444 - HybridCache can skip event subscription
+  ---
+  duration_ms: 1.595542
+  type: 'test'
+  ...
+# Subtest: HybridCache publishes delete invalidations
+ok 445 - HybridCache publishes delete invalidations
+  ---
+  duration_ms: 0.252
+  type: 'test'
+  ...
+# Subtest: HybridCache publishes pattern invalidations
+ok 446 - HybridCache publishes pattern invalidations
+  ---
+  duration_ms: 0.147167
+  type: 'test'
+  ...
+# Subtest: HybridCache event bus publish circuit opens after failure
+ok 447 - HybridCache event bus publish circuit opens after failure
+  ---
+  duration_ms: 0.365542
+  type: 'test'
+  ...
+# Subtest: HybridCache L2 circuit emits skipped after opening
+ok 448 - HybridCache L2 circuit emits skipped after opening
+  ---
+  duration_ms: 0.353792
+  type: 'test'
+  ...
+# Subtest: HybridCache versioning leaves old L2 generation unread
+ok 449 - HybridCache versioning leaves old L2 generation unread
+  ---
+  duration_ms: 0.311125
+  type: 'test'
+  ...
+# Subtest: HybridCache clear bumps generation through pattern delete
+ok 450 - HybridCache clear bumps generation through pattern delete
+  ---
+  duration_ms: 0.284458
+  type: 'test'
+  ...
+# Subtest: createCache accepts default generics and stores mixed values at runtime
+ok 451 - createCache accepts default generics and stores mixed values at runtime
+  ---
+  duration_ms: 0.224875
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips string
+ok 452 - RedisStore round-trips string
+  ---
+  duration_ms: 0.779417
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips empty string
+ok 453 - RedisStore round-trips empty string
+  ---
+  duration_ms: 0.099833
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips number
+ok 454 - RedisStore round-trips number
+  ---
+  duration_ms: 0.102834
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips zero
+ok 455 - RedisStore round-trips zero
+  ---
+  duration_ms: 0.094125
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips false
+ok 456 - RedisStore round-trips false
+  ---
+  duration_ms: 0.091208
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips null
+ok 457 - RedisStore round-trips null
+  ---
+  duration_ms: 0.091
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips object
+ok 458 - RedisStore round-trips object
+  ---
+  duration_ms: 0.174084
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips array
+ok 459 - RedisStore round-trips array
+  ---
+  duration_ms: 0.105208
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips date string
+ok 460 - RedisStore round-trips date string
+  ---
+  duration_ms: 0.082084
+  type: 'test'
+  ...
+# Subtest: RedisStore round-trips large payload
+ok 461 - RedisStore round-trips large payload
+  ---
+  duration_ms: 0.288708
+  type: 'test'
+  ...
+# Subtest: RedisStore returns undefined for missing key and removes stale index member
+ok 462 - RedisStore returns undefined for missing key and removes stale index member
+  ---
+  duration_ms: 0.131667
+  type: 'test'
+  ...
+# Subtest: RedisStore per-call ttl overrides constructor ttl
+ok 463 - RedisStore per-call ttl overrides constructor ttl
+  ---
+  duration_ms: 15.337959
+  type: 'test'
+  ...
+# Subtest: RedisStore defaults to native TTL accounting without a namespace index
+ok 464 - RedisStore defaults to native TTL accounting without a namespace index
+  ---
+  duration_ms: 0.745875
+  type: 'test'
+  ...
+# Subtest: RedisStore L2 level ttl overrides global ttl
+ok 465 - RedisStore L2 level ttl overrides global ttl
+  ---
+  duration_ms: 17.336708
+  type: 'test'
+  ...
+# Subtest: RedisStore has uses prefixed key
+ok 466 - RedisStore has uses prefixed key
+  ---
+  duration_ms: 0.151291
+  type: 'test'
+  ...
+# Subtest: RedisStore getOrSet stores loader result
+ok 467 - RedisStore getOrSet stores loader result
+  ---
+  duration_ms: 0.156459
+  type: 'test'
+  ...
+# Subtest: RedisStore getOrSet does not store undefined
+ok 468 - RedisStore getOrSet does not store undefined
+  ---
+  duration_ms: 0.081417
+  type: 'test'
+  ...
+# Subtest: RedisStore indexed deleteByPattern handles user:*
+ok 469 - RedisStore indexed deleteByPattern handles user:*
+  ---
+  duration_ms: 0.753084
+  type: 'test'
+  ...
+# Subtest: RedisStore indexed deleteByPattern handles *:1
+ok 470 - RedisStore indexed deleteByPattern handles *:1
+  ---
+  duration_ms: 0.286375
+  type: 'test'
+  ...
+# Subtest: RedisStore indexed deleteByPattern handles literal.+
+ok 471 - RedisStore indexed deleteByPattern handles literal.+
+  ---
+  duration_ms: 0.195375
+  type: 'test'
+  ...
+# Subtest: RedisStore indexed deleteByPattern handles prefix*suffix
+ok 472 - RedisStore indexed deleteByPattern handles prefix*suffix
+  ---
+  duration_ms: 0.20525
+  type: 'test'
+  ...
+# Subtest: RedisStore indexed deleteByPattern handles *
+ok 473 - RedisStore indexed deleteByPattern handles *
+  ---
+  duration_ms: 0.170375
+  type: 'test'
+  ...
+# Subtest: RedisStore scan deleteByPattern handles user:* without index
+ok 474 - RedisStore scan deleteByPattern handles user:* without index
+  ---
+  duration_ms: 0.195791
+  type: 'test'
+  ...
+# Subtest: RedisStore scan deleteByPattern handles *:1 without index
+ok 475 - RedisStore scan deleteByPattern handles *:1 without index
+  ---
+  duration_ms: 0.127625
+  type: 'test'
+  ...
+# Subtest: RedisStore scan deleteByPattern handles literal.+ without index
+ok 476 - RedisStore scan deleteByPattern handles literal.+ without index
+  ---
+  duration_ms: 0.103791
+  type: 'test'
+  ...
+# Subtest: RedisStore maxEntries trims oldest indexed values
+ok 477 - RedisStore maxEntries trims oldest indexed values
+  ---
+  duration_ms: 2.871917
+  type: 'test'
+  ...
+# Subtest: RedisStore index trim rechecks a candidate before deleting a refreshed value
+ok 478 - RedisStore index trim rechecks a candidate before deleting a refreshed value
+  ---
+  duration_ms: 1.626
+  type: 'test'
+  ...
+# Subtest: RedisStore deleteStrategy del uses DEL path
+ok 479 - RedisStore deleteStrategy del uses DEL path
+  ---
+  duration_ms: 0.154333
+  type: 'test'
+  ...
+# Subtest: RedisStore default deleteStrategy uses UNLINK path
+ok 480 - RedisStore default deleteStrategy uses UNLINK path
+  ---
+  duration_ms: 0.077792
+  type: 'test'
+  ...
+# Subtest: RedisStore clear removes all prefixed keys
+ok 481 - RedisStore clear removes all prefixed keys
+  ---
+  duration_ms: 0.1465
+  type: 'test'
+  ...
+# Subtest: RedisStore size uses index when enabled
+ok 482 - RedisStore size uses index when enabled
+  ---
+  duration_ms: 0.07775
+  type: 'test'
+  ...
+# Subtest: RedisStore size scans keys when index is disabled
+ok 483 - RedisStore size scans keys when index is disabled
+  ---
+  duration_ms: 0.076042
+  type: 'test'
+  ...
+# Subtest: RedisStore acquireLock succeeds once per key
+ok 484 - RedisStore acquireLock succeeds once per key
+  ---
+  duration_ms: 0.083542
+  type: 'test'
+  ...
+# Subtest: RedisStore releaseLock releases matching token only
+ok 485 - RedisStore releaseLock releases matching token only
+  ---
+  duration_ms: 0.14725
+  type: 'test'
+  ...
+# Subtest: RedisStore lock expires by ttl
+ok 486 - RedisStore lock expires by ttl
+  ---
+  duration_ms: 17.066209
+  type: 'test'
+  ...
+# Subtest: RedisEventBus publishes encoded messages
+ok 487 - RedisEventBus publishes encoded messages
+  ---
+  duration_ms: 0.396625
+  type: 'test'
+  ...
+# Subtest: RedisEventBus subscribe ignores duplicate subscribe calls
+ok 488 - RedisEventBus subscribe ignores duplicate subscribe calls
+  ---
+  duration_ms: 0.188375
+  type: 'test'
+  ...
+# Subtest: RedisEventBus processes subscribed messages with bounded handler concurrency
+ok 489 - RedisEventBus processes subscribed messages with bounded handler concurrency
+  ---
+  duration_ms: 11.512958
+  type: 'test'
+  ...
+# Subtest: EventBusRetryQueue caps queued events by default
+ok 490 - EventBusRetryQueue caps queued events by default
+  ---
+  duration_ms: 69.022958
+  type: 'test'
+  ...
+# Subtest: EventBusRetryQueue drops new events when maxSize is zero
+ok 491 - EventBusRetryQueue drops new events when maxSize is zero
+  ---
+  duration_ms: 0.302
+  type: 'test'
+  ...
+# Subtest: set owns input values and get/getEncoded are defensive
+ok 492 - set owns input values and get/getEncoded are defensive
+  ---
+  duration_ms: 3.156459
+  type: 'test'
+  ...
+# Subtest: two stores share cap and close releases all accounting including empty history
+ok 493 - two stores share cap and close releases all accounting including empty history
+  ---
+  duration_ms: 0.643667
+  type: 'test'
+  ...
+# Subtest: oversize candidate does not evict existing hot entry and rejected replacement invalidates old value
+ok 494 - oversize candidate does not evict existing hot entry and rejected replacement invalidates old value
+  ---
+  duration_ms: 1.0155
+  type: 'test'
+  ...
+# Subtest: expiry and explicit deletion release bytes; undefined misses differ from cached null
+ok 495 - expiry and explicit deletion release bytes; undefined misses differ from cached null
+  ---
+  duration_ms: 32.024375
+  type: 'test'
+  ...
+# Subtest: encoded subarray is copied and charges only owned payload plus fixed overhead
+ok 496 - encoded subarray is copied and charges only owned payload plus fixed overhead
+  ---
+  duration_ms: 0.991833
+  type: 'test'
+  ...
+# Subtest: metadata inspection does not decode unknown original size
+ok 497 - metadata inspection does not decode unknown original size
+  ---
+  duration_ms: 0.721125
+  type: 'test'
+  ...
+# Subtest: count limit remains active when byte admission and auto eviction are disabled
+ok 498 - count limit remains active when byte admission and auto eviction are disabled
+  ---
+  duration_ms: 0.679208
+  type: 'test'
+  ...
+# Subtest: concurrent writes never exceed byte ceiling
+ok 499 - concurrent writes never exceed byte ceiling
+  ---
+  duration_ms: 0.9945
+  type: 'test'
+  ...
+# Subtest: default singleton rejects conflicting configuration and can be reset cleanly
+ok 500 - default singleton rejects conflicting configuration and can be reset cleanly
+  ---
+  duration_ms: 0.649167
+  type: 'test'
+  ...
+# Subtest: fail-safe retains one encoded snapshot and releases its shared budget on close
+ok 501 - fail-safe retains one encoded snapshot and releases its shared budget on close
+  ---
+  duration_ms: 22.189625
+  type: 'test'
+  ...
+# Subtest: custom L1 stores can use fail-safe without exposing a memory budget
+ok 502 - custom L1 stores can use fail-safe without exposing a memory budget
+  ---
+  duration_ms: 0.72175
+  type: 'test'
+  ...
+# Subtest: encoded fast path requires the Lazy Layers wire-format marker
+ok 503 - encoded fast path requires the Lazy Layers wire-format marker
+  ---
+  duration_ms: 0.3165
+  type: 'test'
+  ...
+# Subtest: encoded L2 promotion preserves a shorter remaining TTL
+ok 504 - encoded L2 promotion preserves a shorter remaining TTL
+  ---
+  duration_ms: 302.732875
+  type: 'test'
+  ...
+# Subtest: persistent encoded L2 values use the configured L1 TTL instead of one millisecond
+ok 505 - persistent encoded L2 values use the configured L1 TTL instead of one millisecond
+  ---
+  duration_ms: 310.299
+  type: 'test'
+  ...
+# Subtest: redis event bus disconnect leaves the caller's client alone
+ok 506 - redis event bus disconnect leaves the caller's client alone
+  ---
+  duration_ms: 2.68675
+  type: 'test'
+  ...
+# Subtest: redis event bus removes its message listener on disconnect
+ok 507 - redis event bus removes its message listener on disconnect
+  ---
+  duration_ms: 0.242459
+  type: 'test'
+  ...
+# Subtest: redis event bus disconnect is idempotent and survives a dead connection
+ok 508 - redis event bus disconnect is idempotent and survives a dead connection
+  ---
+  duration_ms: 0.18975
+  type: 'test'
+  ...
+# Subtest: redis event bus disconnect before subscribe does not throw
+ok 509 - redis event bus disconnect before subscribe does not throw
+  ---
+  duration_ms: 0.11775
+  type: 'test'
+  ...
+# Subtest: redis event bus delivers decoded messages and ignores garbage
+ok 510 - redis event bus delivers decoded messages and ignores garbage
+  ---
+  duration_ms: 6.536292
+  type: 'test'
+  ...
+# Subtest: redis event bus survives a handler that throws synchronously
+ok 511 - redis event bus survives a handler that throws synchronously
+  ---
+  duration_ms: 0.757125
+  type: 'test'
+  ...
+# Subtest: retry queue does not publish a buffered event twice under concurrent publishes
+ok 512 - retry queue does not publish a buffered event twice under concurrent publishes
+  ---
+  duration_ms: 1.324792
+  type: 'test'
+  ...
+# Subtest: nats core reports unhealthy once its subscription ends
+ok 513 - nats core reports unhealthy once its subscription ends
+  ---
+  duration_ms: 1.015042
+  type: 'test'
+  ...
+# Subtest: nats disconnect is idempotent and does not throw on a dead connection
+ok 514 - nats disconnect is idempotent and does not throw on a dead connection
+  ---
+  duration_ms: 0.378833
+  type: 'test'
+  ...
+# Subtest: nats disconnect does not drain a connection it did not create
+ok 515 - nats disconnect does not drain a connection it did not create
+  ---
+  duration_ms: 0.219333
+  type: 'test'
+  ...
+# Subtest: nats disconnect bounds a subscription drain that never settles
+ok 516 - nats disconnect bounds a subscription drain that never settles
+  ---
+  duration_ms: 1003.441375
+  type: 'test'
+  ...
+# Subtest: rabbitmq disconnect before init does not throw and is idempotent
+ok 517 - rabbitmq disconnect before init does not throw and is idempotent
+  ---
+  duration_ms: 1.11
+  type: 'test'
+  ...
+# Subtest: a failed remote invalidation is retried instead of dropped as a duplicate
+ok 518 - a failed remote invalidation is retried instead of dropped as a duplicate
+  ---
+  duration_ms: 4.271083
+  type: 'test'
+  ...
+# Subtest: a successfully applied invalidation is still deduplicated
+ok 519 - a successfully applied invalidation is still deduplicated
+  ---
+  duration_ms: 0.631375
+  type: 'test'
+  ...
+# Subtest: LRU evicts in the same order as the reference model
+ok 520 - LRU evicts in the same order as the reference model
+  ---
+  duration_ms: 35.793
+  type: 'test'
+  ...
+# Subtest: FIFO evicts in the same order as the reference model
+ok 521 - FIFO evicts in the same order as the reference model
+  ---
+  duration_ms: 27.6445
+  type: 'test'
+  ...
+# Subtest: SIEVE evicts in the same order as the paper pseudocode
+ok 522 - SIEVE evicts in the same order as the paper pseudocode
+  ---
+  duration_ms: 37.139125
+  type: 'test'
+  ...
+# Subtest: SIEVE with a visit counter evicts in the same order as the reference model
+ok 523 - SIEVE with a visit counter evicts in the same order as the reference model
+  ---
+  duration_ms: 84.81025
+  type: 'test'
+  ...
+# Subtest: S3-FIFO evicts in the same order as the reference model
+ok 524 - S3-FIFO evicts in the same order as the reference model
+  ---
+  duration_ms: 175.465791
+  type: 'test'
+  ...
+# Subtest: S3-FIFO admits a returning key straight into its main queue
+ok 525 - S3-FIFO admits a returning key straight into its main queue
+  ---
+  duration_ms: 0.558291
+  type: 'test'
+  ...
+# Subtest: SIEVE keeps a hot key that LRU would lose to a one-time burst
+ok 526 - SIEVE keeps a hot key that LRU would lose to a one-time burst
+  ---
+  duration_ms: 0.330417
+  type: 'test'
+  ...
+# Subtest: SIEVE prefers an expired entry even when it was visited
+ok 527 - SIEVE prefers an expired entry even when it was visited
+  ---
+  duration_ms: 0.342458
+  type: 'test'
+  ...
+# Subtest: SIEVE reports hand walk statistics
+ok 528 - SIEVE reports hand walk statistics
+  ---
+  duration_ms: 0.332541
+  type: 'test'
+  ...
+# Subtest: peekVictims is bounded and does not change eviction order
+ok 529 - peekVictims is bounded and does not change eviction order
+  ---
+  duration_ms: 1.5715
+  type: 'test'
+  ...
+# Subtest: sievePolicy rejects an invalid visit limit
+ok 530 - sievePolicy rejects an invalid visit limit
+  ---
+  duration_ms: 1.0305
+  type: 'test'
+  ...
+# Subtest: policies resolve by name and unknown names fail at configuration time
+ok 531 - policies resolve by name and unknown names fail at configuration time
+  ---
+  duration_ms: 3.39825
+  type: 'test'
+  ...
+# Subtest: a registered policy is selectable by name and names cannot be reused
+ok 532 - a registered policy is selectable by name and names cannot be reused
+  ---
+  duration_ms: 0.580833
+  type: 'test'
+  ...
+# Subtest: MemoryStore follows each policy exactly under a count limit
+ok 533 - MemoryStore follows each policy exactly under a count limit
+  ---
+  duration_ms: 144.617125
+  type: 'test'
+  ...
+# Subtest: MemoryStore reports its policy and keeps the byte ledger exact
+ok 534 - MemoryStore reports its policy and keeps the byte ledger exact
+  ---
+  duration_ms: 12.243041
+  type: 'test'
+  ...
+# Subtest: MemoryStore releases expired entries on later writes without being read
+ok 535 - MemoryStore releases expired entries on later writes without being read
+  ---
+  duration_ms: 23.527916
+  type: 'test'
+  ...
+# Subtest: an overwritten key keeps its value fresh and is counted once
+ok 536 - an overwritten key keeps its value fresh and is counted once
+  ---
+  duration_ms: 1.940709
+  type: 'test'
+  ...
+# Subtest: the memory budget can evict through any policy
+ok 537 - the memory budget can evict through any policy
+  ---
+  duration_ms: 6.446958
+  type: 'test'
+  ...
+# Subtest: matches the array model under random adds and takes
+ok 538 - matches the array model under random adds and takes
+  ---
+  duration_ms: 38.3255
+  type: 'test'
+  ...
+# Subtest: hashes that collide in the table, including 0 and 2^32 - 1, stay distinct
+ok 539 - hashes that collide in the table, including 0 and 2^32 - 1, stay distinct
+  ---
+  duration_ms: 0.20025
+  type: 'test'
+  ...
+# Subtest: taking hashes as fast as they are added does not grow the ring
+ok 540 - taking hashes as fast as they are added does not grow the ring
+  ---
+  duration_ms: 23.166291
+  type: 'test'
+  ...
+# Subtest: at most `limit` hashes are remembered, the oldest forgotten first
+ok 541 - at most `limit` hashes are remembered, the oldest forgotten first
+  ---
+  duration_ms: 0.488292
+  type: 'test'
+  ...
+# Subtest: remote delete is local-only and trust recovers only after subscription acknowledgement
+ok 542 - remote delete is local-only and trust recovers only after subscription acknowledgement
+  ---
+  duration_ms: 8.601584
+  type: 'test'
+  ...
+# Subtest: handler queue counts active encoded bytes and reports overflow
+ok 543 - handler queue counts active encoded bytes and reports overflow
+  ---
+  duration_ms: 1.87625
+  type: 'test'
+  ...
+# Subtest: retry queue bounds retained encoded bytes and exposes drops
+ok 544 - retry queue bounds retained encoded bytes and exposes drops
+  ---
+  duration_ms: 1.097625
+  type: 'test'
+  ...
+# Subtest: encoded mode returns a private copy on every read
+ok 545 - encoded mode returns a private copy on every read
+  ---
+  duration_ms: 9.087666
+  type: 'test'
+  ...
+# Subtest: reference mode returns the stored object itself
+ok 546 - reference mode returns the stored object itself
+  ---
+  duration_ms: 1.758625
+  type: 'test'
+  ...
+# Subtest: reference mode deep-freezes stored values by default outside production
+ok 547 - reference mode deep-freezes stored values by default outside production
+  ---
+  duration_ms: 1.225042
+  type: 'test'
+  ...
+# Subtest: reference mode does not freeze in production unless asked
+ok 548 - reference mode does not freeze in production unless asked
+  ---
+  duration_ms: 2.134334
+  type: 'test'
+  ...
+# Subtest: reference mode charges an estimate, the encoded size, or a custom sizeOf
+ok 549 - reference mode charges an estimate, the encoded size, or a custom sizeOf
+  ---
+  duration_ms: 1.642708
+  type: 'test'
+  ...
+# Subtest: reference mode keeps values encoding cannot represent, unless sizeOf is encoded
+ok 550 - reference mode keeps values encoding cannot represent, unless sizeOf is encoded
+  ---
+  duration_ms: 12.223833
+  type: 'test'
+  ...
+# Subtest: the size estimate is close to the encoded size for typical records
+ok 551 - the size estimate is close to the encoded size for typical records
+  ---
+  duration_ms: 1.432542
+  type: 'test'
+  ...
+# Subtest: reference mode keeps byte accounting exact through replace, delete and clear
+ok 552 - reference mode keeps byte accounting exact through replace, delete and clear
+  ---
+  duration_ms: 5.301
+  type: 'test'
+  ...
+# Subtest: reference mode promotes an L2 hit as an object and serves it without decoding again
+ok 553 - reference mode promotes an L2 hit as an object and serves it without decoding again
+  ---
+  duration_ms: 3.147666
+  type: 'test'
+  ...
+# Subtest: reference mode serves the stored object as a fail-safe value when the loader fails
+ok 554 - reference mode serves the stored object as a fail-safe value when the loader fails
+  ---
+  duration_ms: 45.80825
+  type: 'test'
+  ...
+# Subtest: reference mode inspection reports the value and its estimated size
+ok 555 - reference mode inspection reports the value and its estimated size
+  ---
+  duration_ms: 1.639167
+  type: 'test'
+  ...
+# Subtest: an unknown value mode fails at configuration time
+ok 556 - an unknown value mode fails at configuration time
+  ---
+  duration_ms: 0.211667
+  type: 'test'
+  ...
+# Subtest: peekLocal reads L1 synchronously and never reaches L2
+ok 557 - peekLocal reads L1 synchronously and never reaches L2
+  ---
+  duration_ms: 2.247167
+  type: 'test'
+  ...
+# Subtest: fail-safe snapshots come from L1 as values leave it, never from deletes
+ok 558 - fail-safe snapshots come from L1 as values leave it, never from deletes
+  ---
+  duration_ms: 63.334209
+  type: 'test'
+  ...
+# Subtest: a full byte budget still admits new writes when fail-safe is on
+ok 559 - a full byte budget still admits new writes when fail-safe is on
+  ---
+  duration_ms: 10.940292
+  type: 'test'
+  ...
+# Subtest: L1 and L2 can select independent write codecs without changing reads
+ok 560 - L1 and L2 can select independent write codecs without changing reads
+  ---
+  duration_ms: 11.406625
+  type: 'test'
+  ...
+# Subtest: re-encoding a promotion preserves the source expiry budget
+ok 561 - re-encoding a promotion preserves the source expiry budget
+  ---
+  duration_ms: 4.883416
+  type: 'test'
+  ...
+# Subtest: a waiter wakes on the set broadcast of the load it waits for
+ok 562 - a waiter wakes on the set broadcast of the load it waits for
+  ---
+  duration_ms: 84.34825
+  type: 'test'
+  ...
+# Subtest: a waiter wakes when a tagged load releases the lease
+ok 563 - a waiter wakes when a tagged load releases the lease
+  ---
+  duration_ms: 70.689209
+  type: 'test'
+  ...
+# Subtest: a waiter wakes when a load whose value is not broadcast releases the lease
+ok 564 - a waiter wakes when a load whose value is not broadcast releases the lease
+  ---
+  duration_ms: 68.405834
+  type: 'test'
+  ...
+# Subtest: a waiter wakes when the load it waits for fails, and loads the key itself
+ok 565 - a waiter wakes when the load it waits for fails, and loads the key itself
+  ---
+  duration_ms: 68.328792
+  type: 'test'
+  ...
+# Subtest: a load nobody waited for announces nothing
+ok 566 - a load nobody waited for announces nothing
+  ---
+  duration_ms: 14.603834
+  type: 'test'
+  ...
+# Subtest: without a bus, each poll is a single read-and-acquire
+ok 567 - without a bus, each poll is a single read-and-acquire
+  ---
+  duration_ms: 48.07075
+  type: 'test'
+  ...
+# Subtest: lease announcements are deletes of no keys, which earlier releases accept and ignore
+ok 568 - lease announcements are deletes of no keys, which earlier releases accept and ignore
+  ---
+  duration_ms: 0.333916
+  type: 'test'
+  ...
+# Subtest: a miss costs two round trips: read with lease, then publish with release
+ok 569 - a miss costs two round trips: read with lease, then publish with release
+  ---
+  duration_ms: 9.46725
+  type: 'test'
+  ...
+# Subtest: concurrent misses on two instances load once
+ok 570 - concurrent misses on two instances load once
+  ---
+  duration_ms: 35.657458
+  type: 'test'
+  ...
+# Subtest: a lease taken by the read is released when the read-through serves a stale value instead
+ok 571 - a lease taken by the read is released when the read-through serves a stale value instead
+  ---
+  duration_ms: 49.472042
+  type: 'test'
+  ...
+# Subtest: the legacy key layout keeps separate reads and acquisitions
+ok 572 - the legacy key layout keeps separate reads and acquisitions
+  ---
+  duration_ms: 1.65425
+  type: 'test'
+  ...
+# Subtest: a read whose reply is lost fails open, publishes nothing and gives the lease back
+ok 573 - a read whose reply is lost fails open, publishes nothing and gives the lease back
+  ---
+  duration_ms: 11.790541
+  type: 'test'
+  ...
+# Subtest: a direct L1 has check does constant work regardless of resident entries
+ok 574 - a direct L1 has check does constant work regardless of resident entries
+  ---
+  duration_ms: 21.230083
+  type: 'test'
+  ...
+# Subtest: a queried expired key releases its bytes without purging other entries
+ok 575 - a queried expired key releases its bytes without purging other entries
+  ---
+  duration_ms: 23.551292
+  type: 'test'
+  ...
+# Subtest: a large configured count cannot preallocate storage before byte admission
+ok 576 - a large configured count cannot preallocate storage before byte admission
+  ---
+  duration_ms: 0.748709
+  type: 'test'
+  ...
+# Subtest: closed L1 stores do not invoke serialization hooks or resurrect entries
+ok 577 - closed L1 stores do not invoke serialization hooks or resurrect entries
+  ---
+  duration_ms: 0.445209
+  type: 'test'
+  ...
+# Subtest: expired entries cannot create an unbounded victim-search scan on admission
+ok 578 - expired entries cannot create an unbounded victim-search scan on admission
+  ---
+  duration_ms: 25.27725
+  type: 'test'
+  ...
+# Subtest: corrupt records reload while a legitimate cached null remains a hit
+ok 579 - corrupt records reload while a legitimate cached null remains a hit
+  ---
+  duration_ms: 1.157542
+  type: 'test'
+  ...
+# Subtest: inspection limits constrain actual decode despite forged expanded-size metadata
+ok 580 - inspection limits constrain actual decode despite forged expanded-size metadata
+  ---
+  duration_ms: 1.789
+  type: 'test'
+  ...
+# Subtest: percentage and units resolve against effective runtime capacity
+ok 581 - percentage and units resolve against effective runtime capacity
+  ---
+  duration_ms: 1.550834
+  type: 'test'
+  ...
+# Subtest: nested cgroup limits use the smallest valid constraint
+ok 582 - nested cgroup limits use the smallest valid constraint
+  ---
+  duration_ms: 0.412458
+  type: 'test'
+  ...
+# Subtest: shared ledger never exceeds target and release is idempotently bounded
+ok 583 - shared ledger never exceeds target and release is idempotently bounded
+  ---
+  duration_ms: 0.500125
+  type: 'test'
+  ...
+# Subtest: sustained pressure lowers the target to 90% of what is held, and stops on a client that frees nothing
+ok 584 - sustained pressure lowers the target to 90% of what is held, and stops on a client that frees nothing
+  ---
+  duration_ms: 0.660041
+  type: 'test'
+  ...
+# Subtest: synthetic critical pressure evicts L1 entries and blocks new admissions
+ok 585 - synthetic critical pressure evicts L1 entries and blocks new admissions
+  ---
+  duration_ms: 3.484375
+  type: 'test'
+  ...
+# Subtest: synthetic sustained pressure and recovery use hysteresis instead of flapping
+ok 586 - synthetic sustained pressure and recovery use hysteresis instead of flapping
+  ---
+  duration_ms: 0.481166
+  type: 'test'
+  ...
+# Subtest: synthetic pressure can evict fail-safe snapshots from the shared byte budget
+ok 587 - synthetic pressure can evict fail-safe snapshots from the shared byte budget
+  ---
+  duration_ms: 22.556792
+  type: 'test'
+  ...
+# Subtest: critical pressure serves Redis-like L2 hits without promoting them into L1
+ok 588 - critical pressure serves Redis-like L2 hits without promoting them into L1
+  ---
+  duration_ms: 2.346542
+  type: 'test'
+  ...
+# Subtest: peer priming under pressure removes obsolete L1 state without installing the replacement
+ok 589 - peer priming under pressure removes obsolete L1 state without installing the replacement
+  ---
+  duration_ms: 1.697125
+  type: 'test'
+  ...
+# Subtest: a V8 heap near its limit puts the budget under pressure, and close to it critical
+ok 590 - a V8 heap near its limit puts the budget under pressure, and close to it critical
+  ---
+  duration_ms: 0.433667
+  type: 'test'
+  ...
+# Subtest: maxProcessMemory shrinks the cache as the whole process approaches it
+ok 591 - maxProcessMemory shrinks the cache as the whole process approaches it
+  ---
+  duration_ms: 0.74775
+  type: 'test'
+  ...
+# Subtest: an entry limit above 4 GiB is rejected at configuration time
+ok 592 - an entry limit above 4 GiB is rejected at configuration time
+  ---
+  duration_ms: 0.368542
+  type: 'test'
+  ...
+# Subtest: a value written by one version is read by the other
+ok 593 - a value written by one version is read by the other
+  ---
+  duration_ms: 237.911625
+  type: 'test'
+  ...
+# Subtest: null, numbers, strings and collections survive the trip in both directions
+ok 594 - null, numbers, strings and collections survive the trip in both directions
+  ---
+  duration_ms: 333.05325
+  type: 'test'
+  ...
+# Subtest: a delete on one version removes the value from the other
+ok 595 - a delete on one version removes the value from the other
+  ---
+  duration_ms: 67.856416
+  type: 'test'
+  ...
+# Subtest: a pattern invalidation on one version clears matching keys on the other
+ok 596 - a pattern invalidation on one version clears matching keys on the other
+  ---
+  duration_ms: 112.173833
+  type: 'test'
+  ...
+# Subtest: a load on one version primes the local layer of the other
+ok 597 - a load on one version primes the local layer of the other
+  ---
+  duration_ms: 72.400209
+  type: 'test'
+  ...
+# Subtest: concurrent cold loads across versions run the loader once
+ok 598 - concurrent cold loads across versions run the loader once
+  ---
+  duration_ms: 121.941417
+  type: 'test'
+  ...
+# Subtest: a tagged value written by the new version is a miss for the old one, and its invalidation is harmless there
+ok 599 - a tagged value written by the new version is a miss for the old one, and its invalidation is harmless there
+  ---
+  duration_ms: 71.019584
+  type: 'test'
+  ...
+# Subtest: the histogram buckets observations cumulatively and estimates quantiles
+ok 600 - the histogram buckets observations cumulatively and estimates quantiles
+  ---
+  duration_ms: 1.612875
+  type: 'test'
+  ...
+# Subtest: the collector records loader latency and stale values by reason
+ok 601 - the collector records loader latency and stale values by reason
+  ---
+  duration_ms: 1.729666
+  type: 'test'
+  ...
+# Subtest: a scrape reports L1, memory budget and in-flight gauges without key labels
+ok 602 - a scrape reports L1, memory budget and in-flight gauges without key labels
+  ---
+  duration_ms: 6.716334
+  type: 'test'
+  ...
+# Subtest: stores describe themselves, and custom stores fall back to their class name
+ok 603 - stores describe themselves, and custom stores fall back to their class name
+  ---
+  duration_ms: 0.279792
+  type: 'test'
+  ...
+# Subtest: inspectBuffer labels every available encoding and runtime fallback
+ok 604 - inspectBuffer labels every available encoding and runtime fallback
+  ---
+  duration_ms: 8.710834
+  type: 'test'
+  ...
+# Subtest: collector ring buffer is bounded and overwrites oldest
+ok 605 - collector ring buffer is bounded and overwrites oldest
+  ---
+  duration_ms: 4.503334
+  type: 'test'
+  ...
+# Subtest: collector counters and hit ratio
+ok 606 - collector counters and hit ratio
+  ---
+  duration_ms: 0.521959
+  type: 'test'
+  ...
+# Subtest: collector live subscribe receives events and unsubscribe stops them
+ok 607 - collector live subscribe receives events and unsubscribe stops them
+  ---
+  duration_ms: 0.211458
+  type: 'test'
+  ...
+# Subtest: MemoryStore.inspect: peek does not change eviction order
+ok 608 - MemoryStore.inspect: peek does not change eviction order
+  ---
+  duration_ms: 4.065416
+  type: 'test'
+  ...
+# Subtest: MemoryStore.inspect: match filter, pagination, value truncation
+ok 609 - MemoryStore.inspect: match filter, pagination, value truncation
+  ---
+  duration_ms: 0.841292
+  type: 'test'
+  ...
+# Subtest: resolveObservabilityOptions: defaults, env overrides, precedence
+ok 610 - resolveObservabilityOptions: defaults, env overrides, precedence
+  ---
+  duration_ms: 1.103667
+  type: 'test'
+  ...
+# Subtest: handler: route passthrough, auth, and JSON endpoints
+ok 611 - handler: route passthrough, auth, and JSON endpoints
+  ---
+  duration_ms: 8.821458
+  type: 'test'
+  ...
+# Subtest: handler: a generated token signs the browser in with an HttpOnly cookie
+ok 612 - handler: a generated token signs the browser in with an HttpOnly cookie
+  ---
+  duration_ms: 1.566
+  type: 'test'
+  ...
+# Subtest: cache with observability:true exposes a mountable handler
+ok 613 - cache with observability:true exposes a mountable handler
+  ---
+  duration_ms: 3.509709
+  type: 'test'
+  ...
+# Subtest: cache without observability attaches nothing
+ok 614 - cache without observability attaches nothing
+  ---
+  duration_ms: 0.423791
+  type: 'test'
+  ...
+# Subtest: renderPrometheus emits exposition format with level labels, no key cardinality
+ok 615 - renderPrometheus emits exposition format with level labels, no key cardinality
+  ---
+  duration_ms: 1.315791
+  type: 'test'
+  ...
+# Subtest: prometheus endpoint: 404 when disabled, public scrape when enabled
+ok 616 - prometheus endpoint: 404 when disabled, public scrape when enabled
+  ---
+  duration_ms: 1.309333
+  type: 'test'
+  ...
+# Subtest: telemetry diagnostics channel receives the raw event stream
+ok 617 - telemetry diagnostics channel receives the raw event stream
+  ---
+  duration_ms: 1.079458
+  type: 'test'
+  ...
+# Subtest: the CommonJS root entry loads no optional peer
+ok 618 - the CommonJS root entry loads no optional peer
+  ---
+  duration_ms: 198.354166
+  type: 'test'
+  ...
+# Subtest: the ESM root entry loads no client library for Redis, RabbitMQ or NATS
+ok 619 - the ESM root entry loads no client library for Redis, RabbitMQ or NATS
+  ---
+  duration_ms: 189.91425
+  type: 'test'
+  ...
+# Subtest: a missing optional peer is reported with the package to install
+ok 620 - a missing optional peer is reported with the package to install
+  ---
+  duration_ms: 97.122917
+  type: 'test'
+  ...
+# Subtest: native codecs can be registered synchronously and are found in the background
+ok 621 - native codecs can be registered synchronously and are found in the background
+  ---
+  duration_ms: 0.351375
+  type: 'test'
+  ...
+# Subtest: origin gate bounds distinct misses when inflight tracking is disabled
+ok 622 - origin gate bounds distinct misses when inflight tracking is disabled
+  ---
+  duration_ms: 54.695292
+  type: 'test'
+  ...
+# Subtest: queue timeout rejects with a typed overload and does not start a loader
+ok 623 - queue timeout rejects with a typed overload and does not start a loader
+  ---
+  duration_ms: 1.890834
+  type: 'test'
+  ...
+# Subtest: close rejects queued origin work
+ok 624 - close rejects queued origin work
+  ---
+  duration_ms: 23.040417
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'first',
+#   error: LoaderTimeoutError: hard-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'hard-timeout'
+#   }
+# }
+# Subtest: timed out caller still occupies the origin slot until ignored loader settles
+ok 625 - timed out caller still occupies the origin slot until ignored loader settles
+  ---
+  duration_ms: 42.526125
+  type: 'test'
+  ...
+# (node:16257) [LAZY_LAYERS_MAX_MEMORY] LazyLayersWarning: maxMemory resolves to 1000000 bytes, more than 75% of the 1000000 bytes this process can use; the cache will hold at most 750000 bytes.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a maxMemory above 75% of effective memory is lowered, with one warning
+ok 626 - a maxMemory above 75% of effective memory is lowered, with one warning
+  ---
+  duration_ms: 5.83875
+  type: 'test'
+  ...
+# (node:16257) [LAZY_LAYERS_MANY_CACHES] LazyLayersWarning: More than 1000 caches share one memory budget. Create caches once and reuse them, and call close() on caches you no longer need.
+# Subtest: pressure reclaims everything above the target, in slices that yield to the event loop
+ok 627 - pressure reclaims everything above the target, in slices that yield to the event loop
+  ---
+  duration_ms: 7.700125
+  type: 'test'
+  ...
+# Subtest: fail-safe snapshots, in tier 0, give up memory before live entries
+ok 628 - fail-safe snapshots, in tier 0, give up memory before live entries
+  ---
+  duration_ms: 0.817916
+  type: 'test'
+  ...
+# Subtest: pressure shrinks a cache that is far below its cap
+ok 629 - pressure shrinks a cache that is far below its cap
+  ---
+  duration_ms: 0.414917
+  type: 'test'
+  ...
+# Subtest: writes check the V8 heap between samples, and sampling starts until memory is normal
+ok 630 - writes check the V8 heap between samples, and sampling starts until memory is normal
+  ---
+  duration_ms: 2.417
+  type: 'test'
+  ...
+# Subtest: without maxProcessMemory, writes still check RSS against the memory the process can use
+ok 631 - without maxProcessMemory, writes still check RSS against the memory the process can use
+  ---
+  duration_ms: 1.694542
+  type: 'test'
+  ...
+# Subtest: under pressure, new writes are stored by evicting older entries; critical memory refuses them
+ok 632 - under pressure, new writes are stored by evicting older entries; critical memory refuses them
+  ---
+  duration_ms: 6.231125
+  type: 'test'
+  ...
+# Subtest: stores configured the same way share the process-wide budget
+ok 633 - stores configured the same way share the process-wide budget
+  ---
+  duration_ms: 2.053916
+  type: 'test'
+  ...
+# Subtest: more than 1,000 caches on one budget produce a warning about unclosed caches
+ok 634 - more than 1,000 caches on one budget produce a warning about unclosed caches
+  ---
+  duration_ms: 1.829916
+  type: 'test'
+  ...
+# Subtest: bounded discovery reports advertised and unavailable commands without CONFIG
+ok 635 - bounded discovery reports advertised and unavailable commands without CONFIG
+  ---
+  duration_ms: 3.397584
+  type: 'test'
+  ...
+# Subtest: command discovery is hard bounded and exposes its limits
+ok 636 - command discovery is hard bounded and exposes its limits
+  ---
+  duration_ms: 0.879875
+  type: 'test'
+  ...
+# Subtest: ACL denial is classified safely and leaves operation capabilities unknown
+ok 637 - ACL denial is classified safely and leaves operation capabilities unknown
+  ---
+  duration_ms: 0.723625
+  type: 'test'
+  ...
+# Subtest: missing client methods are unknown rather than optimistic
+ok 638 - missing client methods are unknown rather than optimistic
+  ---
+  duration_ms: 0.201333
+  type: 'test'
+  ...
+# Subtest: timeouts remain bounded and classify the affected discovery as unknown
+ok 639 - timeouts remain bounded and classify the affected discovery as unknown
+  ---
+  duration_ms: 5.801333
+  type: 'test'
+  ...
+# Subtest: malformed and oversized replies are unavailable without parsing unbounded data
+ok 640 - malformed and oversized replies are unavailable without parsing unbounded data
+  ---
+  duration_ms: 0.406333
+  type: 'test'
+  ...
+# Subtest: unsupported Redis versions stop capability probing
+ok 641 - unsupported Redis versions stop capability probing
+  ---
+  duration_ms: 0.1755
+  type: 'test'
+  ...
+# Subtest: registry deduplicates discovery and invalidates on reconnect
+ok 642 - registry deduplicates discovery and invalidates on reconnect
+  ---
+  duration_ms: 0.558708
+  type: 'test'
+  ...
+# Subtest: published client contract is read-only and reconnect hooks are optional
+ok 643 - published client contract is read-only and reconnect hooks are optional
+  ---
+  duration_ms: 0.135958
+  type: 'test'
+  ...
+# Subtest: Redis 6 INFO replies meet the core cache compatibility baseline
+ok 644 - Redis 6 INFO replies meet the core cache compatibility baseline
+  ---
+  duration_ms: 1.54075
+  type: 'test'
+  ...
+# Subtest: Redis 8 INFO replies are recognized without probing modules
+ok 645 - Redis 8 INFO replies are recognized without probing modules
+  ---
+  duration_ms: 0.145125
+  type: 'test'
+  ...
+# Subtest: malformed INFO replies return a safe compatibility issue
+ok 646 - malformed INFO replies return a safe compatibility issue
+  ---
+  duration_ms: 0.1345
+  type: 'test'
+  ...
+# Subtest: Redis errors distinguish ACL, unsupported-command, and transport failures
+ok 647 - Redis errors distinguish ACL, unsupported-command, and transport failures
+  ---
+  duration_ms: 0.338625
+  type: 'test'
+  ...
+# Subtest: setupCache accepts Redis 6 and reports unsupported Redis versions actionably
+ok 648 - setupCache accepts Redis 6 and reports unsupported Redis versions actionably
+  ---
+  duration_ms: 4.813041
+  type: 'test'
+  ...
+# Subtest: setupCache never downgrades ACL and INFO command failures to optional health
+ok 649 - setupCache never downgrades ACL and INFO command failures to optional health
+  ---
+  duration_ms: 1.360875
+  type: 'test'
+  ...
+# Subtest: transport health failures remain classified separately from compatibility failures
+ok 650 - transport health failures remain classified separately from compatibility failures
+  ---
+  duration_ms: 0.176375
+  type: 'test'
+  ...
+# Subtest: pipeline validator preserves cause and redacts key context
+ok 651 - pipeline validator preserves cause and redacts key context
+  ---
+  duration_ms: 4.453959
+  type: 'test'
+  ...
+# Subtest: L2 gate bounds queued count and retained bytes
+ok 652 - L2 gate bounds queued count and retained bytes
+  ---
+  duration_ms: 0.652
+  type: 'test'
+  ...
+# Subtest: L2 timeout does not release active slot before underlying settles
+ok 653 - L2 timeout does not release active slot before underlying settles
+  ---
+  duration_ms: 6.655666
+  type: 'test'
+  ...
+# Subtest: half-open breaker admits one probe
+ok 654 - half-open breaker admits one probe
+  ---
+  duration_ms: 0.445667
+  type: 'test'
+  ...
+# Subtest: origin gate retains duplicate queued callers and releases permits idempotently
+ok 655 - origin gate retains duplicate queued callers and releases permits idempotently
+  ---
+  duration_ms: 0.737333
+  type: 'test'
+  ...
+# Subtest: release: a local invalidation fences an already-running origin load
+ok 656 - release: a local invalidation fences an already-running origin load
+  ---
+  duration_ms: 5.82125
+  type: 'test'
+  ...
+# Subtest: release: an initial subscription failure never enables L1 trust
+ok 657 - release: an initial subscription failure never enables L1 trust
+  ---
+  duration_ms: 0.694333
+  type: 'test'
+  ...
+# Subtest: release: a second disconnect fences an outstanding recovery flush
+ok 658 - release: a second disconnect fences an outstanding recovery flush
+  ---
+  duration_ms: 3.873417
+  type: 'test'
+  ...
+# Subtest: release: a delayed remote set cannot resurrect a newer remote delete
+ok 659 - release: a delayed remote set cannot resurrect a newer remote delete
+  ---
+  duration_ms: 1.37775
+  type: 'test'
+  ...
+# Subtest: release: a delayed L2 promotion cannot repopulate L1 after invalidation
+ok 660 - release: a delayed L2 promotion cannot repopulate L1 after invalidation
+  ---
+  duration_ms: 1.218125
+  type: 'test'
+  ...
+# Subtest: release: Redis reconnect explicitly subscribes again and resumes delivery
+ok 661 - release: Redis reconnect explicitly subscribes again and resumes delivery
+  ---
+  duration_ms: 2.945875
+  type: 'test'
+  ...
+# Subtest: release: a stale reconnect acknowledgement cannot restore subscription status
+ok 662 - release: a stale reconnect acknowledgement cannot restore subscription status
+  ---
+  duration_ms: 0.601208
+  type: 'test'
+  ...
+# Subtest: release: Redis discards pre-gap pending deliveries before trusting reconnection
+ok 663 - release: Redis discards pre-gap pending deliveries before trusting reconnection
+  ---
+  duration_ms: 0.83575
+  type: 'test'
+  ...
+# Subtest: release: retry overflow during publishing does not silently remove the next event
+ok 664 - release: retry overflow during publishing does not silently remove the next event
+  ---
+  duration_ms: 0.497792
+  type: 'test'
+  ...
+# Subtest: release: retry queues own an immutable payload snapshot
+ok 665 - release: retry queues own an immutable payload snapshot
+  ---
+  duration_ms: 0.250209
+  type: 'test'
+  ...
+# Subtest: negative caching is on with no configuration
+ok 666 - negative caching is on with no configuration
+  ---
+  duration_ms: 4.529125
+  type: 'test'
+  ...
+# Subtest: negative caching can still be turned off deliberately
+ok 667 - negative caching can still be turned off deliberately
+  ---
+  duration_ms: 0.376458
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'k',
+#   error: Error: origin is down
+#       at file:///Users/apple/Desktop/LazyLayers/test/safe-defaults.test.js:56:11
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2306:20
+# }
+# Subtest: fail-safe keeps a stale copy with no configuration
+ok 668 - fail-safe keeps a stale copy with no configuration
+  ---
+  duration_ms: 65.597625
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'k',
+#   error: Error: origin is down
+#       at file:///Users/apple/Desktop/LazyLayers/test/safe-defaults.test.js:74:15
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2306:20
+# }
+# Subtest: fail-safe can still be turned off deliberately
+ok 669 - fail-safe can still be turned off deliberately
+  ---
+  duration_ms: 64.206125
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'hangs',
+#   error: LoaderTimeoutError: hard-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'hard-timeout'
+#   }
+# }
+# Subtest: a loader that never returns is bounded
+ok 670 - a loader that never returns is bounded
+  ---
+  duration_ms: 63.222042
+  type: 'test'
+  ...
+# [ERROR] cache loader failed {
+#   key: 'hangs',
+#   error: LoaderTimeoutError: hard-timeout
+#       at file:///Users/apple/Desktop/LazyLayers/dist/cache/hybridCache.js:2329:20
+#       at Timeout.<anonymous> (file:///Users/apple/Desktop/LazyLayers/dist/cache/loadTimeout.js:68:32)
+#       at listOnTimeout (node:internal/timers:685:17)
+#       at process.processTimers (node:internal/timers:618:7) {
+#     reason: 'hard-timeout'
+#   }
+# }
+# Subtest: the loader receives an abort signal that actually fires
+ok 671 - the loader receives an abort signal that actually fires
+  ---
+  duration_ms: 84.425375
+  type: 'test'
+  ...
+# Subtest: in-flight dedupe collapses a herd with no configuration
+ok 672 - in-flight dedupe collapses a herd with no configuration
+  ---
+  duration_ms: 33.286917
+  type: 'test'
+  ...
+# Subtest: circuit breakers are closed and armed by default
+ok 673 - circuit breakers are closed and armed by default
+  ---
+  duration_ms: 0.374917
+  type: 'test'
+  ...
+# Subtest: an opted-out breaker never trips
+ok 674 - an opted-out breaker never trips
+  ---
+  duration_ms: 0.09825
+  type: 'test'
+  ...
+# Subtest: a single-process cache is unaffected by the distributed lock default
+ok 675 - a single-process cache is unaffected by the distributed lock default
+  ---
+  duration_ms: 0.401083
+  type: 'test'
+  ...
+# Subtest: the observability dashboard stays off unless asked for
+ok 676 - the observability dashboard stays off unless asked for
+  ---
+  duration_ms: 0.234541
+  type: 'test'
+  ...
+# Subtest: setupCache resolves to a managed production cache in L1-only mode
+ok 677 - setupCache resolves to a managed production cache in L1-only mode
+  ---
+  duration_ms: 2.324667
+  type: 'test'
+  ...
+# Subtest: setupCache waits for bus health and subscription, then owns bus cleanup
+ok 678 - setupCache waits for bus health and subscription, then owns bus cleanup
+  ---
+  duration_ms: 7.170083
+  type: 'test'
+  ...
+# Subtest: setupCache fails closed when configured infrastructure is unhealthy
+ok 679 - setupCache fails closed when configured infrastructure is unhealthy
+  ---
+  duration_ms: 0.337084
+  type: 'test'
+  ...
+# Subtest: setupCache bounds a startup check that never settles
+ok 680 - setupCache bounds a startup check that never settles
+  ---
+  duration_ms: 12.389375
+  type: 'test'
+  ...
+# Subtest: plain object: serialize and deserialize round-trips
+ok 681 - plain object: serialize and deserialize round-trips
+  ---
+  duration_ms: 3.203792
+  type: 'test'
+  ...
+# Subtest: listing response: deep round-trip preserves nested structure
+ok 682 - listing response: deep round-trip preserves nested structure
+  ---
+  duration_ms: 0.846042
+  type: 'test'
+  ...
+# Subtest: null serializes via sentinel and deserializes to null
+ok 683 - null serializes via sentinel and deserializes to null
+  ---
+  duration_ms: 0.127
+  type: 'test'
+  ...
+# Subtest: undefined serializes via sentinel and deserializes to null
+ok 684 - undefined serializes via sentinel and deserializes to null
+  ---
+  duration_ms: 0.103375
+  type: 'test'
+  ...
+# Subtest: plain string round-trips through msgpack
+ok 685 - plain string round-trips through msgpack
+  ---
+  duration_ms: 0.1155
+  type: 'test'
+  ...
+# Subtest: legacy JSON string (no buffer) deserializes to object
+ok 686 - legacy JSON string (no buffer) deserializes to object
+  ---
+  duration_ms: 0.113708
+  type: 'test'
+  ...
+# Subtest: legacy JSON buffer (no prefix) deserializes to object
+ok 687 - legacy JSON buffer (no prefix) deserializes to object
+  ---
+  duration_ms: 0.1235
+  type: 'test'
+  ...
+# Subtest: legacy raw msgpack buffer (no prefix) deserializes to object
+ok 688 - legacy raw msgpack buffer (no prefix) deserializes to object
+  ---
+  duration_ms: 0.105625
+  type: 'test'
+  ...
+# Subtest: legacy sentinel string deserializes to null
+ok 689 - legacy sentinel string deserializes to null
+  ---
+  duration_ms: 0.097541
+  type: 'test'
+  ...
+# Subtest: small payload uses plain msgpack encoding
+ok 690 - small payload uses plain msgpack encoding
+  ---
+  duration_ms: 0.18975
+  type: 'test'
+  ...
+# Subtest: large payload is compressed by the top tier when savings >= 15%
+ok 691 - large payload is compressed by the top tier when savings >= 15%
+  ---
+  duration_ms: 1.401125
+  type: 'test'
+  ...
+# Subtest: large but incompressible payload falls back to msgpack
+ok 692 - large but incompressible payload falls back to msgpack
+  ---
+  duration_ms: 3.410666
+  type: 'test'
+  ...
+# Subtest: JSON debug mode uses HC1J encoding
+ok 693 - JSON debug mode uses HC1J encoding
+  ---
+  duration_ms: 114.81425
+  type: 'test'
+  ...
+# Subtest: CACHE_DEBUG_SERIALIZATION=true also triggers JSON mode
+ok 694 - CACHE_DEBUG_SERIALIZATION=true also triggers JSON mode
+  ---
+  duration_ms: 120.432125
+  type: 'test'
+  ...
+# Subtest: the debug-format variables are read once, at startup
+ok 695 - the debug-format variables are read once, at startup
+  ---
+  duration_ms: 0.262833
+  type: 'test'
+  ...
+# Subtest: HC1M values decode correctly
+ok 696 - HC1M values decode correctly
+  ---
+  duration_ms: 0.281875
+  type: 'test'
+  ...
+# Subtest: compressed values decode correctly
+ok 697 - compressed values decode correctly
+  ---
+  duration_ms: 1.087291
+  type: 'test'
+  ...
+# Subtest: HC1J values decode correctly
+ok 698 - HC1J values decode correctly
+  ---
+  duration_ms: 181.495625
+  type: 'test'
+  ...
+# Subtest: hasPrefix is O(1) and matches only on full 4-byte prefix
+ok 699 - hasPrefix is O(1) and matches only on full 4-byte prefix
+  ---
+  duration_ms: 0.422084
+  type: 'test'
+  ...
+# Subtest: stripPrefix removes the prefix bytes without copying
+ok 700 - stripPrefix removes the prefix bytes without copying
+  ---
+  duration_ms: 0.341041
+  type: 'test'
+  ...
+# Subtest: getCompressionSavings returns saved fraction (100KB -> 25KB == 0.75)
+ok 701 - getCompressionSavings returns saved fraction (100KB -> 25KB == 0.75)
+  ---
+  duration_ms: 0.113416
+  type: 'test'
+  ...
+# Subtest: shouldGzip returns false for small payloads regardless of savings
+ok 702 - shouldGzip returns false for small payloads regardless of savings
+  ---
+  duration_ms: 0.103208
+  type: 'test'
+  ...
+# Subtest: shouldGzip returns false when savings are below 15%
+ok 703 - shouldGzip returns false when savings are below 15%
+  ---
+  duration_ms: 0.06625
+  type: 'test'
+  ...
+# Subtest: shouldGzip returns true for large payloads with >=15% savings
+ok 704 - shouldGzip returns true for large payloads with >=15% savings
+  ---
+  duration_ms: 0.05675
+  type: 'test'
+  ...
+# Subtest: Uint8Array input is supported by deserialize
+ok 705 - Uint8Array input is supported by deserialize
+  ---
+  duration_ms: 0.234125
+  type: 'test'
+  ...
+# Subtest: non-JSON, non-sentinel string is returned as-is
+ok 706 - non-JSON, non-sentinel string is returned as-is
+  ---
+  duration_ms: 0.123458
+  type: 'test'
+  ...
+# Subtest: corrupted prefixed buffer returns null instead of throwing
+ok 707 - corrupted prefixed buffer returns null instead of throwing
+  ---
+  duration_ms: 4.90725
+  type: 'test'
+  ...
+# Subtest: sentinel decoded via deserialize never leaks the marker string
+ok 708 - sentinel decoded via deserialize never leaks the marker string
+  ---
+  duration_ms: 0.286792
+  type: 'test'
+  ...
+# Subtest: an unserializable value throws instead of storing garbage
+ok 709 - an unserializable value throws instead of storing garbage
+  ---
+  duration_ms: 12.2995
+  type: 'test'
+  ...
+# Subtest: an unserializable value does not fail the read path
+ok 710 - an unserializable value does not fail the read path
+  ---
+  duration_ms: 12.881167
+  type: 'test'
+  ...
+# Subtest: a caller who caches the sentinel string gets it back
+ok 711 - a caller who caches the sentinel string gets it back
+  ---
+  duration_ms: 0.342334
+  type: 'test'
+  ...
+# Subtest: sentinel buffers written by older versions still decode to null
+ok 712 - sentinel buffers written by older versions still decode to null
+  ---
+  duration_ms: 0.273625
+  type: 'test'
+  ...
+# Subtest: the default top tier uses zstd when available and lz4 otherwise
+ok 713 - the default top tier uses zstd when available and lz4 otherwise
+  ---
+  duration_ms: 4.869083
+  type: 'test'
+  ...
+# Subtest: zstd is used once it is switched on, and round-trips
+ok 714 - zstd is used once it is switched on, and round-trips
+  ---
+  duration_ms: 11.860084
+  type: 'test'
+  ...
+# Subtest: gzip buffers still decode after switching to zstd
+ok 715 - gzip buffers still decode after switching to zstd
+  ---
+  duration_ms: 9.748458
+  type: 'test'
+  ...
+# Subtest: an unknown tag from a newer release reads as a miss
+ok 716 - an unknown tag from a newer release reads as a miss
+  ---
+  duration_ms: 0.465458
+  type: 'test'
+  ...
+# Subtest: payloads under the small-value floor are never compressed
+ok 717 - payloads under the small-value floor are never compressed
+  ---
+  duration_ms: 0.38725
+  type: 'test'
+  ...
+# Subtest: mid-sized payloads are compressed, which the old 64 KB floor skipped
+ok 718 - mid-sized payloads are compressed, which the old 64 KB floor skipped
+  ---
+  duration_ms: 0.628
+  type: 'test'
+  ...
+# Subtest: a custom tier array is honoured
+ok 719 - a custom tier array is honoured
+  ---
+  duration_ms: 1.27775
+  type: 'test'
+  ...
+# Subtest: a malformed tier list is rejected at configuration time
+ok 720 - a malformed tier list is rejected at configuration time
+  ---
+  duration_ms: 0.48075
+  type: 'test'
+  ...
+# Subtest: a tier naming an uninstalled codec falls back instead of throwing
+ok 721 - a tier naming an uninstalled codec falls back instead of throwing
+  ---
+  duration_ms: 1.568875
+  type: 'test'
+  ...
+# Subtest: public serialize results own their bytes; the internal encoder may share msgpackr output
+ok 722 - public serialize results own their bytes; the internal encoder may share msgpackr output
+  ---
+  duration_ms: 31.673792
+  type: 'test'
+  ...
+# Subtest: the size model is within 10% of measured heap for values that own their contents
+ok 723 - the size model is within 10% of measured heap for values that own their contents
+  ---
+  duration_ms: 591.287
+  type: 'test'
+  ...
+# Subtest: where V8 shares strings between values, the model is high, never low
+ok 724 - where V8 shares strings between values, the model is high, never low
+  ---
+  duration_ms: 684.177416
+  type: 'test'
+  ...
+# Subtest: the walk is bounded and charges at least one byte
+ok 725 - the walk is bounded and charges at least one byte
+  ---
+  duration_ms: 24.128
+  type: 'test'
+  ...
+# Subtest: invalidateTags removes every entry with one of the tags, and nothing else
+ok 726 - invalidateTags removes every entry with one of the tags, and nothing else
+  ---
+  duration_ms: 10.779959
+  type: 'test'
+  ...
+# Subtest: getOrSet reloads a tagged key after its tag is invalidated
+ok 727 - getOrSet reloads a tagged key after its tag is invalidated
+  ---
+  duration_ms: 2.664583
+  type: 'test'
+  ...
+# Subtest: a load that started before an invalidation does not bring the old value back
+ok 728 - a load that started before an invalidation does not bring the old value back
+  ---
+  duration_ms: 12.742375
+  type: 'test'
+  ...
+# Subtest: with a shared L2 and a bus, an invalidation on one instance reaches the others
+ok 729 - with a shared L2 and a bus, an invalidation on one instance reaches the others
+  ---
+  duration_ms: 6.406916
+  type: 'test'
+  ...
+# Subtest: the invalidation travels as an ordinary delete, which releases without tags ignore
+ok 730 - the invalidation travels as an ordinary delete, which releases without tags ignore
+  ---
+  duration_ms: 1.066083
+  type: 'test'
+  ...
+# Subtest: without a bus, other instances see an invalidation within one L1 TTL
+ok 731 - without a bus, other instances see an invalidation within one L1 TTL
+  ---
+  duration_ms: 94.118792
+  type: 'test'
+  ...
+# Subtest: tagged L2 records read as misses to code that does not check tags
+ok 732 - tagged L2 records read as misses to code that does not check tags
+  ---
+  duration_ms: 1.456208
+  type: 'test'
+  ...
+# Subtest: a lost token record makes its entries misses instead of reviving them
+ok 733 - a lost token record makes its entries misses instead of reviving them
+  ---
+  duration_ms: 1.1145
+  type: 'test'
+  ...
+# Subtest: a tagged value is never served as a fail-safe snapshot after its tag is invalidated
+ok 734 - a tagged value is never served as a fail-safe snapshot after its tag is invalidated
+  ---
+  duration_ms: 54.682667
+  type: 'test'
+  ...
+# Subtest: getOrSetMany and namespaces carry tags too
+ok 735 - getOrSetMany and namespaces carry tags too
+  ---
+  duration_ms: 2.11475
+  type: 'test'
+  ...
+# Subtest: tags are checked when configured
+ok 736 - tags are checked when configured
+  ---
+  duration_ms: 0.433084
+  type: 'test'
+  ...
+# Subtest: a value stored without tags is loaded again when read for tags
+ok 737 - a value stored without tags is loaded again when read for tags
+  ---
+  duration_ms: 0.878208
+  type: 'test'
+  ...
+# Subtest: a value is loaded again when read for a tag it was not stored with
+ok 738 - a value is loaded again when read for a tag it was not stored with
+  ---
+  duration_ms: 1.080916
+  type: 'test'
+  ...
+# Subtest: without a bus, other instances see an invalidation within tagCheckMs
+ok 739 - without a bus, other instances see an invalidation within tagCheckMs
+  ---
+  duration_ms: 92.466792
+  type: 'test'
+  ...
+# Subtest: tagCheckMs 0 reads the tokens on every read
+ok 740 - tagCheckMs 0 reads the tokens on every read
+  ---
+  duration_ms: 3.696792
+  type: 'test'
+  ...
+# Subtest: tags in steady use are read again in the background, so reads never wait
+ok 741 - tags in steady use are read again in the background, so reads never wait
+  ---
+  duration_ms: 512.5625
+  type: 'test'
+  ...
+# Subtest: while L2 is down, tagged values are served and cached under the last known tokens
+ok 742 - while L2 is down, tagged values are served and cached under the last known tokens
+  ---
+  duration_ms: 33.744125
+  type: 'test'
+  ...
+# Subtest: the known tokens are bounded, and a forgotten one is read again
+ok 743 - the known tokens are bounded, and a forgotten one is read again
+  ---
+  duration_ms: 0.203333
+  type: 'test'
+  ...
+# Subtest: transaction source graph contains no L1/cache dependency
+ok 744 - transaction source graph contains no L1/cache dependency
+  ---
+  duration_ms: 3.646708
+  type: 'test'
+  ...
+# Subtest: store exposes explicit outcomes and does not require a local result cache
+ok 745 - store exposes explicit outcomes and does not require a local result cache
+  ---
+  duration_ms: 3.57725
+  type: 'test'
+  ...
+# Subtest: transport failure after dispatch is unknown, while an unready primary is unavailable
+ok 746 - transport failure after dispatch is unknown, while an unready primary is unavailable
+  ---
+  duration_ms: 1.098333
+  type: 'test'
+  ...
+# Subtest: a command timeout after dispatch is unknown and does not free the gate early
+ok 747 - a command timeout after dispatch is unknown and does not free the gate early
+  ---
+  duration_ms: 5.008334
+  type: 'test'
+  ...
+# Subtest: canonical operation keys share a Redis Cluster hash tag per operation
+ok 748 - canonical operation keys share a Redis Cluster hash tag per operation
+  ---
+  duration_ms: 0.545375
+  type: 'test'
+  ...
+# Subtest: recovery after a provider effect reuses the durable provider identity
+ok 749 - recovery after a provider effect reuses the durable provider identity
+  ---
+  duration_ms: 41.804958
+  type: 'test'
+  ...
+# Subtest: ticket resource locking is independent of request idempotency
+ok 750 - ticket resource locking is independent of request idempotency
+  ---
+  duration_ms: 81.738625
+  type: 'test'
+  ...
+# Subtest: Redis v1 state machine serializes ownership and preserves terminal results
+ok 751 - Redis v1 state machine serializes ownership and preserves terminal results
+  ---
+  duration_ms: 52.549458
+  type: 'test'
+  ...
+# Subtest: an expired Redis lease can be taken over, but the former owner cannot renew or complete
+ok 752 - an expired Redis lease can be taken over, but the former owner cannot renew or complete
+  ---
+  duration_ms: 70.051
+  type: 'test'
+  ...
+# Subtest: the cache's ttlMs applies to L2 writes, not the store's default
+ok 753 - the cache's ttlMs applies to L2 writes, not the store's default
+  ---
+  duration_ms: 8.073875
+  type: 'test'
+  ...
+# Subtest: levels.L2.ttlMs beats ttlMs, and a per-call TTL beats both
+ok 754 - levels.L2.ttlMs beats ttlMs, and a per-call TTL beats both
+  ---
+  duration_ms: 2.561792
+  type: 'test'
+  ...
+# Subtest: without a TTL on the cache, the store's own TTL applies
+ok 755 - without a TTL on the cache, the store's own TTL applies
+  ---
+  duration_ms: 0.815792
+  type: 'test'
+  ...
+# Subtest: earlyRefresh is timed against the store's TTL when the cache sets none
+ok 756 - earlyRefresh is timed against the store's TTL when the cache sets none
+  ---
+  duration_ms: 173.872375
+  type: 'test'
+  ...
+1..756
+# tests 756
+# suites 0
+# pass 756
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 43003.926792
