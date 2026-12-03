@@ -1,19 +1,19 @@
 # lazy-layers-cache: full context
 
-> lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of a shared L2 (Redis, Cloudflare KV, Durable Objects or MongoDB), read through with `getOrSet`, with stampede protection inside one process and across processes, and invalidation over an event bus.
+> lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of an optional shared L2 (Redis, Cloudflare KV or a Durable Object cache tier), read through with `getOrSet`, with stampede protection inside one process and, with a Redis lease, across processes, and invalidation over an event bus. MongoDB can coordinate locks, counters and invalidation, but it is not a shared L2.
 
 Current release: 8.0.0. License: MIT. Language: TypeScript, shipped as ESM and CommonJS with type declarations. Runtime dependencies: one (`msgpackr`). Also known as LazyLayers or Lazy Layers.
 
-Every number in this file comes from BENCHMARKS.md (https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which names the command, machine, date and statistic for each. The complete documentation, page by page, is served at https://lazy-layers-cache.vercel.app/docs; append `.md` to a docs URL to read the page as Markdown.
+Every number in this file comes from BENCHMARKS.md (https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which names the command, machine, date and statistic for each. The complete documentation, page by page, is served at https://lazy-layers-cache.vercel.app/docs. Append `.md` to a docs URL to read the page as Markdown.
 
 ## When to use it
 
 Use it when a Node.js service or Cloudflare Worker reads the same data repeatedly from a slower origin (a database, an API) and needs some of:
 
-- an in-process cache in front of a shared one (Redis or Cloudflare KV), read through with one call;
-- protection against cache stampedes, in one process and across several instances;
-- invalidation that reaches every instance's in-memory copy;
-- a cache that keeps serving when Redis, the event bus or the origin fails;
+- an in-process cache in front of a shared one (Redis or Cloudflare KV), read through with one call
+- protection against cache stampedes, in one process and across several instances
+- invalidation that reaches every instance's in-memory copy
+- a cache that keeps serving when Redis, the event bus or the origin fails
 - an in-memory cache bounded by bytes that shrinks before the process runs out of memory.
 
 Where another library is the better choice (from BENCHMARKS.md):
@@ -28,7 +28,7 @@ Where another library is the better choice (from BENCHMARKS.md):
 npm install lazy-layers-cache
 ```
 
-Requires Node.js 20 or 22+. Use Node.js 22+ for the NATS integration, because its current transitive dependency declares that minimum. Integrations are optional peer dependencies; importing the package never loads them, and a missing one raises `MissingPeerDependencyError` with the install command.
+Requires Node.js 20 or 22+. Use Node.js 22+ for the NATS integration, because its current transitive dependency declares that minimum. Integrations are optional peer dependencies. Importing the package never loads them, and a missing one raises `MissingPeerDependencyError` with the install command.
 
 | You use | Also install |
 | --- | --- |
@@ -94,16 +94,16 @@ export async function updateUser(id, patch) {
 | Read a value, loading it on a miss | `getOrSet(key, loader, options?)` |
 | Refresh after a committed database write | `invalidate(key)` (same as `delete`) |
 | Invalidate a key family | `invalidateByPattern('tenant:42:*')` (same as `deleteByPattern`) |
-| Invalidate every value carrying a tag | `invalidateTags(['store:7'])`; store values with `{ tags }` |
+| Invalidate every value carrying a tag | `invalidateTags(['store:7'])`. Store values with `{ tags }` |
 | Warm a key before traffic needs it | `prewarm(key, loader)` |
 | Read or load many keys at once | `getMany(keys)`, `getOrSetMany(keys, loadMissing)` (one loader call for every miss) |
 | Write or delete many keys | `setMany(entries)`, `deleteMany(keys)` |
-| Group keys you can clear together | `namespace('tenant:42')`, with its own `clear()`; namespaces nest |
-| Read L1 without awaiting | `peekLocal(key)` (synchronous; never touches L2) |
+| Group keys you can clear together | `namespace('tenant:42')`, with its own `clear()`. Namespaces nest |
+| Read L1 without awaiting | `peekLocal(key)` (synchronous, never touches L2) |
 | Subscribe to cache events | `on(handler)` (returns an unsubscribe function) |
 | Release managed resources | `close()` (idempotent) |
 
-Only a `getOrSet` loader result is broadcast to peers; a direct `set` is not. Commit database writes before invalidating. Keep loaders read-only and pass the supplied `AbortSignal` to your client. A cache lease reduces duplicate loads but does not authorize a business operation or guarantee exactly-once execution.
+Only a `getOrSet` loader result is broadcast to peers. A direct `set` is not. Commit database writes before invalidating. Keep loaders read-only and pass the supplied `AbortSignal` to your client. A cache lease reduces duplicate loads but does not authorize a business operation or guarantee exactly-once execution.
 
 ## What happens on a read
 
@@ -111,7 +111,7 @@ Only a `getOrSet` loader result is broadcast to peers; a direct `set` is not. Co
 2. On a miss, the caller becomes the key's in-flight leader before its first await, so concurrent callers in the process share the L2 read and the load.
 3. L2 is read. With RedisStore's v2 key layout and the lock on, the same Lua script takes the key's lease when it is empty.
 4. On an L2 miss the loader runs once. With the lease, the value is published to Redis and the lease released in one script: a miss costs 2 Redis round trips (7 in 0.7.0).
-5. The value is written to L1. With an event bus, it is broadcast as a `set` event so peers can write it into their own L1 without querying the database (capped by `broadcastSetMaxBytes`; values with tags are not broadcast).
+5. The value is written to L1. With an event bus, it is broadcast as a `set` event so peers can write it into their own L1 without querying the database (capped by `broadcastSetMaxBytes`, and values with tags are not broadcast).
 6. Other instances that missed the same key wait on the lease and are woken by that broadcast, or by a lease announcement, within one bus hop. Without a bus they poll every `pollMs` (50 ms).
 7. Redis or bus failures degrade to the origin. Eligible stale data can cover a loader failure, but loader errors, overload or lock deadlines can still reach the caller.
 
@@ -126,18 +126,18 @@ Only a `getOrSet` loader result is broadcast to peers; a direct `set` is not. Co
 
 - By key: `invalidate(key)` removes the key from L1, L2, negative, stale and in-flight state, and publishes a `del` event.
 - By pattern: `invalidateByPattern('tenant:42:*')` scans L1 and L2 for matching keys and publishes a `pattern` event. Keep patterns tightly prefixed.
-- By tag: `invalidateTags(tags)` gives each tag a new random token; entries loaded under an older token read as misses. No key scan, safe across clock skew, and a load that started before the invalidation cannot bring its value back. Without an event bus other instances notice within `tagCheckMs` (1 s by default).
+- By tag: `invalidateTags(tags)` gives each tag a new random token. Entries loaded under an older token read as misses. No key scan, safe across clock skew, and a load that started before the invalidation cannot bring its value back. Without an event bus other instances notice within `tagCheckMs` (1 s by default).
 - Events carry an ID (duplicates dropped), a source (own events ignored) and, for single keys, a per-key generation, so a late `set` cannot undo a newer delete. Pattern events carry no generation.
 
 Event buses:
 
 | Transport | Delivery |
 | --- | --- |
-| Redis Pub/Sub (the default with `setupCache`) | At most once; no new infrastructure when Redis is already L2 |
-| NATS Core | At most once; fastest fan-out |
-| RabbitMQ | Durable; a queue per server holds invalidations while it is disconnected |
-| NATS JetStream | Durable; replayable stream with explicit acks |
-| Durable Object RPC (`BroadcastEventBus`, coordination entry point) | At most once; Worker shards broadcast to each other |
+| Redis Pub/Sub (the default with `setupCache`) | At most once. No new infrastructure when Redis is already L2 |
+| NATS Core | At most once. Fastest fan-out |
+| RabbitMQ | Durable. A queue per server holds invalidations while it is disconnected |
+| NATS JetStream | Durable. Replayable stream with explicit acks |
+| Durable Object RPC (`BroadcastEventBus`, coordination entry point) | At most once. Worker shards broadcast to each other |
 | MongoDB change streams (`MongoChangeStreamEventBus`, coordination entry point) | Gaps are reconciled: while a stream is down, peers stop trusting L1 |
 
 With managed Redis Pub/Sub, a subscription gap makes local invalidation state untrusted: the cache bypasses L1, negative entries and stale fallbacks until recovery restores trust.
@@ -166,7 +166,7 @@ const cache = await setupCache({
 - Eviction policy (`levels.L1.policy`): `'s3fifo'` (default), `'lru'`, `'sieve'`, `'fifo'`, a factory such as `s3fifoPolicy({ promoteAfterHits: 2 })`, or a name registered with `registerEvictionPolicy`.
 - On the synthetic policy matrix, S3-FIFO had the lowest mean miss ratio (56.39%, against 61.31% for LRU), up to 14.18 points fewer misses than LRU, and was never more than 4.45 points behind it. Use `'lru'` when the popular set is replaced wholesale and fits in the cache.
 - Admission is on by default: when space is tight, a new value must be worth more per byte than what it would evict.
-- Value modes: `'encoded'` (default) stores bytes and returns a private copy on every hit; `'reference'` stores the object and returns it without decoding (values deep-frozen outside production). A warm L1 `get()` measured 1,141 ns encoded and 120 ns in reference mode.
+- Value modes: `'encoded'` (default) stores bytes and returns a private copy on every hit. `'reference'` stores the object and returns it without decoding (values deep-frozen outside production). A warm L1 `get()` measured 1,141 ns encoded and 120 ns in reference mode.
 - Encoded records of up to 2 KiB are kept as compact one-byte strings: 76.1 bytes retained per small entry with LRU and 98.4 with S3-FIFO (276 and 298 before 8.0's compact records). lru-cache retained 57.1 in the same test.
 - Reference-mode values are charged their heap size from a model of V8's object layout, within 3% for values that own their contents.
 
@@ -183,20 +183,20 @@ Writes check the heap and RSS every 1,024 reservations or 4 MiB, so a burst betw
 
 | Mechanism | Behaviour |
 | --- | --- |
-| Fail-open | An L2 read error is a miss and the loader runs; a bus publish failure does not fail a successful load |
+| Fail-open | An L2 read error is a miss and the loader runs. A bus publish failure does not fail a successful load |
 | Fail-safe | On by default with a 30 second window: a recent value is served when the loader fails or times out |
 | Negative caching | A loader that returns `undefined` is remembered as a miss (10 s, 10,000 entries by default) |
 | Circuit breakers | On L2 and the event bus: three consecutive failures open them, then a 30 second cooldown |
 | Timeouts | Loader soft and hard timeouts with an `AbortSignal` |
 | Origin gate | Bounds concurrent loader work in each cache instance |
-| Payload limits | Hostile or corrupt payloads are rejected before decoding; a corrupt value is a miss |
+| Payload limits | Hostile or corrupt payloads are rejected before decoding. A corrupt value is a miss |
 
 ## Cloudflare Workers and KV
 
 - Workers: `import { CloudflareWorkerCache } from 'lazy-layers-cache/cloudflare'` with a KV binding. `getOrSet` checks an optional isolate L1, then KV, then the loader. The entry point bundles without Node-only code.
 - Node.js: `CloudflareKVRestNamespace` with `setupCache({ kv: { namespace } })`. Workers and Node.js read each other's records when they use the same namespace and key prefix.
 - KV writes use MessagePack with adaptive gzip: payloads of at least 1 KiB are compressed only when gzip saves at least 15%.
-- KV is eventually consistent (a change can take 60 seconds or more to reach another location) and has no atomic lease, so loads are deduplicated only within one Worker cache object or Node.js process. An optional Cloudflare Queue consumer retries application invalidations; it does not reach every isolate's L1.
+- KV is eventually consistent (a change can take 60 seconds or more to reach another location) and has no atomic lease, so loads are deduplicated only within one Worker cache object or Node.js process. An optional Cloudflare Queue consumer retries application invalidations. It does not reach every isolate's L1.
 
 ## Without Redis: coordination
 
@@ -224,7 +224,7 @@ Values are MessagePack. On Node.js, compression is chosen by packed size: none b
 ## Observability
 
 - Events: `cache.on(handler)` receives every hit, miss, set, delete, load, timeout, stale serve, broadcast and bus error. It costs nothing until something subscribes.
-- Dashboard: `observability: true` serves a live dashboard at `/__lazylayers` on `127.0.0.1:7077`. With no credentials configured it generates a random token and prints the URL once; set `auth.token`, or `auth.username` and `auth.password` together.
+- Dashboard: `observability: true` serves a live dashboard at `/__lazylayers` on `127.0.0.1:7077`. With no credentials configured it generates a random token and prints the URL once. Set `auth.token`, or `auth.username` and `auth.password` together.
 - Prometheus: metrics at `{route}/metrics` with the prefix `lazycache`, including hits and misses by level, loader duration, stale values served, L1 bytes, evictions by policy, memory pressure, early refreshes and deletes by kind.
 
 Selected environment variables: `REDIS_URL`, `LAZY_LAYERS_NAMESPACE`, `CACHE_COMPRESSION`, `LAZY_LAYERS_DEBUG` (opt-in debug logging), `LAZY_OBS_ENABLED`, `LAZY_OBS_ROUTE` (default `/__lazylayers`), `LAZY_OBS_TOKEN`, `LAZY_OBS_PROMETHEUS`, `INSTANCE_ID`.
@@ -243,7 +243,7 @@ Measured on an Apple M5 (10 logical CPUs), Node 24.21, macOS, on 2026-11-12. Com
 | Delay before a waiting server has the value (with a bus) | 36 ms | 0.8 ms | 0.8 ms |
 | Runtime dependencies | 8 | 1 | 1 |
 
-Read-through caches (warm hit: 10,000 resident keys; herd: 10,000 callers, 20 ms loader, one loader call for every library; skewed: Zipf α = 1.0 over 100,000 keys, capacity 10%):
+Read-through caches. Warm hit: 10,000 resident keys. Herd: 10,000 callers, 20 ms loader, one loader call for every library. Skewed: Zipf α = 1.0 over 100,000 keys, capacity 10%.
 
 | Library | Warm hit | 10,000-caller herd | Skewed traffic |
 | --- | ---: | ---: | ---: |
@@ -259,7 +259,7 @@ Read-through caches (warm hit: 10,000 resident keys; herd: 10,000 callers, 20 ms
 
 With S3-FIFO, the default, the read-through hit ratio on that traffic is 75.89%. In memory, the hit ratio was 78.23% with S3-FIFO, against 76.64% for quick-lru (which holds up to twice its configured size) and 73.59% for lru-cache.
 
-Where it is slower: inserting into a full in-memory cache costs 422 to 573 ns, against 182 to 221 ns for quick-lru and lru-cache, because every write measures the value, charges a shared memory budget and keeps an expiry time; a thundering herd on one process took 28.2 ms against 25.5 ms for async-cache-dedupe in the same session; read-through over skewed traffic was level with async-cache-dedupe and about twice layered-loader.
+Where it is slower: inserting into a full in-memory cache costs 422 to 573 ns, against 182 to 221 ns for quick-lru and lru-cache, because every write measures the value, charges a shared memory budget and keeps an expiry time. A thundering herd on one process took 28.2 ms against 25.5 ms for async-cache-dedupe in the same session. Read-through over skewed traffic was level with async-cache-dedupe and about twice layered-loader.
 
 Not measured yet: Redis over a real network, many instances under load, production traces, throughput under many concurrent connections.
 
@@ -280,7 +280,7 @@ Full table: https://lazy-layers-cache.vercel.app/docs/comparison
 
 - Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy.
 - Redis, RabbitMQ, NATS and the native codecs are optional peer dependencies: install the ones you use.
-- The dashboard has no built-in credentials; without configured credentials it generates a token. The `/observelazyily` alias route is removed.
+- The dashboard has no built-in credentials. Without configured credentials it generates a token. The `/observelazyily` alias route is removed.
 - Debug logging is opt-in (`logging.enabled`, `logging.env` or `LAZY_LAYERS_DEBUG`).
 - With the built-in L1, fail-safe snapshots are taken when a value expires from L1 or is evicted by the entry limit.
 - Read MIGRATION.md: https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md

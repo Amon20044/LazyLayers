@@ -24,6 +24,11 @@ import {
   siFastify,
   siPrometheus,
   siOpentelemetry,
+  siNpm,
+  siGithub,
+  siPostgresql,
+  siMysql,
+  siSqlite,
 } from 'simple-icons';
 
 interface Mark {
@@ -74,9 +79,14 @@ const MARKS = {
   fastify: si(siFastify, INK),
   prometheus: si(siPrometheus),
   otel:    si(siOpentelemetry, INK),
-  memory:  { title: 'In-memory L1', path: MEMORY_GLYPH, colour: 'var(--hero-accent)' },
+  npm:     si(siNpm),
+  github:  si(siGithub, INK),
+  postgres: si(siPostgresql, '#6B9BE0'),
+  mysql:   si(siMysql, '#5B9BC9'),
+  sqlite:  si(siSqlite, '#62AEDF'),
+  memory:  { title: 'In-memory L1', path: MEMORY_GLYPH, colour: 'var(--lime)' },
   do:      { title: 'Durable Objects', path: OBJECT_GLYPH, colour: '#F38020' },
-  dashboard: { title: 'Live dashboard', path: DASHBOARD_GLYPH, colour: 'var(--c-cyan)' },
+  dashboard: { title: 'Live dashboard', path: DASHBOARD_GLYPH, colour: 'var(--cyan)' },
 } satisfies Record<string, Mark>;
 
 export type IconName = keyof typeof MARKS;
