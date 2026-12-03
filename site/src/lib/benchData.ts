@@ -27,7 +27,7 @@ export interface BenchBar {
   /** How it was configured, for the tooltip and the table. */
   setting: string;
   value: number;
-  /** min – max across runs, when recorded. */
+  /** min to max across runs, when recorded. */
   range?: string;
   ours?: boolean;
   /** Shown beside the name, e.g. "default". */
@@ -60,18 +60,18 @@ export const BENCH_CHARTS: BenchChart[] = [
     digits: 0,
     better: 'lower',
     takeaway:
-      'The fastest read-through hit tested. Reference mode returns the stored object; encoded mode, the default, decodes a private copy so callers cannot change the cached value.',
+      'The fastest read-through hit tested. Reference mode returns the stored object. Encoded mode, the default, decodes a private copy, so callers cannot change the cached value.',
     method: '10,000 resident keys, 500,000 awaited getOrSet calls in random order.',
     bars: [
-      { lib: 'lazy-layers-cache', version: '8.0.0', setting: 'L1 reference mode', value: 180, range: '177 – 186', ours: true, note: 'reference' },
-      { lib: 'layered-loader', version: '17.0.0', setting: 'Loader with in-memory cache', value: 220, range: '212 – 223' },
-      { lib: 'async-cache-dedupe', version: '3.4.0', setting: 'memory storage', value: 658, range: '654 – 668' },
-      { lib: '@epic-web/cachified', version: '5.6.3', setting: 'lru-cache store', value: 821, range: '810 – 862' },
-      { lib: 'bentocache', version: '1.6.1', setting: 'memory driver, serialize: false', value: 1120, range: '1,117 – 1,136', note: 'no copy' },
-      { lib: 'lazy-layers-cache', version: '8.0.0', setting: 'L1 encoded mode (default)', value: 1504, range: '1,499 – 1,536', ours: true, note: 'encoded' },
-      { lib: 'bentocache', version: '1.6.1', setting: 'memory driver (default)', value: 2429, range: '2,398 – 2,495', note: 'default' },
-      { lib: 'cache-manager', version: '7.2.9', setting: 'wrap, Keyv in-memory store', value: 9337, range: '9,287 – 9,438' },
-      { lib: 'cacheable', version: '2.5.0', setting: 'getOrSet, in-memory primary', value: 9470, range: '9,334 – 9,685' },
+      { lib: 'lazy-layers-cache', version: '8.0.0', setting: 'L1 reference mode', value: 180, range: '177 to 186', ours: true, note: 'reference' },
+      { lib: 'layered-loader', version: '17.0.0', setting: 'Loader with in-memory cache', value: 220, range: '212 to 223' },
+      { lib: 'async-cache-dedupe', version: '3.4.0', setting: 'memory storage', value: 658, range: '654 to 668' },
+      { lib: '@epic-web/cachified', version: '5.6.3', setting: 'lru-cache store', value: 821, range: '810 to 862' },
+      { lib: 'bentocache', version: '1.6.1', setting: 'memory driver, serialize: false', value: 1120, range: '1,117 to 1,136', note: 'no copy' },
+      { lib: 'lazy-layers-cache', version: '8.0.0', setting: 'L1 encoded mode (default)', value: 1504, range: '1,499 to 1,536', ours: true, note: 'encoded' },
+      { lib: 'bentocache', version: '1.6.1', setting: 'memory driver (default)', value: 2429, range: '2,398 to 2,495', note: 'default' },
+      { lib: 'cache-manager', version: '7.2.9', setting: 'wrap, Keyv in-memory store', value: 9337, range: '9,287 to 9,438' },
+      { lib: 'cacheable', version: '2.5.0', setting: 'getOrSet, in-memory primary', value: 9470, range: '9,334 to 9,685' },
     ],
   },
   {
@@ -84,7 +84,7 @@ export const BENCH_CHARTS: BenchChart[] = [
     better: 'lower',
     takeaway:
       'S3-FIFO, the default eviction policy, keeps the keys that are read again: 75.9% hits against 72.9%, so 11% fewer calls reach your database.',
-    method: 'Zipf α = 1.0 over 100,000 keys, cache holds 10%; 300,000 getOrSet calls.',
+    method: '300,000 getOrSet calls, Zipf α = 1.0 over 100,000 keys, cache holds 10%.',
     bars: [
       { lib: 'lazy-layers-cache', version: '8.0.0', setting: 'S3-FIFO (default), 75.89% hits', value: 72341, ours: true },
       { lib: 'layered-loader', version: '17.0.0', setting: '72.85% hits', value: 81442 },
@@ -106,15 +106,15 @@ export const BENCH_CHARTS: BenchChart[] = [
     floor: { value: 20, label: '20 ms loader' },
     takeaway:
       'Every library ran the loader once. Lazy Layers is within 5 ms of the fastest, and is the only one that also coordinates the load across servers.',
-    method: '10,000 concurrent getOrSet calls for one cold key; the loader takes 20 ms.',
+    method: '10,000 concurrent getOrSet calls for one cold key, with a 20 ms loader.',
     bars: [
-      { lib: 'async-cache-dedupe', version: '3.4.0', setting: 'memory storage', value: 25.1, range: '24.8 – 25.2' },
-      { lib: 'layered-loader', version: '17.0.0', setting: 'Loader with in-memory cache', value: 25.6, range: '25.3 – 25.6' },
-      { lib: 'lazy-layers-cache', version: '8.0.0', setting: 'L1 reference mode', value: 30.2, range: '29.7 – 31.3', ours: true },
-      { lib: 'cache-manager', version: '7.2.9', setting: 'wrap, Keyv in-memory store', value: 35.6, range: '35.5 – 36.5' },
-      { lib: '@epic-web/cachified', version: '5.6.3', setting: 'lru-cache store', value: 45.1, range: '45.1 – 45.9' },
-      { lib: 'bentocache', version: '1.6.1', setting: 'memory driver, serialize: false', value: 89.8, range: '89.2 – 91.2' },
-      { lib: 'cacheable', version: '2.5.0', setting: 'getOrSet, in-memory primary', value: 99.9, range: '99.8 – 102' },
+      { lib: 'async-cache-dedupe', version: '3.4.0', setting: 'memory storage', value: 25.1, range: '24.8 to 25.2' },
+      { lib: 'layered-loader', version: '17.0.0', setting: 'Loader with in-memory cache', value: 25.6, range: '25.3 to 25.6' },
+      { lib: 'lazy-layers-cache', version: '8.0.0', setting: 'L1 reference mode', value: 30.2, range: '29.7 to 31.3', ours: true },
+      { lib: 'cache-manager', version: '7.2.9', setting: 'wrap, Keyv in-memory store', value: 35.6, range: '35.5 to 36.5' },
+      { lib: '@epic-web/cachified', version: '5.6.3', setting: 'lru-cache store', value: 45.1, range: '45.1 to 45.9' },
+      { lib: 'bentocache', version: '1.6.1', setting: 'memory driver, serialize: false', value: 89.8, range: '89.2 to 91.2' },
+      { lib: 'cacheable', version: '2.5.0', setting: 'getOrSet, in-memory primary', value: 99.9, range: '99.8 to 102' },
     ],
   },
 ];
@@ -160,7 +160,7 @@ export const ALTERNATIVES = [
   {
     when: 'You need a bounded Map and nothing else',
     pick: 'lru-cache, quick-lru',
-    why: 'They insert 2–3× faster and hold less per entry, because they skip TTLs, byte budgets and eviction bookkeeping.',
+    why: 'They insert 2 to 3× faster and hold less per entry, because they skip TTLs, byte budgets and eviction bookkeeping.',
   },
   {
     when: 'You need a storage driver we do not ship',

@@ -1,571 +1,364 @@
-import './styles/tokens.css';
-import './styles/base.css';
-import './styles/components.css';
-import './styles/sections.css';
-import './styles/cache-visuals.css';
-import './styles/cloudflare.css';
-import './styles/evidence.css';
-import 'locomotive-scroll/locomotive-scroll.css';
-import { inject } from '@vercel/analytics';
+import './styles/site.css';
+import { inject, track } from '@vercel/analytics';
+import { PACKAGE, SINCE, FIRST, sinceLabel, firstLabel } from './lib/downloads';
 
-// Vercel Web Analytics works with the Vite site through the browser SDK.
-// It injects the tracking script and records page views after deployment.
+// Vercel Web Analytics: page views, plus the few events listed in data-event.
 inject({ framework: 'vite' });
 
-const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s);
 const $$ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll<T>(s)];
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ── Smooth scroll (Locomotive v5 / Lenis) ───────────────────────────── */
+const status = (message: string) => {
+  const el = $('#status');
+  if (!el) return;
+  el.textContent = '';
+  requestAnimationFrame(() => { el.textContent = message; });
+};
 
-async function initScroll() {
-  if (reduced) return null;
-  const { default: LocomotiveScroll } = await import('locomotive-scroll');
-  return new LocomotiveScroll({
-    lenisOptions: {
-      lerp: 0.085,
-      wheelMultiplier: 0.95,
-      smoothWheel: true,
-      autoResize: true,
-      // Lenis owns the scroll position, so native anchor jumps get reverted on
-      // the next frame. This hands #hash links back to Lenis, offset for the
-      // fixed 62px header.
-      anchors: { offset: -80 },
-    },
-  });
-}
-
-/* ── Scroll reveals ──────────────────────────────────────────────────── */
-
-function initReveals() {
-  const targets = $$('.reveal, .reveal-stagger');
-  if (!('IntersectionObserver' in window)) {
-    targets.forEach((t) => t.classList.add('is-in'));
-    return;
-  }
-
-  const io = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((e) => {
-        if (!e.isIntersecting) return;
-        const el = e.target as HTMLElement;
-
-        // Stagger children by index rather than hard-coding delays in markup.
-        if (el.classList.contains('reveal-stagger')) {
-          [...el.children].forEach((c, i) => {
-            (c as HTMLElement).style.transitionDelay = `${i * 70}ms`;
-          });
-        }
-        el.classList.add('is-in');
-        io.unobserve(el);
-      });
-    },
-    { rootMargin: '0px 0px -12% 0px', threshold: 0.08 },
-  );
-
-  targets.forEach((t) => io.observe(t));
-}
-
-/* ── Count-up stats ──────────────────────────────────────────────────── */
-
-function initCounters() {
-  const els = $$('[data-count]');
-  if (!els.length) return;
-
-  const final = (el: HTMLElement) => {
-    el.textContent = `${el.dataset.count ?? 0}${el.dataset.suffix ?? ''}`;
-  };
-
-  // The markup already ships the correct final values, so anything that stops
-  // us animating must land on those values rather than a half-counted number.
-  if (reduced || !('IntersectionObserver' in window)) {
-    els.forEach(final);
-    return;
-  }
-
-  const io = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((e) => {
-        if (!e.isIntersecting) return;
-        const el = e.target as HTMLElement;
-        io.unobserve(el);
-
-        // rAF is throttled to a standstill in a hidden tab; counting from zero
-        // there would strand the number mid-animation.
-        if (document.hidden) { final(el); return; }
-
-        const to = Number(el.dataset.count ?? 0);
-        const suffix = el.dataset.suffix ?? '';
-        const t0 = performance.now();
-        const dur = 1100;
-        let done = false;
-
-        const settle = () => { if (!done) { done = true; final(el); } };
-        // Belt and braces: if the tab is hidden mid-count, snap to the answer.
-        document.addEventListener('visibilitychange', settle, { once: true });
-        const guard = setTimeout(settle, dur + 400);
-
-        const step = (now: number) => {
-          if (done) return;
-          const t = Math.min(1, (now - t0) / dur);
-          const eased = 1 - Math.pow(1 - t, 4);
-          el.textContent = `${Math.round(to * eased)}${suffix}`;
-          if (t < 1) { requestAnimationFrame(step); }
-          else { clearTimeout(guard); done = true; final(el); }
-        };
-        requestAnimationFrame(step);
-      });
-    },
-    { threshold: 0.5 },
-  );
-  els.forEach((el) => io.observe(el));
-}
-
-/* ── Theme ───────────────────────────────────────────────────────────── */
+/* ── Theme: dark by default, light on request ────────────────────────── */
 
 function initTheme() {
   const btn = $<HTMLButtonElement>('#themetoggle');
   if (!btn) return;
-
   const root = document.documentElement;
-  const media = matchMedia('(prefers-color-scheme: light)');
+  const isLight = () => root.getAttribute('data-theme') === 'light';
+  const label = () => btn.setAttribute('aria-label', `Switch to ${isLight() ? 'dark' : 'light'} theme`);
+  label();
+  btn.addEventListener('click', () => {
+    if (isLight()) root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', 'light');
+    // The docs (same origin) read "theme", so one choice carries across the whole site.
+    try { const t = isLight() ? 'light' : 'dark'; localStorage.setItem('ll-theme', t); localStorage.setItem('theme', t); } catch { /* private mode */ }
+    label();
+  });
+}
 
-  const current = (): 'light' | 'dark' =>
-    (root.getAttribute('data-theme') as 'light' | 'dark' | null)
-    ?? (media.matches ? 'light' : 'dark');
+/* ── Mobile menu ─────────────────────────────────────────────────────── */
 
-  const apply = (theme: 'light' | 'dark', remember: boolean) => {
-    root.setAttribute('data-theme', theme);
-    btn.setAttribute('aria-label', `Switch to ${theme === 'light' ? 'dark' : 'light'} theme`);
-    if (remember) {
-      try { localStorage.setItem('ll-theme', theme); } catch { /* private mode */ }
-    }
+function initMenu() {
+  const toggle = $<HTMLButtonElement>('#navtoggle');
+  const menu = $('#navmenu');
+  if (!toggle || !menu) return;
+  const open = () => toggle.getAttribute('aria-expanded') === 'true';
+  const set = (value: boolean, returnFocus = false) => {
+    toggle.setAttribute('aria-expanded', String(value));
+    menu.classList.toggle('is-open', value);
+    if (!value && returnFocus) toggle.focus();
   };
-
-  apply(current(), false);
-
-  btn.addEventListener('click', () => apply(current() === 'light' ? 'dark' : 'light', true));
-
-  // Follow the OS only while the user has not made a choice of their own.
-  media.addEventListener('change', (e) => {
-    let stored: string | null = null;
-    try { stored = localStorage.getItem('ll-theme'); } catch { /* ignore */ }
-    if (!stored) apply(e.matches ? 'light' : 'dark', false);
+  toggle.addEventListener('click', () => set(!open()));
+  menu.addEventListener('click', (e) => { if ((e.target as Element).closest('a')) set(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open()) set(false, true); });
+  document.addEventListener('click', (e) => {
+    const t = e.target as Node;
+    if (open() && !menu.contains(t) && !toggle.contains(t)) set(false);
   });
 }
 
-/* ── Nav: stuck state, active section, mobile menu ───────────────────── */
-
-function initNav() {
-  const nav = $('#nav')!;
-  const toggle = $<HTMLButtonElement>('#navtoggle')!;
-  const links = $('#navlinks')!;
-
-  // A sentinel beats a scroll listener here: smooth-scroll libraries own the
-  // scroll position, and anything that offsets content without moving
-  // window.scrollY would leave the bar transparent over real content.
-  const sentinel = document.createElement('div');
-  sentinel.setAttribute('aria-hidden', 'true');
-  sentinel.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:24px;pointer-events:none';
-  document.body.prepend(sentinel);
-
-  const hasIO = typeof IntersectionObserver !== 'undefined';
-  if (hasIO) {
-    new IntersectionObserver(
-      ([e]) => nav.classList.toggle('is-stuck', !e.isIntersecting),
-      { threshold: 0 },
-    ).observe(sentinel);
-  } else {
-    const onScroll = () => nav.classList.toggle('is-stuck', window.scrollY > 24);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-  }
-
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') === 'true';
-    toggle.setAttribute('aria-expanded', String(!open));
-    links.classList.toggle('is-open', !open);
-  });
-
-  links.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('a')) {
-      toggle.setAttribute('aria-expanded', 'false');
-      links.classList.remove('is-open');
-    }
-  });
-
-  // Highlight whichever section owns the viewport.
-  // Only same-page anchors can be scroll-spied. An external href is not a
-  // valid CSS selector, and passing one to querySelector throws — which would
-  // abort boot() and leave every .reveal element stuck at opacity 0.
-  const navLinks = $$<HTMLAnchorElement>('.nav__link')
-    .filter((a) => (a.getAttribute('href') ?? '').startsWith('#'));
-  const sections = navLinks
-    .map((a) => document.querySelector(a.getAttribute('href')!))
-    .filter((s): s is Element => Boolean(s));
-
-  if ('IntersectionObserver' in window && sections.length) {
-    const spy = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((e) => {
-          if (!e.isIntersecting) return;
-          navLinks.forEach((a) =>
-            a.classList.toggle('is-active', a.getAttribute('href') === `#${e.target.id}`),
-          );
-        });
-      },
-      { rootMargin: '-45% 0px -50% 0px' },
-    );
-    sections.forEach((s) => spy.observe(s));
-  }
-}
-
-/* ── Micro-interactions ──────────────────────────────────────────────── */
-
-/** Buttons drift a few px toward the cursor. Subtle; you feel it more than see it. */
-function initMagnetic() {
-  if (reduced || matchMedia('(hover: none)').matches) return;
-
-  $$('[data-magnetic]').forEach((el) => {
-    const strength = 0.28;
-    let raf = 0;
-
-    el.addEventListener('pointermove', (e) => {
-      const r = el.getBoundingClientRect();
-      const dx = (e.clientX - (r.left + r.width / 2)) * strength;
-      const dy = (e.clientY - (r.top + r.height / 2)) * strength;
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
-      });
-    });
-
-    el.addEventListener('pointerleave', () => {
-      cancelAnimationFrame(raf);
-      el.style.transform = '';
-    });
-  });
-}
-
-/** Cards get a light that follows the pointer across their surface. */
-function initSpotlight() {
-  if (matchMedia('(hover: none)').matches) return;
-
-  $$('.card--spot').forEach((card) => {
-    card.addEventListener('pointermove', (e) => {
-      const r = card.getBoundingClientRect();
-      card.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      card.style.setProperty('--my', `${e.clientY - r.top}px`);
-    });
-  });
-}
-
-/** Ambient glow trailing the cursor, eased so it lags slightly behind. */
-function initCursorGlow() {
-  const glow = $('.bg-cursor');
-  if (!glow || reduced || matchMedia('(hover: none)').matches) return;
-
-  document.body.classList.add('has-pointer');
-  let tx = innerWidth / 2, ty = innerHeight / 2;
-  let cx = tx, cy = ty;
-
-  addEventListener('pointermove', (e) => { tx = e.clientX; ty = e.clientY; }, { passive: true });
-
-  const loop = () => {
-    cx += (tx - cx) * 0.075;
-    cy += (ty - cy) * 0.075;
-    glow.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
-    requestAnimationFrame(loop);
-  };
-  loop();
-}
-
-/* ── Tabs ────────────────────────────────────────────────────────────── */
+/* ── Tabs (WAI-ARIA pattern, arrow keys move between tabs) ───────────── */
 
 function initTabs() {
-  $$('[role="tablist"]').forEach((list) => {
-    const tabs = $$<HTMLButtonElement>('[role="tab"]', list);
-
-    const select = (tab: HTMLButtonElement) => {
+  $$('[data-tabs]').forEach((root) => {
+    const tabs = $$<HTMLButtonElement>('[role="tab"]', root).filter((t) => t.closest('[data-tabs]') === root);
+    const select = (tab: HTMLButtonElement, focus = false) => {
       tabs.forEach((t) => {
         const on = t === tab;
         t.setAttribute('aria-selected', String(on));
         t.tabIndex = on ? 0 : -1;
-        const panel = document.getElementById(t.getAttribute('aria-controls')!);
+        const panel = document.getElementById(t.getAttribute('aria-controls') ?? '');
         if (panel) panel.hidden = !on;
       });
-      list.dispatchEvent(new CustomEvent('tabchange', { bubbles: true }));
+      if (focus) tab.focus();
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
     };
-
-    tabs.forEach((tab) => tab.addEventListener('click', () => select(tab)));
-
-    // Roving arrow-key navigation, per the WAI-ARIA tabs pattern.
-    list.addEventListener('keydown', (e) => {
-      const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
-      if (i < 0) return;
-      let next = -1;
-      if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
-      if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
-      if (e.key === 'Home') next = 0;
-      if (e.key === 'End') next = tabs.length - 1;
-      if (next < 0) return;
-      e.preventDefault();
-      tabs[next].focus();
-      select(tabs[next]);
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(tab));
+      tab.addEventListener('keydown', (e) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (step) { e.preventDefault(); select(tabs[(i + step + tabs.length) % tabs.length], true); }
+        if (e.key === 'Home') { e.preventDefault(); select(tabs[0], true); }
+        if (e.key === 'End') { e.preventDefault(); select(tabs[tabs.length - 1], true); }
+      });
     });
   });
 }
 
-/* ── Benchmark charts: hover and focus details ───────────────────────── */
+/* ── Read-path trace ─────────────────────────────────────────────────── */
 
-function initCharts() {
-  $$('[data-bench]').forEach((card) => {
-    const tip = $<HTMLElement>('.chart__tip', card);
-    if (!tip) return;
+const TRACE: Record<string, string> = {
+  l1: 'L1 hit. The value is already in this process, so getOrSet returns it without a network call.',
+  l2: 'L1 miss, L2 hit. The shared copy in Redis or KV is returned and kept in L1 for the next read.',
+  origin: 'Miss in both. Your loader runs once for the key and the value fills L2 and L1 on the way back.',
+};
 
-    const show = (row: HTMLElement, x?: number, y?: number) => {
-      const { lib = '', ver = '', val = '', tip: detail = '' } = row.dataset;
-      tip.innerHTML = '';
-      const head = document.createElement('strong');
-      head.textContent = `${lib} ${ver}`;
-      const value = document.createElement('span');
-      value.className = 'chart__tip-val';
-      value.textContent = val;
-      const more = document.createElement('span');
-      more.textContent = detail;
-      tip.append(head, value, more);
-      tip.hidden = false;
-
-      const box = card.getBoundingClientRect();
-      const r = row.getBoundingClientRect();
-      const left = (x ?? r.left + r.width / 2) - box.left;
-      const top = (y ?? r.top) - box.top;
-      const max = box.width - tip.offsetWidth - 8;
-      tip.style.left = `${Math.max(8, Math.min(max, left + 14))}px`;
-      tip.style.top = `${Math.max(8, top - tip.offsetHeight - 12)}px`;
-      card.classList.add('is-hovering');
-      $$('.chart__row', card).forEach((other) => other.classList.toggle('is-active', other === row));
-    };
-
-    const hide = () => {
-      tip.hidden = true;
-      card.classList.remove('is-hovering');
-      $$('.chart__row.is-active', card).forEach((r) => r.classList.remove('is-active'));
-    };
-
-    $$<HTMLElement>('.chart__row', card).forEach((row) => {
-      row.addEventListener('pointermove', (e) => show(row, e.clientX, e.clientY));
-      row.addEventListener('pointerleave', hide);
-      row.addEventListener('focus', () => show(row));
-      row.addEventListener('blur', hide);
-    });
-    card.addEventListener('tabchange', hide);
-  });
+function initTrace() {
+  const fig = $('#readpath');
+  const caption = $('#readpath-caption');
+  if (!fig || !caption) return;
+  const initial = caption.textContent ?? '';
+  const buttons = $$<HTMLButtonElement>('[data-trace-to]', fig);
+  buttons.forEach((btn) => btn.addEventListener('click', () => {
+    const to = btn.dataset.traceTo ?? 'all';
+    const same = fig.dataset.trace === to;
+    fig.dataset.trace = same ? 'all' : to;
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(!same && b === btn)));
+    caption.textContent = same ? initial : TRACE[to] ?? '';
+  }));
 }
 
-/* ── FAQ accordion ───────────────────────────────────────────────────── */
+/* ── Many servers: with and without a bus ────────────────────────────── */
 
-function initFaq() {
-  $$('[data-faq]').forEach((item) => {
-    const btn = $<HTMLButtonElement>('.faq__q', item)!;
-    btn.addEventListener('click', () => {
-      const open = item.classList.toggle('is-open');
-      btn.setAttribute('aria-expanded', String(open));
-    });
-  });
+function initSync() {
+  const root = $('.sync');
+  if (!root) return;
+  const buttons = $$<HTMLButtonElement>('[data-sync-to]', root);
+  buttons.forEach((btn) => btn.addEventListener('click', () => {
+    root.dataset.sync = btn.dataset.syncTo ?? 'on';
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    status(btn.dataset.syncTo === 'off'
+      ? 'Without a bus: the other servers keep serving the stale v1 value.'
+      : 'With LazyLayers: the bus carries the write and every server applies v2.');
+  }));
 }
 
-/* ── Copy to clipboard ───────────────────────────────────────────────── */
+/* ── Copy ────────────────────────────────────────────────────────────── */
 
 function initCopy() {
-  $$<HTMLButtonElement>('[data-copy]').forEach((btn) => {
+  $$<HTMLButtonElement>('[data-copy], [data-copy-from]').forEach((btn) => {
     const label = btn.querySelector('[data-copy-label]') ?? btn;
     const original = label.textContent;
-    let reset: ReturnType<typeof setTimeout>;
+    let reset: ReturnType<typeof setTimeout> | undefined;
     btn.addEventListener('click', async () => {
+      const source = btn.dataset.copyFrom ? document.getElementById(btn.dataset.copyFrom) : null;
+      const text = btn.dataset.copy ?? source?.textContent ?? '';
       clearTimeout(reset);
       try {
-        await navigator.clipboard.writeText(btn.dataset.copy ?? '');
-        label.textContent = 'Copied!';
+        await navigator.clipboard.writeText(text);
+        label.textContent = 'Copied';
         btn.classList.add('is-done');
-        announceCopy('Install command copied to clipboard.');
+        status(source ? 'Example code copied.' : btn.classList.contains('prompt') ? 'Prompt copied.' : 'Command copied.');
+        // Count a copy only once the clipboard has actually accepted it.
+        if (btn.dataset.event) track(btn.dataset.event);
       } catch {
-        label.textContent = 'Select text';
-        announceCopy('Clipboard unavailable. Select and copy the command manually.');
+        const target = source ?? btn.parentElement?.querySelector('code');
+        if (target) {
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          const sel = getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        }
+        label.textContent = 'Selected';
+        status('Clipboard unavailable. The text is selected; copy it with your keyboard.');
       }
-      reset = setTimeout(() => { label.textContent = original; btn.classList.remove('is-done'); }, 1800);
+      reset = setTimeout(() => { label.textContent = original; btn.classList.remove('is-done'); }, 2000);
     });
   });
 }
 
-/* ── Public project metrics ─────────────────────────────────────────── */
+/* ── Reveal on scroll (content is visible without JS) ────────────────── */
 
-const METRIC_TIMEOUT_MS = 4_500;
-const NPM_PACKAGE = 'lazy-layers-cache';
-const NPM_RANGE_DAYS = 365;
-
-type MetricId = 'npm-downloads' | 'github-stars';
-
-async function fetchJson<T>(url: string): Promise<T> {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), METRIC_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
+function initReveal() {
+  if (reduced || !('IntersectionObserver' in window)) return;
+  const targets = $$('.head, .probs__bar, .rp, .sync, .fail, .setup, .start__card, .result, .feat, .closer, .upgrade > div, .bench, .table-wrap--matrix, .alt, .qa, .limits li, .policy, .split > *');
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (!e.isIntersecting) return;
+      e.target.classList.add('is-in');
+      io.unobserve(e.target);
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json() as T;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function formatMetric(value: number): string {
-  return new Intl.NumberFormat('en', {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(value);
-}
-
-function setMetric(id: MetricId, value: string, state: 'ready' | 'unavailable') {
-  const el = document.getElementById(id);
-  if (!el) return;
-
-  el.textContent = value;
-  const metric = el.closest<HTMLElement>('.nav-metric');
-  if (metric) metric.dataset.state = state;
-}
-
-function utcDate(value: Date): string {
-  return value.toISOString().slice(0, 10);
-}
-
-function getFirstPublishDate(time: Record<string, unknown>): Date {
-  const versionDates = Object.entries(time)
-    .filter(([key]) => key !== 'created' && key !== 'modified')
-    .map(([, value]) => new Date(String(value)))
-    .filter((date) => Number.isFinite(date.getTime()))
-    .sort((a, b) => a.getTime() - b.getTime());
-
-  if (!versionDates.length) throw new Error('npm publish date unavailable');
-  return versionDates[0];
-}
-
-function npmDownloadRanges(firstPublished: Date, today = new Date()): string[] {
-  const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-  let start = new Date(Date.UTC(
-    firstPublished.getUTCFullYear(),
-    firstPublished.getUTCMonth(),
-    firstPublished.getUTCDate(),
-  ));
-  const ranges: string[] = [];
-
-  while (start <= end) {
-    const rangeEnd = new Date(Math.min(
-      start.getTime() + (NPM_RANGE_DAYS - 1) * 86_400_000,
-      end.getTime(),
-    ));
-    ranges.push(`${utcDate(start)}:${utcDate(rangeEnd)}`);
-    start = new Date(rangeEnd.getTime() + 86_400_000);
-  }
-
-  return ranges;
-}
-
-async function getLifetimeNpmDownloads(): Promise<number> {
-  type Registry = { time?: Record<string, unknown> };
-  type Downloads = { downloads?: unknown };
-
-  const registry = await fetchJson<Registry>(`https://registry.npmjs.org/${NPM_PACKAGE}`);
-  if (!registry.time) throw new Error('npm registry timestamps unavailable');
-
-  const ranges = npmDownloadRanges(getFirstPublishDate(registry.time));
-  const totals = await Promise.all(ranges.map(async (range) => {
-    const response = await fetchJson<Downloads>(
-      `https://api.npmjs.org/downloads/point/${range}/${NPM_PACKAGE}`,
-    );
-    if (typeof response.downloads !== 'number' || !Number.isFinite(response.downloads)) {
-      throw new Error('npm download count unavailable');
-    }
-    return response.downloads;
-  }));
-
-  return totals.reduce((total, downloads) => total + downloads, 0);
-}
-
-async function loadProjectMetrics() {
-  const metrics = document.querySelector<HTMLElement>('.nav__metrics');
-  if (!metrics) return;
-
-  const npm = (async () => {
-    setMetric('npm-downloads', formatMetric(await getLifetimeNpmDownloads()), 'ready');
-  })().catch(() => {
-    setMetric('npm-downloads', 'Unavailable', 'unavailable');
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 });
+  targets.forEach((t, i) => {
+    // Anything already on screen stays put; only what is below the fold animates in.
+    if (t.getBoundingClientRect().top < innerHeight) return;
+    t.setAttribute('data-reveal', '');
+    (t as HTMLElement).style.transitionDelay = `${(i % 4) * 60}ms`;
+    io.observe(t);
   });
+  document.documentElement.classList.add('js');
+}
 
-  const github = (async () => {
-    type Repository = { stargazers_count?: unknown };
-    const response = await fetchJson<Repository>(
-      'https://api.github.com/repos/Amon20044/LazyLayers',
-    );
-    if (typeof response.stargazers_count !== 'number' || !Number.isFinite(response.stargazers_count)) {
-      throw new Error('GitHub star count unavailable');
-    }
-    setMetric('github-stars', formatMetric(response.stargazers_count), 'ready');
-  })().catch(() => {
-    setMetric('github-stars', 'Unavailable', 'unavailable');
+/* ── Animated diagrams: stop under reduced motion, pause off-screen ──── */
+
+function initArt() {
+  const svgs = $$<SVGSVGElement>('svg.iso');
+  if (reduced) { svgs.forEach((s) => s.pauseAnimations?.()); return; }
+  if (!('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      const svg = e.target as SVGSVGElement;
+      if (e.isIntersecting) svg.unpauseAnimations?.(); else svg.pauseAnimations?.();
+    });
   });
-
-  await Promise.allSettled([npm, github]);
-  metrics.setAttribute('aria-busy', 'false');
+  svgs.forEach((s) => io.observe(s));
 }
 
-function announceCopy(message: string) {
-  let status = document.querySelector<HTMLElement>('#copy-status');
-  if (!status) {
-    status = document.createElement('span');
-    status.id = 'copy-status';
-    status.className = 'sr-only';
-    status.setAttribute('role', 'status');
-    document.body.append(status);
+/* ── Distributed story: the art follows the step in view ─────────────── */
+
+function initStory() {
+  const story = $('.story');
+  if (!story || !('IntersectionObserver' in window)) return;
+  const steps = $$('.story__step', story);
+  story.classList.add('is-live');
+  const activate = (i: string) => {
+    story.dataset.story = i;
+    steps.forEach((s) => s.classList.toggle('is-active', s.dataset.i === i));
+  };
+  activate('0');
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => { if (e.isIntersecting) activate((e.target as HTMLElement).dataset.i ?? '0'); });
+  }, { rootMargin: '-45% 0px -45% 0px' });
+  steps.forEach((s) => io.observe(s));
+}
+
+/* ── npm, live: version, downloads since 8.0, last week; lifetime only in labels ── */
+
+async function initNpm() {
+  if (!$('[data-npm-version], [data-dl-since]')) return;
+  const n = (x: number) => x.toLocaleString('en-US');
+  const today = new Date().toISOString().slice(0, 10);
+  const get = async <T,>(url: string): Promise<T> => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`npm: HTTP ${res.status}`);
+    return res.json() as Promise<T>;
+  };
+  const count = (range: string) => get<{ downloads?: unknown }>(`https://api.npmjs.org/downloads/point/${range}/${PACKAGE}`)
+    .then((b) => { if (typeof b.downloads !== 'number') throw new Error('npm: no count'); return b.downloads; });
+
+  const [latest, since, lifetime, week] = await Promise.allSettled([
+    get<{ version?: unknown }>(`https://registry.npmjs.org/${PACKAGE}/latest`),
+    count(`${SINCE}:${today}`), count(`${FIRST}:${today}`), count('last-week'),
+  ]);
+  let live = false;
+  let version = $('[data-npm-version]')?.textContent?.replace(/^v/, '') ?? '';
+
+  if (latest.status === 'fulfilled' && typeof latest.value.version === 'string') {
+    version = latest.value.version;
+    $$('[data-npm-version]').forEach((el) => { el.textContent = `v${version}`; });
+    $$('a.nav__version').forEach((el) => el.setAttribute('aria-label', `Release notes for version ${version}`));
+    live = true;
   }
-  status.textContent = message;
+  if (since.status === 'fulfilled') {
+    // npm lags a day or two; never replace the build-time number with a smaller one.
+    const built = Number(($('[data-dl-since]')?.textContent ?? '').replace(/\D/g, '')) || 0;
+    if (since.value >= built) $$('[data-dl-since]').forEach((el) => { el.textContent = n(since.value); });
+    live = true;
+  }
+  if (week.status === 'fulfilled') $$('[data-dl-week]').forEach((el) => { el.textContent = n(week.value); });
+  if (since.status === 'fulfilled' && lifetime.status === 'fulfilled') {
+    const s = $('[data-dl-since]')?.textContent ?? n(since.value), l = n(lifetime.value);
+    const w = week.status === 'fulfilled' ? `, ${n(week.value)} in the last week` : '';
+    $$('[data-dl]').forEach((el) => {
+      el.setAttribute('title', `${l} downloads since the first release, ${firstLabel}`);
+      const prefix = el.matches('[data-npm]') ? `lazy-layers-cache on npm, version ${version}. ` : '';
+      el.setAttribute('aria-label', `${prefix}${s} downloads since version 8.0.0 on ${sinceLabel}${w}. ${l} since the first release on ${firstLabel}.`);
+    });
+  }
+  if (live) $$('[data-npm]').forEach((el) => el.classList.add('is-live'));
 }
 
-/* ── Boot ────────────────────────────────────────────────────────────── */
+/* ── Problems: a sideways carousel; the chips follow the card in view ── */
 
-/** A failure in one enhancement must not stop the rest from running. */
-function safely(name: string, fn: () => void) {
+function initCarousel() {
+  $$('[data-carousel]').forEach((root) => {
+    const track = $('.probs__track', root);
+    if (!track) return;
+    const panels = $$('.probs__panel', track);
+    const chips = $$<HTMLButtonElement>('[data-go]', root);
+    let current = 0;
+    const go = (i: number) => {
+      const p = panels[(i + panels.length) % panels.length];
+      track.scrollTo({ left: p.offsetLeft - panels[0].offsetLeft, behavior: reduced ? 'auto' : 'smooth' });
+    };
+    const mark = (i: number) => {
+      current = i;
+      chips.forEach((c, k) => {
+        if (k !== i) { c.removeAttribute('aria-current'); return; }
+        c.setAttribute('aria-current', 'true');
+        // Only on narrow screens does the chip row scroll; keep the current chip fully in view.
+        const bar = c.parentElement;
+        if (!bar || bar.scrollWidth <= bar.clientWidth) return;
+        const pad = parseFloat(getComputedStyle(bar).paddingLeft) || 0;
+        if (c.offsetLeft - bar.scrollLeft < pad || c.offsetLeft + c.offsetWidth - bar.scrollLeft > bar.clientWidth - pad) {
+          bar.scrollTo({ left: c.offsetLeft - pad, behavior: reduced ? 'auto' : 'smooth' });
+        }
+      });
+      panels.forEach((p, k) => p.classList.toggle('is-current', k === i));
+    };
+    chips.forEach((c) => c.addEventListener('click', () => go(Number(c.dataset.go))));
+    // Click the dimmed card that peeks in to bring it forward.
+    panels.forEach((p, k) => p.addEventListener('click', (e) => {
+      if (k === current || moved) return;
+      e.preventDefault();
+      go(k);
+    }, true));
+    // Drag sideways with a mouse; touch and trackpads already scroll natively.
+    let startX = 0;
+    let startLeft = 0;
+    let moved = false;
+    let down = false;
+    track.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      down = true;
+      moved = false;
+      startX = e.clientX;
+      startLeft = track.scrollLeft;
+    });
+    track.addEventListener('pointermove', (e) => {
+      if (!down) return;
+      const dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) < 6) return;
+      if (!moved) { moved = true; track.classList.add('is-dragging'); track.setPointerCapture(e.pointerId); }
+      track.scrollLeft = startLeft - dx;
+    });
+    const end = () => {
+      if (!down) return;
+      down = false;
+      if (!moved) return;
+      track.classList.remove('is-dragging');
+      const w = panels[1] ? panels[1].offsetLeft - panels[0].offsetLeft : track.clientWidth;
+      go(Math.max(0, Math.min(panels.length - 1, Math.round(track.scrollLeft / w))));
+      setTimeout(() => { moved = false; }, 0);
+    };
+    track.addEventListener('pointerup', end);
+    track.addEventListener('pointercancel', end);
+    if (!('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => { if (e.isIntersecting) mark(Number((e.target as HTMLElement).dataset.i)); });
+    }, { root: track, threshold: 0.6 });
+    panels.forEach((p) => io.observe(p));
+  });
+}
+
+/* ── Benchmarks on the home page: 8.0 results, or the libraries chart ── */
+
+function initBenchSwitch() {
+  const btn = $<HTMLButtonElement>('[data-benchsw-toggle]');
+  const results = $('#bench-home-results');
+  const charts = $('#bench-home-charts');
+  const sub = $('[data-benchsw-sub]');
+  if (!btn || !results || !charts) return;
+  const idle = sub?.textContent ?? '';
+  btn.addEventListener('click', () => {
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(on));
+    results.hidden = on;
+    charts.hidden = !on;
+    if (sub) sub.textContent = on ? 'Back to what changed in 8.0' : idle;
+    status(on ? 'Showing the runtimes, stores, buses and tools LazyLayers works with.' : 'Showing what changed in 8.0.');
+    if (on) track('bench_stack_open');
+  });
+}
+
+/* ── Link events ─────────────────────────────────────────────────────── */
+
+function initEvents() {
+  document.addEventListener('click', (e) => {
+    const link = (e.target as Element).closest<HTMLAnchorElement>('a[data-event]');
+    if (link?.dataset.event) track(link.dataset.event);
+  });
+}
+
+for (const [name, fn] of Object.entries({ initTheme, initMenu, initTabs, initTrace, initSync, initCopy, initStory, initReveal, initArt, initEvents, initNpm, initCarousel, initBenchSwitch })) {
   try { fn(); } catch (err) { console.error(`[lazylayers] ${name} failed`, err); }
-}
-
-function boot() {
-  safely('theme', initTheme);
-  safely('nav', initNav);
-  safely('initReveals', initReveals);
-  safely('initCounters', initCounters);
-  safely('initTabs', initTabs);
-  safely('initCharts', initCharts);
-  safely('initFaq', initFaq);
-  safely('initCopy', initCopy);
-  safely('initMagnetic', initMagnetic);
-  safely('initSpotlight', initSpotlight);
-  safely('initCursorGlow', initCursorGlow);
-  void loadProjectMetrics();
-
-  void initScroll().then((instance) => {
-    if (import.meta.env.DEV) {
-      (window as unknown as Record<string, unknown>).__loco = instance;
-    }
-  });
-}
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot, { once: true });
-} else {
-  boot();
 }
