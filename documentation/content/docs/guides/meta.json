@@ -5,6 +5,7 @@
     "batches-and-freshness",
     "failure-handling",
     "observability",
+    "load-testing",
     "event-buses",
     "buses"
   ]

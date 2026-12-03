@@ -1,13 +1,13 @@
 # lazy-layers-cache
 
-**lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of a shared L2 (Redis, Cloudflare KV, Durable Objects or MongoDB), read through with `getOrSet`, with stampede protection inside one process and across processes, and invalidation over an event bus.**
+**lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of an optional shared L2 (Redis, Cloudflare KV or a Durable Object cache tier), read through with `getOrSet`, with stampede protection inside one process and, with a Redis lease, across processes, and invalidation over an event bus. MongoDB can coordinate locks, counters and invalidation, but it is not a shared L2.**
 
 [![npm version](https://img.shields.io/npm/v/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 [![CI](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml/badge.svg)](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/lazy-layers-cache.svg)](LICENSE)
 [![types](https://img.shields.io/npm/types/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 
-**[Docs](https://lazy-layers-cache.vercel.app/docs)** · **[Comparison](https://lazy-layers-cache.vercel.app/docs/comparison)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](https://lazy-layers-cache.vercel.app/docs/faq)** · **[Memory and cost calculator](https://lazy-layers-cache.vercel.app/#calculator)** · **[LLM index](https://lazy-layers-cache.vercel.app/llms.txt)** · **[Full LLM context](https://lazy-layers-cache.vercel.app/llms-full.txt)**
+**[Docs](https://lazy-layers-cache.vercel.app/docs)** · **[Comparison](https://lazy-layers-cache.vercel.app/docs/comparison)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](https://lazy-layers-cache.vercel.app/docs/faq)** · **[Memory budgets](https://lazy-layers-cache.vercel.app/docs/concepts/eviction)** · **[LLM index](https://lazy-layers-cache.vercel.app/llms.txt)** · **[Full LLM context](https://lazy-layers-cache.vercel.app/llms-full.txt)**
 
 Use it to:
 
