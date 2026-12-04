@@ -92,6 +92,8 @@ export class RedisStreamEventBus implements EventBus {
   private lastId = START;
   private loop: Promise<void> | undefined;
   private stopped = false;
+  /** Aborted by disconnect, so a loop waiting out a backoff ends at once. */
+  private stopping: AbortController | undefined;
 
   constructor(redis: RedisClient, options: RedisStreamEventBusOptions = {}) {
     configureCacheLogger(options.logging);
@@ -140,6 +142,7 @@ export class RedisStreamEventBus implements EventBus {
   async subscribe(handler: Handler): Promise<void> {
     if (this.handler !== undefined) return;
     this.stopped = false;
+    this.stopping = new AbortController();
     await ensureRedisConnected(this.reader);
     // Start at the current end: earlier events predate this cache's memory.
     this.lastId = await this.tailId();
@@ -155,6 +158,7 @@ export class RedisStreamEventBus implements EventBus {
 
   async disconnect(): Promise<void> {
     this.stopped = true;
+    this.stopping?.abort();
     this.handler = undefined;
     this.retryQueue.clear();
     // Unblocks a pending XREAD, which ends the loop.
@@ -227,7 +231,7 @@ export class RedisStreamEventBus implements EventBus {
           this.emitStatus('disconnected');
         }
         // Retry once the connection is back, or after the backoff.
-        await waitForReady(this.reader, delay);
+        await waitForReady(this.reader, delay, this.stopping?.signal);
         delay = Math.min(delay * 2, MAX_RETRY_MS);
         continue;
       }
@@ -282,7 +286,9 @@ export class RedisStreamEventBus implements EventBus {
           this.emitStatus('gap');
           break;
         }
-        await sleep(this.retryMs);
+        // A plain pause (no client to watch), cut short by disconnect.
+        await waitForReady({}, this.retryMs, this.stopping?.signal);
+        if (this.stopped) return;
       }
     }
     this.lastId = id;
@@ -297,8 +303,4 @@ export class RedisStreamEventBus implements EventBus {
       }
     }
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms).unref?.());
 }
