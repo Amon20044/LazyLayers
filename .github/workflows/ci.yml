@@ -126,31 +126,6 @@ jobs:
       - name: Eviction policy matrix (quick)
         run: node --expose-gc benchmarks/policies.mjs --quick
 
-  site-build:
-    name: Build Website & Validate Static Bundles
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install root dependencies
-        run: npm ci
-
-      - name: Build library
-        run: npm run build
-
-      - name: Install site dependencies & build static site
-        run: |
-          cd site
-          npm ci
-          npm run build
-
   documentation-build:
     name: Lint, Typecheck & Build Documentation
     runs-on: ubuntu-latest
