@@ -57,6 +57,21 @@ Measure before choosing this override. Uncompressed L1 uses more of the byte bud
 
 The [configuration reference](/docs/reference/configuration#serialization) lists formats, compression shorthands, custom tiers, and process-wide defaults.
 
+## Large values are compressed off the main thread
+
+Compressing a 1 MiB value takes milliseconds, and on the event loop every other request waits for it. Since 9.0, a shared-layer value of 64 KiB or more is compressed and decompressed on the libuv thread pool instead. The value is still packed to MessagePack on the calling thread; only the compression moves, and the stored bytes are identical either way.
+
+In a recorded run of four servers writing 256 KiB to 1 MiB values ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)), moving compression off the main thread cut the worst event-loop stall from 461 ms to 169 ms, and p99 from 97 ms to 66 ms.
+
+```js
+const cache = createCache({
+  offThread: { minBytes: 64 * 1024, maxInFlight: 8 }, // the defaults; false turns it off
+})
+cache.offThreadStats() // { offloaded, saturated, inFlight }
+```
+
+At most `maxInFlight` jobs run at once (twice the pool size); past that, work runs inline rather than queueing. A failed compression stores the value uncompressed, and a record that fails to decompress is a miss. A memory hit on an encoded L1 still decodes on the calling thread, so use `levels.L1.valueMode: 'reference'` for large values that are read often.
+
 ## Read compatibility
 
 Every encoded value identifies its format with a four-byte tag:

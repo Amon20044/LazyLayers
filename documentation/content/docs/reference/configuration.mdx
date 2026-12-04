@@ -49,6 +49,18 @@ export const cache = await setupCache<string, User>(options)
   Reloads a value in the background before it expires. With `0.8`, the first `getOrSet` hit after 80% of the value's lifetime (the L2 TTL when there is an L2, otherwise the L1 TTL; when the cache configures no TTL, the store's own) returns the cached value and reloads the key once, through the usual deduplication, origin gate and distributed lock. A reload that fails or finds nothing is retried halfway to expiry. A fraction strictly between 0 and 1. Off by default. See [early refresh](/docs/guides/batches-and-freshness#early-refresh).
 </ParamField>
 
+<ParamField path="adaptiveTtl" type="{ minMs?: number; maxMs?: number; factor?: number; maxKeys?: number; fingerprint?: (value) => string | number | bigint }">
+  Sets each key's TTL from how often its value changes: `factor` (default `0.5`) times the observed change interval, or times how long the value has been unchanged when that is longer, clamped to `[minMs, maxMs]` (default 1 s to 1 h). Applies to writes without their own TTL, with `ttlJitter` on top. History is kept for `maxKeys` keys (default 10,000). Without `fingerprint`, a hash of the stored bytes decides whether a value changed. Off by default. See [keeping keys fresh](/docs/concepts/freshness#adaptive-ttl).
+</ParamField>
+
+<ParamField path="refresh" type="{ sources?: RefreshSource | RefreshSource[]; maxKeys?: number }">
+  Where reload signals for `keepFresh` keys come from, such as `redisExpirySource(redis, { store })`. `maxKeys` bounds how many keys `keepFresh` may register (default 10,000). A source that fails is logged and left out. `cache.refresh(key)` works without any source. See [keeping keys fresh](/docs/concepts/freshness).
+</ParamField>
+
+<ParamField path="offThread" type="false | { minBytes?: number; maxInFlight?: number }" default="{ minBytes: 65536, maxInFlight: 2 × UV_THREADPOOL_SIZE }">
+  Constructor only. Compresses and decompresses large shared-layer values on the libuv thread pool instead of the event loop, so one large value does not stall every other request. A value is still packed to MessagePack on the calling thread; only its compression moves. `minBytes` is the smallest packed payload sent to the pool (decompression uses a quarter of it, measured on the compressed body): below 64 KiB the hop to another thread costs more than it saves. At most `maxInFlight` jobs (8 with the default pool of 4 threads) run at once; past that, work runs inline rather than queueing. The stored bytes are identical either way, a failed compression stores the value uncompressed, and a record that fails to decompress is a miss. A memory hit on an encoded L1 still decodes on the calling thread; use `levels.L1.valueMode: 'reference'` for large values read often. `cache.offThreadStats()` reports `{ offloaded, saturated, inFlight }`. `false` turns it off.
+</ParamField>
+
 <ParamField path="tags" type="readonly string[]">
   Per call, on `set`, `getOrSet`, `setMany` and `getOrSetMany`: labels for the value, so `invalidateTags(tags)` can invalidate it with every other value sharing a tag. At most 32 tags, each up to 256 characters. A `getOrSet` with tags serves only a value stored with all of them, and loads any other again. See [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag).
 </ParamField>
@@ -165,6 +177,36 @@ Passed to the `RedisStore` constructor, not to the cache.
   `auto` uses v2 per-entry, same-slot data and lease keys when Redis scripts are available. The v2 and legacy layouts do not dual-read. Drain or backfill the legacy namespace before moving all writers to `v2`.
 </ParamField>
 
+<ParamField path="batchScripts" type="{ maxKeys?: number; maxBytes?: number } | false" default="{ maxKeys: 64, maxBytes: 1 MiB }">
+  Reads, writes and deletes issued in the same tick run as one Lua script per 64 keys or 1 MiB of payload, instead of one script each. A burst of 500 reads makes 8 script calls, not 500, and a pattern delete of 500 keys takes one script per 64 keys instead of one round trip per key. Writes and deletes of one key keep the order they were made in, and a batched write fences a load in flight exactly as a single write does. A batched read returns at most about 8 MiB; keys past that are read on their own.
+
+  Redis runs one script at a time, so `maxKeys` also bounds how long one script holds Redis: 64 keys take well under a millisecond. Used with the v2 layout on standalone Redis and Sentinel. Redis Cluster keeps one script per key, since each key has its own slot. `false` runs one script per call.
+</ParamField>
+
+<ParamField path="scripts" type="Record<string, { lua: string; writes?: boolean; readOnly?: boolean; buffers?: boolean }>">
+  Lua scripts of your own, run with `cache.runScript(name, keys, args)` (or `store.runScript`). In the script, `KEYS[1..n]` are the Redis keys of the n cache keys you pass and `KEYS[n+1..2n]` their lease keys; `ARGV` holds your arguments. Values are stored in the cache's own encoding, so a script works best on TTLs, existence and keys of its own; read and write cached values through the cache.
+
+  With `writes: true`, the script is fenced: it deletes the lease keys after it runs, so a load in flight on any server cannot write over the change. `cache.runScript` then drops the keys from memory here and tells peers to drop theirs, so the next read sees what the script left in Redis. `readOnly: true` marks a script that only reads, so ioredis may send it to a replica; leave it unset for anything that writes, `PEXPIRE` included. `buffers: true` returns bulk replies as Buffers. Errors reach the caller. The [Lua scripts guide](/docs/guides/redis-lua-scripts) has more examples.
+
+  ```js
+  const cache = await setupCache({
+    redis: {
+      store: {
+        scripts: {
+          // Extend the TTL of keys that exist, and report which did.
+          touch: {
+            lua: `local out = {}
+                  for i = 1, #KEYS / 2 do out[i] = redis.call("pexpire", KEYS[i], ARGV[1]) end
+                  return out`,
+          },
+        },
+      },
+    },
+  })
+  const touched = await cache.runScript('touch', ['user:1', 'user:2'], [60_000])
+  ```
+</ParamField>
+
 ## Stampede protection
 
 <ParamField path="inflight.enabled" type="boolean" default="true">
@@ -193,8 +235,10 @@ Passed to the `RedisStore` constructor, not to the cache.
   Built-in internal reads default to 25 MiB encoded/expanded limits, depth 128 and 1,000,000 collection/aggregate values. Corrupt, unsupported, invalid UTF-8 or oversized records are misses; valid cached `null` remains a hit. The public one-argument deserializers retain legacy behavior. Redis v2 snapshots require `STRLEN` ACL permission to reject large values before returning their bytes.
 </ParamField>
 
-<ParamField path="originLoad" type="{ enabled?: boolean; maxConcurrent?: number; maxQueued?: number; queueTimeoutMs?: number }">
+<ParamField path="originLoad" type="{ enabled?: boolean; maxConcurrent?: number; maxQueued?: number; queueTimeoutMs?: number; tenant?: (key) => string; perTenant?: { maxConcurrent?: number; maxQueued?: number } }">
   Bounds concurrent executions that reach the origin loader. Defaults are 32 active loaders, 1024 queued distinct keys, and a 1000 ms queue deadline. In-flight dedupe runs before this gate, and waiting for a distributed lock does not consume an origin slot.
+
+  With `tenant`, waiting loads are served round-robin across tenants and in order within one, so a burst of misses from one tenant cannot make the others wait behind it. `perTenant` caps the slots and queue places one tenant may hold. A `tenant` function that throws puts the key in a shared default tenant.
 </ParamField>
 
 <ParamField path="negativeCache.enabled" type="boolean" default="true">
@@ -299,6 +343,10 @@ Both timeouts abort the `AbortSignal` handed to your loader. If you do not pass 
   The transport that carries invalidations and primed values between servers. `setupCache` creates Redis Pub/Sub when Redis is available. The low-level constructor has no default.
 
   With `setupCache`, health, connection, and subscription readiness are awaited for you. With the low-level constructor, connect the bus yourself and call `await cache.ready()` before accepting traffic.
+</ParamField>
+
+<ParamField path="sync" type="{ onRecovery?: boolean; intervalMs?: number; maxKeysPerRun?: number; concurrency?: number }">
+  Compares in-process memory with the shared layer and removes entries that differ; it never writes memory. `onRecovery` runs it when a bus that cannot replay reconnects, instead of emptying memory. `intervalMs` (at least 1000) also runs it periodically, `maxKeysPerRun` keys at a time (default 10,000), resuming where the last run stopped, with `concurrency` reads in flight (default 16). Off by default. `cache.sync()` runs it on demand. A replaying bus such as `RedisStreamEventBus` needs neither.
 </ParamField>
 
 <ParamField path="source" type="string">
@@ -485,8 +533,8 @@ Every option above has an environment variable equivalent. They are listed in th
   No default. A hard override of the environment check. `true` forces debug logging on in production, which will fill your log pipeline at cache throughput. `false` silences it everywhere, including the error lines that tell you L2 is failing open.
 </ParamField>
 
-<ParamField path="logger" type="CacheLogger">
-  A logger for this cache only, such as a pino instance: any object with optional `debug`, `info`, `warn` and `error` methods taking `(fields, message)`. A missing method means that level is not logged. When set, `logging.env` and `logging.enabled` do not apply to this cache.
+<ParamField path="logger" type="CacheLogger | CacheLogger[]">
+  A logger for this cache only, such as a pino instance: any object with optional `debug`, `info`, `warn` and `error` methods taking `(fields, message)`, and optionally `name`, `minLevel`, `context` (fields added to every line) and `flush` (awaited on close, at most one second). A list sends each line to every logger. A missing method means that level is not logged. A logger that throws, rejects or hangs never affects the cache; its first failure is reported once. When set, `logging.env` and `logging.enabled` do not apply to this cache.
 </ParamField>
 
 <ParamField path="events" type="CacheEventHandler[]">

@@ -46,7 +46,7 @@ export interface CacheLevelOptions {
   codec?: CacheCodecOptions;
   /**
    * L1 only. Which resident entry leaves when the store needs room: `'s3fifo'`
-   * (default), `'lru'`, `'sieve'`, `'fifo'`, a name added with
+   * (default), `'lru'`, `'lfu'`, `'sieve'`, `'fifo'`, a name added with
    * `registerEvictionPolicy`, or a factory such as `sievePolicy({ maxVisits: 3 })`.
    */
   policy?: EvictionPolicyOption;
@@ -109,6 +109,22 @@ export interface OriginLoadOptions {
   maxQueued?: number;
   /** How long a queued request may wait before it is rejected. */
   queueTimeoutMs?: number;
+  /**
+   * The tenant a key belongs to, for fair loading. When set, waiting loads
+   * are served round-robin across tenants instead of first-come first-served,
+   * so a tenant with a burst of misses cannot make every other tenant wait.
+   * Keys for which it returns `undefined` share one default tenant.
+   *
+   * @example tenant: (key) => String(key).split(':', 1)[0]
+   */
+  tenant?: (key: CacheKey) => string | undefined;
+  /** Limits per tenant. Need `tenant`. */
+  perTenant?: {
+    /** Origin loads one tenant may run at once. Default: `maxConcurrent` (no cap). */
+    maxConcurrent?: number;
+    /** Loads one tenant may have waiting. Default: `maxQueued`. */
+    maxQueued?: number;
+  };
 }
 
 export interface NegativeCacheOptions {
@@ -221,6 +237,32 @@ export interface CacheStore<K extends CacheKey, V> {
   deleteByPattern(pattern: string): Promise<void>;
   clear(): Promise<void>;
   size(): Promise<number>;
+}
+
+/**
+ * Optional capability: a store whose client reconnects says so. The cache
+ * then probes the store at once instead of waiting out its circuit breaker's
+ * backoff. Returns a function that stops listening.
+ */
+export interface ReadyNotifyingStore {
+  onReady(listener: () => void): () => void;
+}
+
+/** An argument to a store script. */
+export type ScriptArgument = string | number | Buffer;
+
+/**
+ * A store that runs Lua scripts of your own on its keys, such as RedisStore
+ * with its `scripts` option. `cache.runScript` needs its L2 to be one.
+ */
+export interface ScriptRunningStore {
+  runScript(
+    name: string,
+    keys: readonly CacheKey[],
+    args?: readonly ScriptArgument[],
+  ): Promise<unknown>;
+  /** Whether the named script changes its keys; undefined when there is no such script. */
+  scriptWrites(name: string): boolean | undefined;
 }
 
 /** Optional internal capability for stores that retain the serializer wire value. */

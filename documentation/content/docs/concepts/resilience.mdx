@@ -44,12 +44,13 @@ A circuit breaker stops the attempt. Two independent ones exist, one for L2 and 
 interface CircuitBreakerOptions {
   enabled?: boolean
   failureThreshold?: number
-  cooldownMs?: number
+  cooldownMs?: number    // longest wait before a probe; default 30 s
+  minCooldownMs?: number // first wait; each failed probe doubles it; default 1 s
 }
 ```
 
 <Note>
-  Both breakers are constructed for every cache you build, so their defaults are already live: three consecutive failures to open, then a thirty second cooldown. Configuring them replaces those numbers with numbers that fit your dependency. You are not switching anything on.
+  Both breakers are constructed for every cache you build, so their defaults are already live: three consecutive failures to open, then a first probe after one second, with the wait doubling after each failed probe up to thirty seconds. Configuring them replaces those numbers with numbers that fit your dependency. You are not switching anything on.
 </Note>
 
 <CodeGroup>

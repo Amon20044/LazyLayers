@@ -1,0 +1,98 @@
+/dev/disk3s1s1   460Gi    13Gi   5.7Gi    69%    484k   60M    1%   /
+
+▶ steady: Steady traffic: 6 servers, skewed reads, 1% writes, stream bus
+  6/6 servers  12,482 reads/s  126 writes/s  read p50 0.32 ms  p99 170 ms  p99.9 371 ms
+  errors 0 {}  origin loads 17923  stale 62/8286 (max age 95 ms, 0 over 1 s)
+  event loop p99 57.90 ms, max 604 ms  RSS 228 MiB  off-thread jobs 0
+  bus lag p50 19.48 ms, p99 156 ms, max 844 ms
+  cache events {"inflight:reuse":22239,"loader:start":17923,"loader:success":17923,"set:broadcast":17138,"set:received":58363,"load:fenced":115,"invalidation:stale":267}
+  ✔ stale reads last no longer than the bus takes to deliver ({"checked":8286,"stale":62,"maxAgeMs":95,"over1s":0,"busLagMaxMs":844.3607551570107})
+
+▶ stampede: 6 servers x 200 callers ask for the same 20 cold keys at once (100 ms loader)
+  6/6 servers  90,550 reads/s  0 writes/s  read p50 230 ms  p99 262 ms  p99.9 262 ms
+  errors 0 {}  origin loads 20 (max 1 per key over 20 keys)  stale 0/0 (max age 0 ms, 0 over 1 s)
+  event loop p99 30.64 ms, max 30.64 ms  RSS 97 MiB  off-thread jobs 0
+  bus lag p50 30.05 ms, p99 42.49 ms, max 42.49 ms
+  cache events {"inflight:reuse":23880,"set:received":100,"loader:start":20,"loader:success":20,"set:broadcast":20}
+  ✔ origin loads = one per key, fleet-wide (20)
+
+▶ large-inline: Large values (5% of keys 256 KiB-1 MiB), compression inline
+  4/4 servers  10,329 reads/s  103 writes/s  read p50 0.13 ms  p99 149 ms  p99.9 326 ms
+  errors 0 {}  origin loads 4195  stale 243/7747 (max age 516 ms, 0 over 1 s)
+  event loop p99 97.26 ms, max 461 ms  RSS 325 MiB
+  bus lag p50 27.55 ms, p99 178 ms, max 597 ms
+  cache events {"invalidation:untrusted":4,"inflight:reuse":20153,"loader:start":4195,"invalidation:trusted":4,"loader:success":4195,"set:broadcast":3517,"set:received":9149,"set:broadcast-skipped":106,"load:fenced":92,"invalidation:stale":241}
+  ✔ stale reads last no longer than the bus takes to deliver ({"checked":7747,"stale":243,"maxAgeMs":516,"over1s":0,"busLagMaxMs":597.0532157393163})
+
+▶ large-offthread: The same, compression off the main thread
+  4/4 servers  10,936 reads/s  112 writes/s  read p50 0.12 ms  p99 163 ms  p99.9 404 ms
+  errors 0 {}  origin loads 4417  stale 220/8167 (max age 145 ms, 0 over 1 s)
+  event loop p99 66.32 ms, max 169 ms  RSS 330 MiB  off-thread jobs 1397
+  bus lag p50 24.20 ms, p99 131 ms, max 312 ms
+  cache events {"invalidation:untrusted":4,"inflight:reuse":19986,"loader:start":4417,"invalidation:trusted":4,"loader:success":4417,"set:received":9562,"set:broadcast":3696,"set:broadcast-skipped":113,"load:fenced":115,"invalidation:stale":244}
+  ✔ stale reads last no longer than the bus takes to deliver ({"checked":8167,"stale":220,"maxAgeMs":145,"over1s":0,"busLagMaxMs":311.7435099552733})
+
+▶ outage-stream: Redis frozen for 4 s mid-run (docker pause), Redis Stream bus
+  ⚡ pause redis at 6.0 s
+  ⚡ unpause redis at 10.0 s
+  6/6 servers  15,150 reads/s  147 writes/s  read p50 0.27 ms  p99 115 ms  p99.9 371 ms
+  errors 0 {}  origin loads 31095  stale 99/10046 (max age 56 ms, 0 over 1 s)
+  event loop p99 34.67 ms, max 185 ms  RSS 227 MiB  off-thread jobs 0
+  bus lag p50 14.39 ms, p99 921 ms, max 4016 ms
+  cache events {"inflight:reuse":27474,"loader:start":31095,"loader:success":31095,"set:broadcast":18216,"set:received":62110,"invalidation:stale":386,"load:fenced":138,"l2:error":311,"event-bus:publish-error":6,"l2:skipped":24217,"invalidation:untrusted":6,"invalidation:duplicate":36,"invalidation:trusted":6}
+    160x l2:error: L2 operation timed out after 2000ms: prime-current
+    93x l2:error: L2 operation timed out after 2000ms: get
+    50x l2:error: L2 operation timed out after 2000ms: publishIfOwner
+    8x l2:error: L2 operation timed out after 2000ms: delete
+    6x event-bus:publish-error: Command timed out
+  per second (▇ serving, ! errors, _ idle): ▇▇▇▇▇▇▇_▇▇▇▇▇▇▇▇▇▇▇▇▇
+
+▶ outage-pubsub: The same outage with the Redis pub/sub bus
+  ⚡ pause redis at 6.0 s
+  ⚡ unpause redis at 10.0 s
+  6/6 servers  11,114 reads/s  111 writes/s  read p50 0.33 ms  p99 149 ms  p99.9 1923 ms
+  errors 0 {}  origin loads 21289  stale 11/6968 (max age 1730 ms, 1 over 1 s)
+  event loop p99 51.58 ms, max 450 ms  RSS 238 MiB  off-thread jobs 0
+  cache events {"inflight:reuse":21663,"loader:start":21289,"loader:success":21289,"set:broadcast":16036,"set:received":56899,"invalidation:stale":179,"load:fenced":95,"l2:error":131,"l2:skipped":9462,"invalidation:duplicate":54,"event-bus:publish-error":9,"event-bus:publish-skipped":122}
+    50x l2:error: L2 operation timed out after 2000ms: get
+    47x l2:error: L2 operation timed out after 2000ms: prime-current
+    30x l2:error: L2 operation timed out after 2000ms: publishIfOwner
+    9x event-bus:publish-error: Command timed out
+    4x l2:error: L2 operation timed out after 2000ms: delete
+  per second (▇ serving, ! errors, _ idle): ▇▇▇▇▇▇▇_▇▇▇▇▇▇▇▇▇▇▇▇▇
+
+▶ sentinel-failover: Sentinel: the primary is stopped mid-run and the replica promoted
+  ⚡ stop redis-primary at 7.0 s
+  6/6 servers  14,397 reads/s  147 writes/s  read p50 1.96 ms  p99 131 ms  p99.9 597 ms
+  errors 0 {}  origin loads 78966  stale 294/13642 (max age 2987 ms, 14 over 1 s)
+  event loop p99 39.94 ms, max 1408 ms  RSS 237 MiB  off-thread jobs 0
+  bus lag p50 23.17 ms, p99 4776 ms, max 11360 ms
+  cache events {"inflight:reuse":58962,"loader:start":78966,"loader:success":78966,"set:broadcast":13329,"set:received":41762,"invalidation:stale":1875,"load:fenced":176,"l2:error":166,"event-bus:publish-error":57,"event-bus:publish-skipped":2336,"l2:skipped":119205,"invalidation:untrusted":6,"invalidation:trusted":6}
+    88x l2:error: Stream isn't writeable and enableOfflineQueue options is false
+    49x event-bus:publish-error: Stream isn't writeable and enableOfflineQueue options is false
+    36x l2:error: L2 operation timed out after 2000ms: get
+    26x l2:error: L2 operation timed out after 2000ms: publishIfOwner
+    16x l2:error: L2 operation timed out after 2000ms: prime-current
+    8x event-bus:publish-error: Command timed out
+  per second (▇ serving, ! errors, _ idle): ▇▇▇▇▇▇▇▇_▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
+
+▶ cluster-steady: Redis Cluster (3 primaries, 3 replicas), steady traffic
+  6/6 servers  7,677 reads/s  78 writes/s  read p50 0.27 ms  p99 274 ms  p99.9 1194 ms
+  errors 0 {}  origin loads 14486  stale 46/4723 (max age 261 ms, 0 over 1 s)
+  event loop p99 123 ms, max 794 ms  RSS 228 MiB  off-thread jobs 0
+  bus lag p50 25.27 ms, p99 371 ms, max 1302 ms
+  cache events {"invalidation:untrusted":6,"inflight:reuse":13562,"loader:start":14486,"invalidation:trusted":6,"loader:success":14486,"set:received":46070,"set:broadcast":13815,"load:fenced":71,"invalidation:stale":184}
+  ✔ stale reads last no longer than the bus takes to deliver ({"checked":4723,"stale":46,"maxAgeMs":261,"over1s":0,"busLagMaxMs":1302.1822971527656})
+
+▶ cluster-failover: Redis Cluster: one primary stopped mid-run, its replica promoted
+./fleet/run.mjs:246
+      if (!FAULT_TARGETS.has(target)) throw new Error(`refusing to touch ${target}`);
+                                            ^
+
+Error: refusing to touch cluster-4
+    at ./fleet/run.mjs:246:45
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+Node.js v24.22.2
+
+[exited with code 0]

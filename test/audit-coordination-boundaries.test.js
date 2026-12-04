@@ -1258,6 +1258,10 @@ test(
       ttlMs: 800,
       value: 'obsolete',
     });
+    // A peer hint primes from L2 in the background, off the event stream.
+    for (let tries = 0; writes.length < 2 && tries < 200; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     assert.equal(writes[1].value, 'current');
     assert.ok(
       writes[1].options.ttlMs > 0 && writes[1].options.ttlMs <= 20,

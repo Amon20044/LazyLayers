@@ -442,19 +442,17 @@ The check connects, and on the transports that need it asserts the exchange or c
 
 These are real, they are in the code, and neither one announces itself at runtime.
 
-### The circuit breaker and the retry queue do not compose
+### The circuit breaker, the retry queue and resent invalidations
 
-Two independent mechanisms protect a publish, and they do not chain.
+Three mechanisms protect a publish.
 
-The cache's event-bus circuit breaker opens after `failureThreshold` publish failures, three by default, and stays open for `cooldownMs`, thirty seconds by default. While it is open, `publishInvalidation` emits `event-bus:publish-skipped` and **returns before calling `eventBus.publish`**.
+The cache's event-bus circuit breaker opens after `failureThreshold` publish failures, three by default, and stays open for `minCooldownMs` (one second by default), doubling after each failed probe up to `cooldownMs` (thirty seconds). While it is open, `publishInvalidation` emits `event-bus:publish-skipped` and **returns before calling `eventBus.publish`**.
 
 The bus retry queue lives inside `eventBus.publish`. It buffers an event when the publish itself fails and flushes the buffer ahead of the next successful publish.
 
-<Warning>
-  Because the breaker returns early, an event skipped by an open breaker never reaches the bus, so the retry queue never buffers it. Those invalidations are gone. Peers keep their copies until the TTL expires.
-</Warning>
+The cache itself remembers every invalidation the bus did not take, whether the publish failed or the breaker skipped it, and sends it again every 250 ms, while the breaker lets a call through, until the bus takes it, as a delete of the keys it named (a `set` too, since its value may be out of date by then). Peers drop their copies and read the current value, so a broker outage delays invalidations rather than losing them. The cache remembers up to 10,000 keys and 64 patterns; past that it sends a single delete of every key instead.
 
-The retry queue covers short failures that get through to the transport. The breaker covers a broker that is failing every call, and it protects local reads at the cost of those invalidations. If a broker outage must not lose invalidations, raise `failureThreshold` so the breaker tolerates more failures before it starts shedding, and size `retryQueue.maxSize` to the number of events you write during an outage you expect to survive.
+Because the cache resends what it missed, the bus retry queue mostly saves a round of the one-second retry; size `retryQueue.maxSize` for the bursts you write while a publish is failing.
 
 ### RabbitMQ does not await your handler
 

@@ -34,9 +34,12 @@ const lruCache = createCache({ levels: { L1: { policy: 'lru' } } })
 | `lru` | moves the key to the front | the least recently used key | a popular set replaced wholesale that fits in the cache |
 | `sieve` | sets one bit; nothing moves | the oldest key not hit since the hand last passed | skewed traffic, with the cheapest bookkeeping |
 | `sievePolicy({ maxVisits: 3 })` | adds one visit, up to 3 | the oldest key whose visits ran out | skewed traffic mixed with long scans |
+| `lfu` | adds one to the key's count, up to 15 | the least recently used key among the least frequently used | stable popularity: catalogues, configuration, reference data |
 | `fifo` | nothing | the oldest key | a baseline for comparison |
 
 S3-FIFO ([Yang et al., SOSP 2023](https://dl.acm.org/doi/10.1145/3600006.3613147)) uses three queues. Every new key starts in a small probation queue (10% of entries). A key read while on probation moves to the main queue; any other key is evicted and its hash remembered in a ghost queue. A key that returns while remembered goes straight to the main queue. The main queue reinserts keys whose counter is above zero, lowering it by one, and evicts the rest. One-time keys therefore leave quickly without displacing the working set, and a new popular set is adopted within a round.
+
+LFU keeps one list per access count, each ordered by recency, so a hit, an insert and an eviction each cost O(1), and every entry carries eight bytes of links and one byte of count. Plain LFU never forgets: a key read a million times yesterday would outlive every key read today. So every `agingPeriod` hits per resident entry (10 by default) all counts are halved. `lfuPolicy({ maxFrequency, agingPeriod })` tunes both: a lower `maxFrequency` (2 to 64, default 15) lets a newly popular key catch up with an old favourite sooner. LFU is new in 9.0 and has not been through the trace comparison below yet.
 
 SIEVE ([Zhang et al., NSDI 2024](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo)) keeps keys in insertion order. A hand walks from the oldest key toward the newest, clearing visited bits, and evicts the first key it finds unvisited.
 

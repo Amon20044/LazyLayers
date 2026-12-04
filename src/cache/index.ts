@@ -53,11 +53,20 @@ export {
   OriginLoadOverloadError,
 } from './originLoadGate.js';
 export { MemoryStore } from './memoryStore.js';
+export type { AdaptiveTtlOptions } from './adaptiveTtl.js';
+export { AdaptiveTtl } from './adaptiveTtl.js';
+export type { RefreshOptions, RefreshSource, RefreshStop } from './refreshSources.js';
+export { defineRefreshSource } from './refreshSources.js';
+export type { RedisExpiryEvent, RedisExpirySourceOptions } from './redisExpirySource.js';
+export { redisExpirySource } from './redisExpirySource.js';
 export type { EncodedEntry, L1ValueMode, MemoryStoreStats } from './memoryStore.js';
 export {
   DEFAULT_EVICTION_POLICY,
   FifoPolicy,
   fifoPolicy,
+  LfuPolicy,
+  lfuPolicy,
+  MAX_LFU_FREQUENCY,
   LruPolicy,
   lruPolicy,
   MAX_SIEVE_VISITS,
@@ -65,6 +74,7 @@ export {
   sievePolicy,
   S3FifoPolicy,
   s3fifoPolicy,
+  defineEvictionPolicy,
   evictionPolicyNames,
   registerEvictionPolicy,
   resolveEvictionPolicy,
@@ -74,6 +84,7 @@ export type {
   EvictionPolicy,
   EvictionPolicyFactory,
   EvictionPolicyOption,
+  LfuPolicyOptions,
   SievePolicyOptions,
   S3FifoPolicyOptions,
 } from '../memory/policies/index.js';
@@ -97,7 +108,7 @@ export type {
 } from './memoryBudget.js';
 export { readMemorySignals, resolveEffectiveMemory } from './memorySignals.js';
 export type { MemorySignalReader, MemorySignals } from './memorySignals.js';
-export type { RedisStoreOptions } from './redisStore.js';
+export type { RedisScript, RedisStoreOptions } from './redisStore.js';
 export { RedisStore } from './redisStore.js';
 export {
   REDIS_CAPABILITY_CLIENT_CONTRACT,

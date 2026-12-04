@@ -1,0 +1,35 @@
+
+▶ cluster-failover: Redis Cluster: one primary stopped mid-run, its replica promoted
+  ⚡ stop cluster-4 at 7.2 s
+  6/6 servers  8,601 reads/s  86 writes/s  read p50 0.43 ms  p99 178 ms  p99.9 2008 ms
+  errors 13 {"DistributedLockTimeoutError":13}  origin loads 34867  stale 162/7035 (max age 4076 ms, 27 over 1 s)
+  event loop p99 46.79 ms, max 664 ms  RSS 241 MiB  off-thread jobs 0
+  bus lag p50 20.35 ms, p99 170 ms, max 9148 ms
+  cache events {"inflight:reuse":22467,"loader:start":34867,"loader:success":34867,"set:broadcast":15283,"set:received":51916,"load:fenced":93,"invalidation:stale":715,"l2:error":115,"l2:skipped":38803,"event-bus:publish-error":127,"invalidation:untrusted":6,"event-bus:publish-skipped":642,"invalidation:trusted":6,"lock:timeout":1}
+    127x event-bus:publish-error: Command timed out
+    64x l2:error: L2 operation timed out after 2000ms: get
+    21x l2:error: L2 operation timed out after 2000ms: prime-current
+    16x l2:error: L2 operation timed out after 2000ms: publishIfOwner
+    5x l2:error: L2 operation timed out after 2000ms: releaseLock
+    3x l2:error: L2 operation timed out after 2000ms: delete
+  per second (▇ serving, ! errors, _ idle): ▇▇▇▇▇▇▇▇_▇▇▇▇▇▇▇▇!▇▇▇▇▇▇▇▇
+
+▶ app-crash: A server is killed while it holds a key lease mid-load; 3 others wait on it
+  ⚡ kill lazy-layers-fleet-app-app-crash-0 at 1.5 s
+  3/4 servers  0 reads/s  0 writes/s  read p50 9976 ms  p99 9976 ms  p99.9 9976 ms
+  errors 0 {}  origin loads 3 (max 3 per key over 1 keys)  stale 0/0 (max age 0 ms, 0 over 1 s)
+  event loop p99 7.41 ms, max 13.38 ms  RSS 90 MiB  off-thread jobs 0
+  bus lag p50 17.11 ms, p99 17.11 ms, max 17.11 ms
+  cache events {"invalidation:untrusted":9,"invalidation:trusted":8,"loader:start":3,"loader:success":3}
+  per second (▇ serving, ! errors, _ idle): __________▇
+  ✔ every waiting server got a value ({"total":0,"byName":{}})
+
+▶ keep-fresh: 50 kept-fresh keys with a 2 s TTL expire in Redis; each expiry reloads once per fleet
+  6/6 servers  0 reads/s  0 writes/s  read p50 0.00 ms  p99 0.00 ms  p99.9 0.00 ms
+  errors 0 {}  origin loads 300 (max 6 per key over 50 keys)  stale 0/0 (max age 0 ms, 0 over 1 s)
+  event loop p99 7.99 ms, max 25.02 ms  RSS 105 MiB  off-thread jobs 0
+  bus lag p50 14.39 ms, p99 32.77 ms, max 32.77 ms
+  cache events {"invalidation:untrusted":18,"loader:start":300,"loader:success":300,"refresh:signal":1500,"invalidation:trusted":12,"set:broadcast":50,"set:received":236}
+  ✔ about one origin load per expiry, fleet-wide ({"expiries":250,"perExpiry":1})
+
+Results: ./fleet/results/fleet-2026-12-04T11-45-40-978Z.json

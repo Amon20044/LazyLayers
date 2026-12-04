@@ -183,7 +183,7 @@ The entire event is encoded with the normal serializer and its byte length is me
 </Step>
 
 <Step title="Publish it">
-Otherwise `set:broadcast` is emitted and the event is published. If the bus circuit breaker is open, the publish is skipped with `event-bus:publish-skipped` and the event is dropped, not queued. If the publish rejects, `event-bus:publish-error` is emitted and the rejection is swallowed. Neither outcome fails the read.
+Otherwise `set:broadcast` is emitted and the event is published. If the bus circuit breaker is open, the publish is skipped with `event-bus:publish-skipped`. If the publish rejects, `event-bus:publish-error` is emitted and the rejection is swallowed. Either way the cache remembers the key and resends it, as a delete, once the bus takes events again. Neither outcome fails the read.
 </Step>
 
 </Steps>

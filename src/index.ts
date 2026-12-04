@@ -1,12 +1,38 @@
 import { LazyLayersCache, type LazyLayersCacheOptions } from './cache/index.js';
+import { buildLayeredCache, type LayeredCache, type LayeredCacheOptions } from './layers/index.js';
 import type { CacheKey } from './types/index.js';
 export type { CloudflareInvalidationPublisher } from './cloudflare/invalidationQueue.js';
 
+/**
+ * Create a cache.
+ *
+ * With `layers`, the cache is built from an ordered list of layers, nearest
+ * first, and exposes them on `cache.layers`:
+ *
+ * ```ts
+ * const cache = createCache({
+ *   layers: [memory({ maxBytes: '64MB' }), redisLayer({ client }), kvLayer({ namespace: env.CACHE })],
+ * })
+ * ```
+ *
+ * Without it, the 8.x options (`l1`, `l2`) work unchanged.
+ */
+export function createCache<K extends CacheKey = string, V = unknown>(
+  options: LayeredCacheOptions<K, V>,
+): LayeredCache<K, V>;
 export function createCache<K extends CacheKey = string, V = unknown>(
   options?: LazyLayersCacheOptions<K, V>,
+): LazyLayersCache<K, V>;
+export function createCache<K extends CacheKey = string, V = unknown>(
+  options?: LazyLayersCacheOptions<K, V> | LayeredCacheOptions<K, V>,
 ): LazyLayersCache<K, V> {
-  return new LazyLayersCache<K, V>(options);
+  if (options !== undefined && (options as LayeredCacheOptions<K, V>).layers !== undefined) {
+    return buildLayeredCache<K, V>(options as LayeredCacheOptions<K, V>);
+  }
+  return new LazyLayersCache<K, V>(options as LazyLayersCacheOptions<K, V> | undefined);
 }
+
+export * from './layers/index.js';
 
 export type {
   CacheStartupOptions,
@@ -22,6 +48,7 @@ export {
   PRODUCTION_L1_TTL_MS,
   PRODUCTION_STARTUP_TIMEOUT_MS,
   PRODUCTION_REDIS_COMMAND_TIMEOUT_MS,
+  PRODUCTION_REDIS_CONNECT_TIMEOUT_MS,
   setupCache,
 } from './setup.js';
 
@@ -42,6 +69,9 @@ export type {
   CacheOptions,
   CacheStore,
   EncodedCacheStore,
+  ReadyNotifyingStore,
+  ScriptArgument,
+  ScriptRunningStore,
   DeleteEvent,
   InflightEntry,
   InflightOptions,
@@ -81,6 +111,7 @@ export type {
   HybridCacheResilienceOptions,
   LazyLayersCacheOptions,
   RedisStoreOptions,
+  RedisScript,
   CloudflareKVNamespace,
   CloudflareKVRestOptions,
   CloudflareKVStoreOptions,
@@ -103,9 +134,17 @@ export type {
   EvictionPolicy,
   EvictionPolicyFactory,
   EvictionPolicyOption,
+  LfuPolicyOptions,
   SievePolicyOptions,
   S3FifoPolicyOptions,
+  AdaptiveTtlOptions,
+  RefreshOptions,
+  RefreshSource,
+  RefreshStop,
+  RedisExpiryEvent,
+  RedisExpirySourceOptions,
 } from './cache/index.js';
+export type { OffThreadOptions, OffThreadStats } from './utils/offThread.js';
 export {
   CircuitBreaker,
   DistributedLockLostError,
@@ -124,9 +163,15 @@ export {
   OriginLoadGate,
   OriginLoadOverloadError,
   MemoryStore,
+  AdaptiveTtl,
+  defineRefreshSource,
+  redisExpirySource,
   DEFAULT_EVICTION_POLICY,
   FifoPolicy,
   fifoPolicy,
+  LfuPolicy,
+  lfuPolicy,
+  MAX_LFU_FREQUENCY,
   LruPolicy,
   lruPolicy,
   MAX_SIEVE_VISITS,
@@ -134,6 +179,7 @@ export {
   sievePolicy,
   S3FifoPolicy,
   s3fifoPolicy,
+  defineEvictionPolicy,
   evictionPolicyNames,
   registerEvictionPolicy,
   resolveEvictionPolicy,
@@ -170,7 +216,8 @@ export {
   attachRedisReconnectInvalidation,
 } from './cache/index.js';
 export type { CacheLoggerOptions, CacheRuntimeEnv } from './utils/debugLog.js';
-export type { CacheLogger, LogFields, LogMethod } from './utils/logger.js';
+export type { CacheLogger, LogFields, LogLevel, LogMethod } from './utils/logger.js';
+export { defineLogger } from './utils/logger.js';
 export { ms } from './utils/duration.js';
 export { MissingPeerDependencyError } from './utils/optionalPeer.js';
 export type { Duration, DurationString, DurationUnit } from './utils/duration.js';
@@ -232,7 +279,9 @@ export {
   resolveObservabilityOptions,
   startObservabilityServer,
   subscribeTelemetry,
+  defineTelemetry,
 } from './observability/index.js';
+export type { CacheEventType, TelemetryAdapter } from './observability/index.js';
 export type {
   ConfigSnapshot,
   InspectorDeps,
@@ -262,8 +311,16 @@ export type {
   RabbitMQEventBusOptions,
   RedisEventBusHealth,
   RedisEventBusOptions,
+  RedisStreamEventBusHealth,
+  RedisStreamEventBusOptions,
 } from './event-bus/index.js';
-export { NatsEventBus, RabbitMQEventBus, RedisEventBus } from './event-bus/index.js';
+export {
+  defineEventBus,
+  NatsEventBus,
+  RabbitMQEventBus,
+  RedisEventBus,
+  RedisStreamEventBus,
+} from './event-bus/index.js';
 
 export type {
   CodecName,

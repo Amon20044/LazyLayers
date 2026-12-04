@@ -76,7 +76,7 @@ export interface EvictionPolicy {
 export type EvictionPolicyFactory = (capacity: number) => EvictionPolicy;
 
 /** Names of the policies that ship with the package. */
-export type BuiltInEvictionPolicyName = 'lru' | 'sieve' | 's3fifo' | 'fifo';
+export type BuiltInEvictionPolicyName = 'lru' | 'lfu' | 'sieve' | 's3fifo' | 'fifo';
 
 /**
  * How a store chooses its policy: a registered name, or a factory.

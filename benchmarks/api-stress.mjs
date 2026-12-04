@@ -92,7 +92,9 @@ async function server(mode) {
     });
   }
   const read = (id) =>
-    cache ? cache.getOrSet(`user:${id}`, () => db.query('reads', id), { ttl: '10m' }) : db.query('reads', id);
+    cache
+      ? cache.getOrSet(`user:${id}`, () => db.query('reads', id), { ttl: '10m' })
+      : db.query('reads', id);
   const write = async (id) => {
     await db.query('writes', id);
     if (cache) await cache.delete(`user:${id}`);
@@ -108,7 +110,10 @@ async function server(mode) {
       (body) => {
         served++;
         const json = JSON.stringify(body);
-        res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(json) });
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(json),
+        });
         res.end(json);
       },
       (err) => {
@@ -201,7 +206,12 @@ function zipfSampler(n, s, seed) {
   for (let i = 0; i < n; i++) cdf[i] = sum += 1 / (i + 1) ** s;
   for (let i = 0; i < n; i++) cdf[i] /= sum;
   let x = seed >>> 0 || 1;
-  const rnd = () => ((x ^= x << 13), (x ^= x >>> 17), (x ^= x << 5), (x >>> 0) / 4294967296);
+  const rnd = () => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return (x >>> 0) / 4294967296;
+  };
   return {
     rnd,
     next() {
@@ -220,7 +230,11 @@ function zipfSampler(n, s, seed) {
 
 async function loader(port, count, seed) {
   const { Pool } = await import('undici');
-  const pool = new Pool(`http://127.0.0.1:${port}`, { connections: CFG.connections, pipelining: 1, keepAliveTimeout: 60_000 });
+  const pool = new Pool(`http://127.0.0.1:${port}`, {
+    connections: CFG.connections,
+    pipelining: 1,
+    keepAliveTimeout: 60_000,
+  });
   const z = zipfSampler(CFG.keys, CFG.zipf, seed);
   // Latency histogram in 10 µs buckets up to 2 s.
   const hist = new Uint32Array(200_001);
@@ -234,9 +248,15 @@ async function loader(port, count, seed) {
       const write = z.rnd() < CFG.writeRatio;
       const t0 = performance.now();
       try {
-        const { statusCode, body } = await pool.request({ path: `/users/${id}`, method: write ? 'PUT' : 'GET' });
+        const { statusCode, body } = await pool.request({
+          path: `/users/${id}`,
+          method: write ? 'PUT' : 'GET',
+        });
         await body.dump();
-        if (statusCode !== 200) (failed++, (reasons[statusCode] = (reasons[statusCode] ?? 0) + 1));
+        if (statusCode !== 200) {
+          failed++;
+          reasons[statusCode] = (reasons[statusCode] ?? 0) + 1;
+        }
       } catch (err) {
         failed++;
         reasons[err.code ?? err.name] = (reasons[err.code ?? err.name] ?? 0) + 1;
@@ -252,7 +272,9 @@ async function loader(port, count, seed) {
 /* ── Orchestrator ────────────────────────────────────────────────────────────────── */
 
 function child(args) {
-  const p = fork(new URL(import.meta.url), args, { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  const p = fork(new URL(import.meta.url), args, {
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
   const next = () => new Promise((resolve) => p.once('message', resolve));
   return { p, next };
 }
@@ -276,14 +298,18 @@ async function run(mode) {
   srv.p.send('start');
   const t0 = performance.now();
   const per = Math.ceil(CFG.requests / CFG.loaders);
-  const gens = Array.from({ length: CFG.loaders }, (_, i) => child(['loader', port, per, 1000 + i]));
+  const gens = Array.from({ length: CFG.loaders }, (_, i) =>
+    child(['loader', port, per, 1000 + i]),
+  );
   const parts = await Promise.all(gens.map((g) => g.next()));
   const wallMs = performance.now() - t0;
   srv.p.send('stop');
   const { result } = await srv.next();
 
   const hist = new Array(200_001).fill(0);
-  for (const part of parts) part.hist.forEach((v, i) => (hist[i] += v));
+  for (const part of parts) {
+    for (let i = 0; i < part.hist.length; i++) hist[i] += part.hist[i];
+  }
   const total = hist.reduce((a, b) => a + b, 0);
   const reads = result.served - result.db.writes;
   return {
@@ -303,14 +329,16 @@ async function run(mode) {
     dbQueries: result.db.queries,
     dbReads: result.db.reads,
     dbWrites: result.db.writes,
-    readsServedWithoutDb: mode === 'lazylayers' ? +(1 - result.db.reads / Math.max(1, reads)).toFixed(4) : 0,
+    readsServedWithoutDb:
+      mode === 'lazylayers' ? +(1 - result.db.reads / Math.max(1, reads)).toFixed(4) : 0,
     server: result,
     loaderCpuMs: parts.map((p) => Math.round((p.cpu.user + p.cpu.system) / 1000)),
   };
 }
 
 if (role === 'server') await server(process.argv[3]);
-else if (role === 'loader') await loader(Number(process.argv[3]), Number(process.argv[4]), Number(process.argv[5]));
+else if (role === 'loader')
+  await loader(Number(process.argv[3]), Number(process.argv[4]), Number(process.argv[5]));
 else {
   const modes = (process.env.STRESS_MODES ?? 'lazylayers,no-cache').split(',');
   const runs = [];
@@ -324,7 +352,9 @@ else {
         `peak rss ${r.server.memory.peakRssMB} MB  failed ${r.failed}`,
     );
   }
-  const out = process.env.STRESS_OUTPUT ?? new URL('./results/8.0.0/api-stress.json', import.meta.url).pathname;
+  const out =
+    process.env.STRESS_OUTPUT ??
+    new URL('./results/8.0.0/api-stress.json', import.meta.url).pathname;
   mkdirSync(new URL('.', `file://${out}`).pathname, { recursive: true });
   writeFileSync(
     out,

@@ -2,8 +2,10 @@
   "title": "Concepts",
   "pages": [
     "layers",
+    "multi-tier",
     "eviction",
     "lazy-loading",
+    "freshness",
     "invalidation",
     "serialization",
     "resilience"

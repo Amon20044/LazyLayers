@@ -1,4 +1,6 @@
 export { FifoPolicy, fifoPolicy } from './fifo.js';
+export { assertEvictionPolicy, defineEvictionPolicy, guardEvictionPolicy } from './guard.js';
+export { LfuPolicy, type LfuPolicyOptions, lfuPolicy, MAX_LFU_FREQUENCY } from './lfu.js';
 export { LruPolicy, lruPolicy } from './lru.js';
 export {
   DEFAULT_EVICTION_POLICY,

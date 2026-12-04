@@ -1,10 +1,12 @@
 ---
 title: "FAQ"
-seoTitle: "lazy-layers-cache FAQ: Node.js L1/L2 caching questions answered"
-description: "Short answers about lazy-layers-cache: Redis, stampedes, invalidation across instances, Cloudflare Workers, failures, eviction, memory, speed, metrics and upgrading to 8.0."
+seoTitle: "lazy-layers-cache FAQ: multi-layer caching for Node.js, answered"
+description: "Short answers about lazy-layers-cache: multi-layer caching, Redis, stampedes, invalidation across servers, Lua scripts, Cloudflare Workers, outages, eviction, memory, speed and upgrading to 9.0."
 faq:
   - q: "What is lazy-layers-cache?"
-    a: "An open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of a shared L2 (Redis, Cloudflare KV, Durable Objects or MongoDB), read through with `getOrSet`, with stampede protection inside one process and across processes, and invalidation over an event bus. It is MIT-licensed, written in TypeScript, and has one runtime dependency, `msgpackr`."
+    a: "An open-source multi-layer cache for Node.js and Cloudflare Workers. You stack layers nearest first (process memory, more memory tiers, Redis, Cloudflare KV, a Durable Object tier or a store you write), read through all of them with one `getOrSet` call, and an event bus keeps every server's copy correct after a write. Concurrent callers for a missing key share one load, in a process and across a fleet. It is MIT-licensed, written in TypeScript, and has one runtime dependency, `msgpackr`."
+  - q: "What is a multi-layer cache, and why use more than two layers?"
+    a: "A multi-layer cache keeps data in several stores ordered from nearest to farthest. Two layers (memory, then Redis) suit most services. A third helps when the hot set is larger than you want to keep as live objects: a small `memory()` layer holds the hottest keys without decoding, a larger `memory({ name: 'warm', maxMemory: '256MB' })` layer holds compact bytes, and Redis shares everything between servers. Each layer has its own eviction policy, byte limit, TTL cap, deadline and circuit breaker, so a slow layer is skipped instead of slowing every read."
   - q: "Do I need Redis?"
     a: "No. In one process, `setupCache({ namespace, redis: false })` runs an in-memory L1 only. For several instances, use Redis as L2 with Redis Pub/Sub, Cloudflare KV, or `lazy-layers-cache/coordination`, which keeps locks, counters, rate limits and invalidation in Cloudflare Durable Objects or MongoDB."
   - q: "How does it prevent cache stampedes?"
@@ -14,19 +16,21 @@ faq:
   - q: "Does it work on Cloudflare Workers?"
     a: "Yes. `lazy-layers-cache/cloudflare` is a Worker-safe entry point with a Cloudflare KV store, and `lazy-layers-cache/coordination` adds Durable Object locks, counters, rate limits, a shared cache tier and invalidation between Worker instances."
   - q: "What happens when Redis or the event bus fails?"
-    a: "The cache fails open: an L2 error becomes a miss and the loader runs, circuit breakers stop repeated calls to the failing dependency, and fail-safe serves a recent value when the loader fails. With managed Redis Pub/Sub, a subscription gap makes local copies untrusted, so the cache bypasses L1 until recovery restores trust."
+    a: "The cache fails open: an unreachable layer becomes a miss and the loader runs, circuit breakers stop repeated calls to the failing dependency, and fail-safe serves a recent value when the loader fails. Invalidations the bus could not deliver are resent once it is back, and keys whose Redis write failed are skipped in Redis until they are repaired, so neither outage leaves an old value in place. In a recorded run, six servers rode out a 4 s Redis freeze with no errors."
   - q: "Which eviction policy does it use?"
-    a: "S3-FIFO by default, with LRU, SIEVE, FIFO and custom policies available. On the synthetic traces in BENCHMARKS.md it had the lowest mean miss ratio of the built-in policies, and on Zipf α = 1.0 traffic the in-memory store hit 78.23% with it, against 73.59% for lru-cache."
+    a: "S3-FIFO by default, with LRU, LFU, SIEVE, FIFO and custom policies available, chosen per layer. On the synthetic traces in BENCHMARKS.md it had the lowest mean miss ratio of the built-in policies, and on Zipf α = 1.0 traffic the in-memory store hit 78.23% with it, against 73.59% for lru-cache."
   - q: "How much memory does it use?"
     a: "L1 is limited by `maxEntries` (1,000 by default) and by `maxMemory`, a byte budget shared by every built-in store in the process: 20% of effective memory by default, never more than 75%. It gives memory back when the V8 heap passes 85% of its limit or RSS passes 90% of `maxProcessMemory`, which defaults to the container or host memory. A small encoded entry retained 76.1 bytes with LRU and 98.4 with S3-FIFO in BENCHMARKS.md."
   - q: "How fast is it?"
     a: "In BENCHMARKS.md a warm read-through hit costs 180 ns in reference mode and 1,610 ns in encoded mode, the default, against 6,490 ns in 0.7.0, and a miss costs 2 Redis round trips. Inserting into a full in-memory cache is slower than in lru-cache or quick-lru, because every write measures the value and charges a memory budget."
   - q: "Which Node.js versions and module formats are supported?"
-    a: "Node.js 20 or 22+; use 22+ with NATS, because its current transitive dependency declares that minimum. The package ships ESM, CommonJS and TypeScript declarations."
+    a: "Node.js 22 or later. The package ships ESM, CommonJS and TypeScript declarations."
   - q: "Does it expose metrics?"
     a: "Yes. With the `observability` option it serves Prometheus metrics under the `lazycache` prefix and a live dashboard protected by a generated token. Every cache operation is also an event you can subscribe to with `cache.on()`."
-  - q: "How do I upgrade from 0.7 to 8.0?"
-    a: "Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy. Install the integrations you use (`ioredis`, `amqplib`, the NATS packages, `lz4-napi` and `snappy`), which are now optional peer dependencies, configure dashboard credentials if you relied on the old defaults, and read MIGRATION.md for the rest."
+  - q: "Does it use Redis Lua scripts?"
+    a: "Yes. Every Redis operation that must be atomic (a read with its TTL, a write that fences a load in flight, taking or releasing a lease) is a Lua script, called by hash. Since 9.0, reads, writes and deletes issued in the same tick run as one script per 64 keys, so a burst of 500 makes 8 script calls instead of 500. You can also register Lua of your own in the `scripts` option and run it on cache keys with `cache.runScript`; a script marked `writes: true` is fenced against loads in flight and drops its keys from every server's memory afterwards."
+  - q: "How do I upgrade from 8.0 to 9.0?"
+    a: "Most applications need no code changes. Run Node.js 22 or later, remove any invalidation you published yourself after `set()` (it now does that), and stop catching `DistributedLockLostError` around loads. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy. MIGRATION.md lists every smaller change."
 ---
 
-Short answers to the questions people ask most about lazy-layers-cache 8.0.0. Every number comes from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which says how each was measured. For a side-by-side look at other libraries, see the [comparison](/docs/comparison).
+Short answers to the questions people ask most about lazy-layers-cache 9.0.0. Every number comes from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which says how each was measured. For a side-by-side look at other libraries, see the [comparison](/docs/comparison).

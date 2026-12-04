@@ -1,6 +1,228 @@
 # Changelog
 
-## 8.0.0 (unreleased)
+## 9.0.0 (2026-12-04)
+
+Multi-tier caching. A cache can now be built from any number of layers, each with its own eviction
+policy, limits and failure handling. Invalidation can survive an outage through a Redis Stream
+outbox, origin load is shared fairly across tenants, and every custom adapter fails open. The wire
+format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling
+deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
+
+**Highlights**
+
+- **Layers.** `createCache({ layers })` stacks any number of memory tiers, Redis, Cloudflare KV and
+  stores you write, each with its own eviction policy, byte limit, TTL cap, deadline and breaker.
+- **Batch scripts and your own Lua.** Redis calls made in the same tick run as one Lua script per
+  64 keys (500 keys: 8 script calls), and `cache.runScript` runs Lua of your own on cache keys,
+  fenced against loads in flight.
+- **Outage recovery.** Invalidations the bus missed are resent, writes Redis missed are repaired,
+  a Redis Streams outbox replays what peers missed, and a reconnected Redis is probed at once.
+- **Freshness.** Event-driven refresh (keep-fresh keys reload once per expiry fleet-wide),
+  adaptive TTL, and memory sync after a bus gap.
+- **Speed.** Compression of large values off the main thread, L2 calls sharing one timeout timer,
+  batched peer events for `setMany` and `deleteMany`, and LFU eviction.
+- **Fleet tested.** Six servers in Docker under a Redis freeze, Sentinel and Cluster failovers and
+  a crashed lease holder; results and known limits are in
+  [BENCHMARKS.md](BENCHMARKS.md#a-fleet-of-servers-under-faults).
+
+### Breaking
+
+- Node.js 22 or later. Node 20 reached end of life in April 2026; CI runs on 22 and 24.
+- `lfu` is a built-in eviction policy name, so `registerEvictionPolicy('lfu', ...)` now throws.
+  Register a custom LFU under another name.
+- `EventBusStatus` gains `'gap'`. A custom bus or status listener that switches over the statuses
+  exhaustively needs a case for it.
+- `OriginLoadGate.stats()` gains a `tenants` field. Code that compares the whole object with
+  `deepEqual` needs updating.
+
+### Changed
+
+- `set()` publishes a `del` invalidation for the key, as `delete()` already did. Before, another
+  server kept serving its in-process copy until that copy expired. With an event bus this is one
+  extra publish per write; without one, nothing changes.
+- A load whose lease another server took over while it ran now returns its value to its caller,
+  stores nothing and emits `load:fenced`. Before, it threw `DistributedLockLostError`, which is
+  still exported for calls that have no stale value to fall back on.
+- `has()` answers from memory without a round trip when invalidation is trusted.
+- `CloudflareWorkerMemoryStore` is bounded in bytes as well as entries: 32 MiB per isolate by
+  default, and a value larger than an eighth of the limit is not stored. Pass
+  `{ maxEntries, maxBytes }` to change it. The 8.x form, `new CloudflareWorkerMemoryStore(1000)`,
+  still works.
+- A logger method may return anything (`LogMethod` returns `unknown`); a returned promise that
+  rejects is contained like a throw.
+- An open circuit breaker probes again after `minCooldownMs` (1 s) and doubles the wait after each
+  failed probe, up to `cooldownMs` (still 30 s), instead of always waiting `cooldownMs`. In the fleet
+  harness a Sentinel or Cluster failover took Redis away for about four seconds, but the L2
+  breaker then skipped Redis for the full 30 s, and every read in that time went to the origin: up
+  to 337,000 origin loads in one 25-second run. Set `minCooldownMs` equal to `cooldownMs` for the
+  old behaviour.
+- A breaker no longer waits out its backoff once the dependency is reachable again: when the
+  Redis client reconnects (`RedisStore.onReady`, from the ioredis `ready` event) the L2 breaker
+  lets the next call through as a probe at once, and when the event bus reports `ready` or
+  `subscribed` the cache resends what the bus missed. Layers get the same from their store.
+- `setupCache` creates its Redis client with `connectTimeout: 2000`
+  (`PRODUCTION_REDIS_CONNECT_TIMEOUT_MS`). After a failover the client's first reconnect usually
+  goes to the server that just stopped, and the ioredis default of 10 s kept the whole fleet off
+  Redis for that long, although Sentinel had promoted the replica within 3 s. Set it on clients
+  you create yourself.
+- A peer's `set` hint is primed from L2 in the background (see Fixed). A test that awaited the bus
+  handler and then expected the value in memory has to wait for it.
+- `setupCache({ ttlMs })` applies `ttlMs` to the shared layer, as the configuration reference
+  describes, instead of always writing it with one hour. The memory TTL stays 10 seconds, or
+  `ttlMs` when that is shorter, so memory never outlives the shared copy.
+
+### Added
+
+- **Scripts of your own.** `RedisStore`'s `scripts` option takes named Lua scripts, and
+  `cache.runScript(name, keys, args)` runs one on the Redis keys of cache keys (their lease keys
+  follow). A script declared `writes: true` is fenced against loads in flight, and the cache drops
+  its keys from memory here and on peers afterwards. New types: `RedisScript`, `ScriptArgument`,
+  `ScriptRunningStore`.
+
+- **Layers.** `createCache({ layers: [...] })` with `memory()`, `redisLayer()`, `kvLayer()`,
+  `storeLayer()` and `{ use: 'name' }` entries for JSON configuration. Layer 0 keeps the
+  synchronous memory fast path. Further `memory()` entries are extra in-process tiers with their own
+  size and policy. Reads go nearest first and promote hits (`promote`: `'always'`, `'never'`,
+  `'adaptive'` or `{ minHits }`); writes and deletes go farthest first. Each layer has a deadline,
+  a concurrency limit with a bounded queue, a circuit breaker, `admit` size bounds, `maxTtl`,
+  `readOnly` and `write: 'background'`. A key whose write or delete failed is not read from that
+  layer until a retry succeeds. `cache.layers.describe()` and `cache.layers.health()` report each
+  layer. `l1`/`l2` work as before.
+- `defineStore({ name, get, set, delete })` to write a layer over any byte store, with `mapError`
+  to classify backend errors as `AdapterUnavailableError` or `AdapterRejectedError`.
+  `storeConformance` in `lazy-layers-cache/testing` runs the built-in stores' checks against it.
+- **Extensions.** Namespaced custom properties on any layer (`'acme.region': 'eu'`), typed by
+  augmenting `LayerExtensions` and given behaviour with `defineExtension` (validate, required
+  capabilities, wrap the store, default options). An unknown or invalid extension becomes a
+  diagnostic and is skipped; `strict: true` turns error diagnostics into a `CacheConfigError`.
+- **Diagnostics.** Each has a stable `code`, `severity`, `layer`, `path`, `message` and `hint`, is
+  written to the logger, emitted as a `diagnostic` event and passed to `onDiagnostic`.
+  Configuration errors are collected and thrown together as one `CacheConfigError`.
+- **LFU eviction.** `policy: 'lfu'` or `lfuPolicy({ maxFrequency, agingPeriod })`. O(1) per
+  operation, with aging so keys that were popular once do not stay forever.
+- **Guarded custom policies.** A custom eviction policy is checked when the store is built and
+  runs behind a guard: if a hook throws or picks a slot that is not resident, the store evicts in
+  insertion order from then on and reports `POLICY_FAILED`. Built-in policies are not wrapped.
+  `defineEvictionPolicy` checks a factory up front.
+- **Redis Stream outbox.** `RedisStreamEventBus` appends each invalidation to a Stream trimmed to
+  about `maxLen` entries (100,000). A cache that loses its connection keeps its memory, stops
+  reading it, and on reconnect replays what it missed before trusting it again. A gap longer than
+  the Stream's retention is reported as `gap`, and the cache empties its memory, or checks it with
+  `sync`. A handler that keeps failing on one event is skipped after `maxHandlerAttempts` and
+  reported the same way, so one bad event cannot stall the stream.
+- **Sync.** `cache.sync()` compares each in-process entry with the shared layer, keeps identical
+  ones and removes the rest; it never writes memory. `sync: { onRecovery: true }` runs it when a
+  bus without replay reconnects, and `sync: { intervalMs }` runs it periodically in bounded,
+  resumable batches. Both are off by default. Each run emits `sync:completed` with a `SyncReport`.
+- **Fair loading.** `originLoad.tenant(key)` serves waiting loads round-robin across tenants, FIFO
+  within one. `originLoad.perTenant: { maxConcurrent, maxQueued }` caps what one tenant may hold.
+- **Logger adapters.** `logger` takes one logger or a list. Each may implement any of `debug`,
+  `info`, `warn` and `error`, plus `name`, `minLevel`, `context` and `flush`; methods are called on
+  the logger itself. `defineLogger` types one. A logger that throws, rejects or hangs never affects
+  the cache; the first failure is reported once, and `flush` on close is bounded to one second.
+- `defineEventBus` types a custom bus and its optional `replaysMissedEvents`.
+- **Event-driven refresh.** `cache.keepFresh(key, loader)` registers a key to reload in the
+  background when a refresh source names it or `cache.refresh(key)` is called; readers keep the
+  current value meanwhile. Reloads go through deduplication, the origin gate and the lease, so a
+  fleet calls the origin once per signal. `refresh: { sources, maxKeys }` configures it (10,000
+  keys by default). `redisExpirySource(redis, { store })` reloads keys when they expire in Redis,
+  from keyspace notifications, filtered by the store's prefix on the server. A source that fails to
+  start or stop is reported and never affects the cache. `defineRefreshSource` types your own; a
+  source that sets `reportsRemovals: true` (as `redisExpirySource` does) names keys that just left
+  the shared layer, so a server whose signal arrives after another server's reload uses that
+  reload instead of loading again. Namespaces have `keepFresh` and `refresh` too.
+- **Adaptive TTL.** `adaptiveTtl: { minMs, maxMs, factor, maxKeys, fingerprint }` learns how often
+  each key's value changes and sets its TTL to `factor` times that interval, clamped to the bounds.
+  A value that stays the same earns a longer TTL. Applies to writes without their own TTL, with
+  `ttlJitter` on top; history is bounded to `maxKeys`.
+- `RedisStore.redisKeyPattern(pattern)` and `RedisStore.cacheKeyOf(redisKey)` map between cache
+  keys and the Redis keys the store uses.
+- `ReadyNotifyingStore`: a store with `onReady(listener)` tells the cache its client reconnected,
+  so the breaker probes at once. `RedisStore` implements it, and `defineStore` accepts `onReady`.
+- **Off-thread compression.** Large shared-layer values are compressed and decompressed on the
+  libuv thread pool, so one big value no longer stalls every other request on the process. On by
+  default from 64 KiB of packed MessagePack (`offThread: { minBytes, maxInFlight }`, or `false`).
+  Packing stays on the calling thread; the stored bytes are identical to inline compression, so
+  8.0 servers read them unchanged. At most `maxInFlight` jobs (twice `UV_THREADPOOL_SIZE`) are on
+  the pool at once; past that, work runs inline. Decode limits apply on the pool as they do inline.
+  `cache.offThreadStats()` reports what was offloaded.
+- `fleet/`: a Docker Compose harness that runs several cache servers, each in its own container,
+  against standalone Redis, Sentinel and Redis Cluster, and injects real faults (pause, stop,
+  kill) while traffic runs. It measures throughput, latency, origin loads, event-loop delay and
+  stale reads. See [BENCHMARKS.md](BENCHMARKS.md#a-fleet-of-servers-under-faults).
+
+### Fixed
+
+- An explicit `set` or `delete` could be dropped because a different key that shares its revision
+  counter changed meanwhile. Keys share 4,096 counters, so with many keys and concurrent writes
+  this happened often: a dropped delete left the old value in Redis, where every server kept
+  reading it until the key was written again or expired, and a dropped `set` was lost silently. A
+  delete that overlapped another delete of the same key also returned before Redis had removed
+  the value. Sets and deletes now give way only to a later change of the same key, and a delete
+  stands down only once a later `set` has sent its value. Found by the fleet harness: one server,
+  32 concurrent callers, 1% writes over 1,000 keys gave 41 to 286 stale reads per run of 90,000 to
+  170,000 checked reads, with off-thread compression on or off; none after the fix. Present since
+  0.6.3.
+- A delete or explicit `set` that failed against L2, or that an open breaker skipped, left the old
+  value in Redis, and every server read it again once Redis was back, until it expired (an hour by
+  default). Such keys are now remembered, as the 9.0 layers already did: they are not read from L2
+  until a delete of them succeeds, which the next read of the key tries first, and which runs for
+  every remembered key as soon as an L2 call succeeds again and every five seconds. A failed
+  pattern delete blocks the keys it matches the same way. Past 10,000 keys or 64 patterns, L2 is
+  not read until anything it holds has expired. The repair is per server, so other servers can
+  read an old value in the moment between Redis returning and the failing server's repair.
+- A busy fleet's invalidations could arrive seconds late. After each load a server broadcasts a
+  `set` hint, and each peer read the key from L2 before applying the next event. On a bus that
+  applies events in order, such as `RedisStreamEventBus`, deletes queued behind those reads:
+  six servers at 50,000 reads/s fell 3.7 s behind at the median and 7.4 s at p99, and served
+  stale values for up to 5.9 s. A hint now primes from L2 in the background, at most 32 at a
+  time; past that it only drops the server's copy. A delete of the key still fences it. The same
+  fleet now applies invalidations 8 ms after they are published at the median (185 ms at most),
+  and a stale read lasts no longer than that.
+- An invalidation the event bus did not take was lost: a publish that failed, or that an open
+  bus breaker skipped, left other servers serving the old value from memory until it expired. The
+  cache now remembers each one and resends it, as a delete of its keys, every 250 ms until the bus
+  takes it, and at once when the bus reports it is back. Past 10,000 keys or 64 patterns it sends
+  one delete of everything instead. In the fleet harness this took the worst stale read in a
+  Sentinel failover from 14.7 s down to the failover itself (about 3 s), and the reads over 1 s
+  stale in a Cluster failover from 63 to 27, at twice the throughput.
+- After a failed delete was repaired in L2, other servers that had read the old value back in the
+  meantime kept it. The repair now tells them to drop it.
+- `keepFresh` with `redisExpirySource` reloaded an expired key about three times per fleet instead
+  of once: a server whose notification arrived after another server's reload had finished took
+  the free lease and loaded again. Such a server now uses the value already back in Redis.
+- `RedisStreamEventBus` waited up to 5 s between read retries after losing its connection; it now
+  retries as soon as the connection is ready again.
+- `RedisStreamEventBus` failed its health check, and could miss its first reads, on a client
+  created with `enableOfflineQueue: false` (as `setupCache` creates them): its reader connection
+  was used before it was ready. It now waits for both connections.
+
+- A layer wrapped by an extension that copied the store with object spread lost its wrapped
+  methods on the signalled path.
+- A bus whose `subscribe` threw no longer leaves an unhandled rejection.
+- Loggers, telemetry adapters, event listeners and bus status listeners can no longer throw into a
+  cache operation.
+
+### Performance
+
+- **Batch scripts.** With `RedisStore`, reads, writes and deletes issued in the same tick run as
+  one Lua script per 64 keys or 1 MiB (`batchScripts`, on by default with the v2 layout on
+  standalone Redis and Sentinel). A burst of 500 reads, writes or deletes makes 8 script calls
+  instead of 500, and uses 1.2 to 2.6 times less Redis CPU. A pattern delete no longer waits for
+  one round trip per key before sending the next: 500 keys took 36 ms and now take 1.9 ms
+  ([BENCHMARKS.md](BENCHMARKS.md#batch-scripts)). Writes and deletes of one key keep their order,
+  and batched writes fence loads in flight as single writes do. `batchScripts: false` restores
+  one script per call.
+- L2 calls share one timeout timer instead of a timer and a racing promise each. Writes to a
+  MemoryStore L2 take about 14% less CPU than in 8.0.
+- `setMany` and `deleteMany` tell peers in one event per 256 keys (keys sharing a generation share
+  an event). `deleteMany` of 100 keys published 100 events before; it now publishes one.
+- A loader result broadcast to peers is encoded once; before, it was encoded once to check
+  `broadcastSetMaxBytes` and again by the bus.
+- Debug logging costs nothing when it is off, and the codec policies of L1 and L2 are no longer
+  compared with `JSON.stringify` on every write when neither sets one.
+
+## 8.0.0 (2026-11-12)
 
 A major release: a faster L1 engine with pluggable eviction, a light install, read-through features
 for scale, and observability that is secure by default. Wire formats are unchanged, so 0.7 and 8.0

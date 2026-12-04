@@ -9,7 +9,7 @@ export const npmUrl = 'https://www.npmjs.com/package/lazy-layers-cache';
 
 /** One-sentence definition, used wherever a page needs to say what the package is. */
 export const definition =
-  'lazy-layers-cache is an open-source L1/L2 cache for Node.js and Cloudflare Workers: an in-process L1 in front of a shared L2 (Redis, Cloudflare KV, Durable Objects or MongoDB), read through with getOrSet, with stampede protection inside one process and across processes, and invalidation over an event bus.';
+  'lazy-layers-cache is an open-source multi-layer cache for Node.js and Cloudflare Workers: an ordered stack of cache layers (in-process memory, more memory tiers, Redis, Cloudflare KV, a Durable Object tier or a store you write), read through with one getOrSet call, with stampede protection inside one process and across a fleet, and invalidation over an event bus.';
 
 const softwareId = `${siteUrl}/#software`;
 const websiteId = `${siteUrl}/#website`;
@@ -43,10 +43,10 @@ export const softwareEntity = {
   installUrl: npmUrl,
   softwareVersion: packageVersion,
   programmingLanguage: ['TypeScript', 'JavaScript'],
-  runtimePlatform: ['Node.js 20', 'Node.js 22+', 'Cloudflare Workers'],
+  runtimePlatform: ['Node.js 22+', 'Cloudflare Workers'],
   applicationCategory: 'DeveloperApplication',
   applicationSubCategory: 'Caching library',
-  operatingSystem: 'Any platform that runs Node.js 20 or 22+, or Cloudflare Workers',
+  operatingSystem: 'Any platform that runs Node.js 22 or later, or Cloudflare Workers',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
@@ -54,6 +54,8 @@ export const softwareEntity = {
   releaseNotes: `${repositoryUrl}/blob/main/CHANGELOG.md`,
   keywords: [
     'Node.js cache',
+    'multi-layer cache',
+    'multi-tier cache',
     'L1/L2 cache',
     'Redis cache',
     'in-memory cache',
@@ -64,19 +66,24 @@ export const softwareEntity = {
     'Cloudflare KV',
     'stale-while-revalidate',
     'S3-FIFO',
+    'Redis Lua scripts',
+    'Redis Streams outbox',
   ],
   featureList: [
-    'In-process L1 in front of a shared L2: Redis, Cloudflare KV, Durable Objects or MongoDB',
-    'getOrSet read-through loading',
-    'Stampede protection in one process and across processes with a Redis lease',
-    'Invalidation over Redis Pub/Sub, RabbitMQ, NATS Core, NATS JetStream, Durable Objects or MongoDB change streams',
-    'Invalidation by key, pattern or tag; nested namespaces',
-    'Fail-safe stale serving, stale-while-revalidate and early refresh',
-    'L1 limited by entries and bytes, shrinking under process memory pressure',
-    'S3-FIFO eviction by default; LRU, SIEVE and FIFO available',
-    'Prometheus metrics and a live dashboard',
+    'Any number of cache layers, each with its own eviction policy, byte limit, TTL cap, deadline and circuit breaker',
+    'In-process memory in front of Redis, Cloudflare KV, a Durable Object tier, MongoDB coordination or a custom store',
+    'getOrSet read-through loading, with batch loads through getOrSetMany',
+    'Stampede protection in one process and across a fleet with a Redis lease',
+    'Redis calls issued together run as one Lua script per 64 keys; Lua scripts of your own run fenced with runScript',
+    'Invalidation by key, pattern or tag over Redis Pub/Sub, a Redis Streams outbox, RabbitMQ, NATS, Durable Objects or MongoDB change streams',
+    'Invalidations the bus missed are resent, and writes Redis missed are repaired once it is back',
+    'Fail-safe stale serving, stale-while-revalidate, early refresh and adaptive TTL',
+    'S3-FIFO eviction by default; LRU, LFU, SIEVE, FIFO and custom policies',
+    'Large values compressed off the main thread',
+    'Prometheus metrics, a live dashboard, and every cache event on node:diagnostics_channel for tracers',
     'One runtime dependency (msgpackr)',
   ],
+
   author: { '@id': authorId },
   publisher: { '@id': authorId },
   sameAs: [repositoryUrl, npmUrl],

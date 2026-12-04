@@ -30,7 +30,9 @@ const users = await cache.getOrSetMany(['user:1', 'user:2', 'user:3'], async (mi
 
 A batch takes one origin slot and no cross-process lease, so two instances can load the same missing key at the same moment.
 
-`setMany(entries)` and `deleteMany(keys)` write and delete with the same guarantees as their single-key versions.
+`setMany(entries)` and `deleteMany(keys)` write and delete with the same guarantees as their single-key versions. Peers hear of a batch in one event per 256 keys, not one per key.
+
+With Redis, the reads, writes and deletes of a batch (or of any burst of calls in the same tick) run as one Lua script per 64 keys, so 500 keys take 8 script calls instead of 500. The [Redis Lua scripts guide](/docs/guides/redis-lua-scripts) shows how to tune or turn it off, and how to run Lua of your own on cache keys with `cache.runScript`.
 
 ## Namespaces
 
