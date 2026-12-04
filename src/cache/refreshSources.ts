@@ -17,6 +17,16 @@ export type RefreshStop = () => unknown;
 export interface RefreshSource {
   /** Shown in logs. */
   readonly name?: string;
+  /**
+   * True when every key the source names has just left the shared layer: it
+   * expired or was evicted there. A value found in that layer afterwards was
+   * then stored since, by another server reloading the key for the same
+   * signal, and a server whose signal arrived later uses it instead of
+   * loading the key again. Leave it unset for sources that report changes,
+   * such as a change stream: the shared layer still holds the old value, so
+   * every signal reloads.
+   */
+  readonly reportsRemovals?: boolean;
   /** Start calling `onKey` with keys to reload. Returns how to stop. */
   subscribe(onKey: (key: string) => void): RefreshStop | Promise<RefreshStop>;
 }
@@ -47,7 +57,7 @@ type Report = (message: string, fields: Record<string, unknown>) => void;
  */
 export function startRefreshSources(
   sources: RefreshOptions['sources'],
-  onKey: (key: string) => void,
+  onKey: (key: string, source: RefreshSource) => void,
   report: Report,
 ): () => Promise<void> {
   const list: readonly RefreshSource[] =
@@ -55,21 +65,23 @@ export function startRefreshSources(
   for (const source of list) defineRefreshSource(source);
   const stops = new Map<RefreshStop, RefreshSource>();
   let closed = false;
-  const deliver = (key: unknown): void => {
-    if (closed || typeof key !== 'string') return;
-    try {
-      onKey(key);
-    } catch (error) {
-      report('refresh signal could not be handled', { key, error });
-    }
-  };
+  const deliverFrom =
+    (source: RefreshSource) =>
+    (key: unknown): void => {
+      if (closed || typeof key !== 'string') return;
+      try {
+        onKey(key, source);
+      } catch (error) {
+        report('refresh signal could not be handled', { key, error });
+      }
+    };
   const stopOne = (source: RefreshSource, stop: RefreshStop): Promise<unknown> =>
     settleWithin(stop, STOP_DEADLINE_MS, (error) =>
       report('refresh source failed to stop', { source: source.name, error }),
     );
   const pending = list.map((source) =>
     Promise.resolve()
-      .then(() => source.subscribe(deliver))
+      .then(() => source.subscribe(deliverFrom(source)))
       .then(
         (stop) => {
           if (typeof stop !== 'function') {

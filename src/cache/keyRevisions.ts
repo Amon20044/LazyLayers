@@ -15,7 +15,9 @@
  */
 
 /** Counters in the table: 16 KiB. */
-const BUCKETS = 4096;
+/** How many counters keys share. */
+export const KEY_REVISION_BUCKETS = 4096;
+const BUCKETS = KEY_REVISION_BUCKETS;
 const MASK = BUCKETS - 1;
 /** Characters hashed from each end of a long key; the length is hashed too. */
 const SAMPLE = 32;

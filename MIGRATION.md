@@ -1,7 +1,7 @@
 # Migrating from 8.0 to 9.0
 
 Most applications upgrade without code changes. Check the four items below; everything else in 9.0
-is opt-in.
+is opt-in or invisible.
 
 The wire format is unchanged: 8.0 and 9.0 servers can share one Redis and one event bus during a
 rolling deploy, and each reads what the other writes.
@@ -35,6 +35,10 @@ counted it.
 | `OriginLoadGate.stats()` has `tenants` | Update assertions that compare the whole object. |
 | `CloudflareWorkerMemoryStore` holds at most 32 MiB | Pass `{ maxEntries, maxBytes }` if an isolate needs more, or fewer. Values over an eighth of `maxBytes` are not stored. |
 | `LogMethod` returns `unknown` | No change needed; a logger may now return a promise. |
+| Circuit breakers probe after 1 s, then back off to `cooldownMs` | Nothing for most. To wait the full `cooldownMs` every time, as 8.0 did, set `minCooldownMs` to the same value. |
+| Peer `set` hints are primed in the background | Tests that await a bus handler and then expect the value in memory must wait for it. |
+| Invalidations the bus missed are resent | Nothing. A publish that failed or that the open bus breaker skipped is sent again, as a delete of its keys, once the bus takes events; 8.0 dropped it and peers served the old value until it expired. Custom buses see these extra `del` events. |
+| Compression of values from 64 KiB runs off the main thread | Nothing; bytes are identical. `offThread: false` restores inline compression. |
 | `setupCache({ ttlMs })` sets the shared-layer TTL | Before, the shared layer kept values for one hour whatever `ttlMs` said. Set `levels: { L2: { ttlMs: 3_600_000 } }` to keep that. |
 
 ## Opt-in features

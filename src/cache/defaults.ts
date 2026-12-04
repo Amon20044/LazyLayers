@@ -35,8 +35,15 @@ export const DEFAULT_LOADER_HARD_TIMEOUT_MS = 10 * 1_000;
 /** Consecutive failures before a circuit breaker opens. */
 export const DEFAULT_BREAKER_FAILURE_THRESHOLD = 3;
 
-/** How long a breaker stays open before probing again. */
+/** Longest a breaker stays open before probing again. */
 export const DEFAULT_BREAKER_COOLDOWN_MS = 30 * 1_000;
+
+/**
+ * How long a breaker first stays open. Each failed probe doubles it, up to
+ * the cooldown, so a failover of a few seconds is over in about a second
+ * while a long outage is still probed only twice a minute.
+ */
+export const DEFAULT_BREAKER_MIN_COOLDOWN_MS = 1_000;
 
 /** Lifetime of a distributed lock, and how long a caller waits to acquire one. */
 export const DEFAULT_LOCK_TTL_MS = 10_000;

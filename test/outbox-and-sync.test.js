@@ -297,3 +297,52 @@ test('invalid sync options fail at construction', () => {
     assert.throws(() => createCache({ sync, l2: new MemoryStore() }), RangeError);
   }
 });
+
+test('the stream bus waits for its reader connection instead of failing without an offline queue', async () => {
+  const { EventEmitter } = await import('node:events');
+  /**
+   * A client configured with enableOfflineQueue: false, as setupCache does:
+   * commands sent before the connection is ready fail at once.
+   */
+  const connecting = (inner) => {
+    const emitter = new EventEmitter();
+    const client = new Proxy(inner, {
+      get(target, name) {
+        if (name === 'status') return emitter.status;
+        if (name === 'once' || name === 'off' || name === 'on') {
+          return (...args) => {
+            emitter[name](...args);
+            return client;
+          };
+        }
+        if (name === 'duplicate') return () => connecting(target.duplicate());
+        const member = target[name];
+        if (typeof member !== 'function') return member;
+        return (...args) =>
+          emitter.status === 'ready'
+            ? member.apply(target, args)
+            : Promise.reject(
+                new Error("Stream isn't writeable and enableOfflineQueue options is false"),
+              );
+      },
+    });
+    emitter.status = 'connecting';
+    setTimeout(() => {
+      emitter.status = 'ready';
+      emitter.emit('ready');
+    }, 30);
+    return client;
+  };
+  const bus = new RedisStreamEventBus(connecting(fakeRedisStream()), busOptions);
+  const received = [];
+  try {
+    await bus.connect();
+    await bus.subscribe((event) => received.push(event));
+    await bus.publish({ id: 'e1', type: 'del', keys: ['k'], source: 'test', ts: Date.now() });
+    const deadline = Date.now() + 2_000;
+    while (received.length === 0 && Date.now() < deadline) await sleep(5);
+    assert.equal(received.length, 1);
+  } finally {
+    await bus.disconnect?.();
+  }
+});

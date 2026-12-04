@@ -239,6 +239,15 @@ export interface CacheStore<K extends CacheKey, V> {
   size(): Promise<number>;
 }
 
+/**
+ * Optional capability: a store whose client reconnects says so. The cache
+ * then probes the store at once instead of waiting out its circuit breaker's
+ * backoff. Returns a function that stops listening.
+ */
+export interface ReadyNotifyingStore {
+  onReady(listener: () => void): () => void;
+}
+
 /** Optional internal capability for stores that retain the serializer wire value. */
 export interface EncodedCacheStore<K extends CacheKey, V> extends CacheStore<K, V> {
   readonly encodedFormat: 'lazy-layers-hc1';

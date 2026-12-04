@@ -47,6 +47,11 @@ export interface StoreDefinition {
   size?(context: OperationContext): MaybePromise<number>;
   /** Release connections. Called once, when the cache closes, for stores the cache created. */
   close?(): MaybePromise<void>;
+  /**
+   * Call `listener` whenever the backend's client is connected again after a
+   * failure, so the layer's breaker probes at once. Returns how to stop.
+   */
+  onReady?(listener: () => void): () => void;
   /** Map a backend error to `AdapterUnavailableError` or `AdapterRejectedError`. */
   mapError?(error: unknown): unknown;
 }
@@ -192,9 +197,15 @@ export abstract class ByteStoreBase implements EncodedCacheStore<CacheKey, unkno
 class DefinedByteStore extends ByteStoreBase {
   readonly [SIGNALLED]: SignalledOperations;
   readonly [ADAPTER_INFO]: AdapterInfo;
+  /** Present when the definition reports reconnects. See `ReadyNotifyingStore`. */
+  readonly onReady?: (listener: () => void) => () => void;
 
   constructor(private readonly definition: StoreDefinition) {
     super();
+    const onReady = definition.onReady;
+    if (typeof onReady === 'function') {
+      this.onReady = (listener) => onReady.call(definition, listener);
+    }
     const layer = definition.name;
     const context = (signal: AbortSignal): OperationContext => ({ signal, layer });
     this[ADAPTER_INFO] = {

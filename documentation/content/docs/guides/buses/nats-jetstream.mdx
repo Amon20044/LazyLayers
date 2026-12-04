@@ -216,9 +216,9 @@ export const bus = new NatsEventBus({
 
 **Redelivery after a slow handler.** If a handler takes longer than `ackWaitMs`, the broker redelivers. Event dedupe by ID absorbs this, so a duplicate is applied once. Generation counters stop a redelivered older event from undoing a newer one.
 
-<Warning>
-  The event bus circuit breaker and the retry queue do not compose. When the breaker is open, `publishInvalidation` returns before it reaches `eventBus.publish`, so the retry queue never sees the event and cannot buffer it. Events dropped while the breaker is open are gone.
-</Warning>
+<Note>
+  When the event bus circuit breaker is open, the cache does not call `eventBus.publish`, so the retry queue never sees the event. The cache remembers it instead and resends it, as a delete of its keys, once the breaker lets a call through.
+</Note>
 
 ## Operational notes
 

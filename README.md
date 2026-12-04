@@ -172,6 +172,10 @@ const cache = createCache({
 
 Without `fingerprint`, a hash of the stored bytes decides whether the value changed. A TTL passed to a call is kept as given.
 
+## Large values
+
+Compressing a 1 MiB value takes close to a millisecond, and done inline every other request on the process waits for it. From 64 KiB, the cache compresses and decompresses shared-layer values on the libuv thread pool instead, so the event loop keeps serving. The bytes stored are the same either way. It is on by default; `offThread: { minBytes, maxInFlight }` tunes it and `offThread: false` turns it off. A memory hit on an encoded L1 still decodes on the calling thread, so keep large, frequently read values in `valueMode: 'reference'`.
+
 ## Custom adapters
 
 Loggers, telemetry, event buses, eviction policies, stores and extensions are all yours to replace, and none of them can break a cache operation. A throw, a rejected promise or a hang is contained, reported once and, where it keeps happening, suspended:

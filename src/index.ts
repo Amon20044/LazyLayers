@@ -48,6 +48,7 @@ export {
   PRODUCTION_L1_TTL_MS,
   PRODUCTION_STARTUP_TIMEOUT_MS,
   PRODUCTION_REDIS_COMMAND_TIMEOUT_MS,
+  PRODUCTION_REDIS_CONNECT_TIMEOUT_MS,
   setupCache,
 } from './setup.js';
 
@@ -68,6 +69,7 @@ export type {
   CacheOptions,
   CacheStore,
   EncodedCacheStore,
+  ReadyNotifyingStore,
   DeleteEvent,
   InflightEntry,
   InflightOptions,
@@ -139,6 +141,7 @@ export type {
   RedisExpiryEvent,
   RedisExpirySourceOptions,
 } from './cache/index.js';
+export type { OffThreadOptions, OffThreadStats } from './utils/offThread.js';
 export {
   CircuitBreaker,
   DistributedLockLostError,

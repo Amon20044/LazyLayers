@@ -950,6 +950,20 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
   }
 
   /**
+   * Call `listener` each time the Redis client is ready again after
+   * (re)connecting, so the cache can probe Redis at once rather than wait out
+   * its circuit breaker's backoff. Returns a function that stops listening.
+   */
+  onReady(listener: () => void): () => void {
+    const client = this.redis as unknown as Partial<
+      Record<'on' | 'off', (event: string, listener: () => void) => unknown>
+    >;
+    if (typeof client.on !== 'function') return () => {};
+    client.on('ready', listener);
+    return () => client.off?.('ready', listener);
+  }
+
+  /**
    * The Redis glob matching this store's keys for a cache `pattern` (default:
    * all of them), for keyspace notifications or SCAN outside the store.
    */

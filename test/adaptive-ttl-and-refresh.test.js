@@ -420,6 +420,48 @@ test('across a fleet sharing a leasing layer, a signal every server receives loa
   }
 });
 
+/**
+ * Each server hears the signal at a slightly different time: a late one finds
+ * the lease already free. Returns the loads three servers make.
+ */
+async function staggeredSignals(reportsRemovals) {
+  const l2 = new LockingStore();
+  const sources = [manualSource(), manualSource(), manualSource()];
+  for (const source of sources) source.reportsRemovals = reportsRemovals;
+  let loads = 0;
+  const loader = async () => `fresh-${++loads}`;
+  const caches = sources.map((source) =>
+    createCache({
+      l2,
+      refresh: { sources: source },
+      distributedLock: { pollMs: 5 },
+      logging: { enabled: false },
+    }),
+  );
+  try {
+    await until(() => sources.every((source) => source.onKey !== undefined));
+    for (const cache of caches) cache.keepFresh('hot', loader);
+    for (const source of sources) {
+      source.fire('hot');
+      await sleep(25); // the reload, if any, finishes and frees the lease
+    }
+    return { loads, values: await Promise.all(caches.map((cache) => cache.get('hot'))) };
+  } finally {
+    await Promise.all(caches.map((cache) => cache.close()));
+  }
+}
+
+test('a removal signal that arrives after another server reloaded the key uses that reload', async () => {
+  const { loads, values } = await staggeredSignals(true);
+  assert.equal(loads, 1);
+  assert.deepEqual(values, ['fresh-1', 'fresh-1', 'fresh-1']);
+});
+
+test('a change signal reloads on every server it reaches late: L2 may hold the old value', async () => {
+  const { loads } = await staggeredSignals(false);
+  assert.equal(loads, 3);
+});
+
 test('with versioning, an expiry of an earlier generation is ignored', async () => {
   const source = manualSource();
   let loads = 0;
@@ -618,4 +660,8 @@ test('a namespace keeps its own keys fresh under its prefix', async () => {
   } finally {
     await cache.close();
   }
+});
+
+test('redis expiry source reports removals, so late servers reuse a reload', () => {
+  assert.equal(redisExpirySource(fakeRedis('Kx'), { store: fakeStore }).reportsRemovals, true);
 });

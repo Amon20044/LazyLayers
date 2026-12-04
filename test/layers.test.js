@@ -84,7 +84,17 @@ function fakeStore(name, { log = [], patternDelete = true, capabilities = {} } =
       for (const key of [...data.keys()]) if (matcher.test(key)) data.delete(key);
     };
   }
-  return { store: defineStore(definition), data, mode, log };
+  const readyListeners = new Set();
+  definition.onReady = (listener) => {
+    readyListeners.add(listener);
+    return () => readyListeners.delete(listener);
+  };
+  /** Recover every operation and say so, as a reconnected client does. */
+  const reconnect = () => {
+    for (const operation of Object.keys(mode)) mode[operation] = 'ok';
+    for (const listener of readyListeners) listener();
+  };
+  return { store: defineStore(definition), data, mode, log, readyListeners, reconnect };
 }
 
 /** A cache with no layer 0, so every read goes through the listed layers. */
@@ -288,6 +298,32 @@ test('the breaker skips a layer after repeated failures and reports its state', 
   } finally {
     await cache.close();
   }
+});
+
+test('a layer whose client reports it reconnected is probed at once, not after the cooldown', async () => {
+  const near = fakeStore('near');
+  const far = fakeStore('far');
+  const { cache } = layered([
+    storeLayer(near.store, { breaker: { failureThreshold: 3, cooldown: 60_000 } }),
+    storeLayer(far.store),
+  ]);
+  try {
+    await cache.set('k', 'v');
+    near.mode.get = 'fail';
+    near.mode.set = 'fail';
+    for (let i = 0; i < 5; i++) await cache.get('k');
+    const gets = () => near.log.filter((entry) => entry === 'near.get').length;
+    // Another key: 'k' itself waits for its failed writes to be repaired.
+    const before = gets();
+    await cache.get('other');
+    assert.equal(gets(), before, 'the breaker is open');
+    near.reconnect();
+    await cache.get('other');
+    assert.equal(gets(), before + 1, 'probed as soon as the client was back');
+  } finally {
+    await cache.close();
+  }
+  assert.equal(near.readyListeners.size, 0, 'close stops listening');
 });
 
 test('when every layer fails, getOrSet still answers from the loader', async () => {

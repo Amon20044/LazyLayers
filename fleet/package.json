@@ -1,0 +1,12 @@
+{
+  "name": "lazy-layers-fleet-app",
+  "private": true,
+  "type": "module",
+  "description": "Runtime dependencies of the fleet test server image.",
+  "dependencies": {
+    "ioredis": "6.0.0",
+    "lz4-napi": "^2.9.0",
+    "msgpackr": "^2.0.5",
+    "snappy": "^7.2.2"
+  }
+}

@@ -9,7 +9,8 @@
  * - counters
  */
 import { CircuitBreaker } from '../cache/circuitBreaker.js';
-import { matchesPattern } from '../cache/pattern.js';
+import { onStoreReady } from '../cache/storeReady.js';
+import { MAX_BLOCKED_PATTERNS, MAX_REPAIR_KEYS, RepairSet } from '../cache/repairSet.js';
 import type { CacheOptions, EncodedCacheStore } from '../types/core.types.js';
 import type { CacheKey } from '../types/index.js';
 import {
@@ -38,10 +39,6 @@ export const DEFAULT_LAYER_MAX_QUEUE = 1_024;
 export const DEFAULT_LAYER_DEADLINE_MS = 1_000;
 export const DEFAULT_LAYER_BREAKER_FAILURES = 5;
 export const DEFAULT_LAYER_BREAKER_COOLDOWN_MS = 5_000;
-/** Keys a layer remembers as needing repair before it stops serving reads altogether. */
-export const MAX_REPAIR_KEYS = 10_000;
-/** Pattern deletes remembered for a layer that cannot delete by pattern. */
-export const MAX_BLOCKED_PATTERNS = 64;
 /** Background writes queued per layer before new ones are dropped. */
 export const MAX_BACKGROUND_WRITES = 1_024;
 
@@ -97,16 +94,18 @@ export class LayerRuntime {
   };
   /** Background writes, chained per key so they land in order. */
   readonly pending = new Map<string, Promise<void>>();
-  /** Keys whose last write or delete failed here: not read from this layer until repaired. */
-  readonly repair = new Set<string>();
-  /** Pattern deletes this layer could not run, with when they stop mattering. */
-  readonly blockedPatterns: { pattern: string; until: number }[] = [];
-  /** Reads are skipped until this time, after more failures than can be tracked. */
-  untrustedUntil = 0;
+  /** Changes that failed here: what they cover is not read from this layer until repaired. */
+  readonly repair = new RepairSet<string>({
+    maxKeys: MAX_REPAIR_KEYS,
+    maxPatterns: MAX_BLOCKED_PATTERNS,
+    longestTtlMs: () => this.longestTtlMs(),
+    onDistrust: () => this.reportState(),
+  });
 
   private readonly signalled?: SignalledOperations;
   private readonly info?: AdapterInfo;
   private readonly breaker?: CircuitBreaker;
+  private stopReadyListener?: () => void;
   private active = 0;
   private readonly queue: Waiter[] = [];
   private closed = false;
@@ -126,10 +125,17 @@ export class LayerRuntime {
     this.signalled = store instanceof ByteStoreBase ? store[SIGNALLED] : undefined;
     this.info = store[ADAPTER_INFO];
     if (config.breaker !== false) {
-      this.breaker = new CircuitBreaker({
+      const breaker = new CircuitBreaker({
         failureThreshold: config.breaker.failureThreshold,
         cooldownMs: config.breaker.cooldownMs,
       });
+      this.breaker = breaker;
+      // The store's client reconnected: probe it now, not after the backoff.
+      this.stopReadyListener = onStoreReady(
+        config.store,
+        () => breaker.probeNow(),
+        (error) => events.error(this, 'onReady', 'failed', error),
+      );
     }
   }
 
@@ -140,7 +146,7 @@ export class LayerRuntime {
   get state(): LayerState {
     if (this.closed) return 'closed';
     if (this.breaker !== undefined && this.breaker.currentState !== 'closed') return 'degraded';
-    if (this.untrustedUntil > Date.now()) return 'degraded';
+    if (this.repair.untrustedUntil > Date.now()) return 'degraded';
     return 'ready';
   }
 
@@ -217,42 +223,22 @@ export class LayerRuntime {
 
   /** Whether a read may use this layer for `key`. */
   readable(key: string, now: number): boolean {
-    if (this.untrustedUntil > now) return false;
-    if (this.repair.size !== 0 && this.repair.has(key)) return false;
-    const patterns = this.blockedPatterns;
-    if (patterns.length !== 0) {
-      for (let i = patterns.length - 1; i >= 0; i--) {
-        const blocked = patterns[i] as { pattern: string; until: number };
-        if (blocked.until <= now) patterns.splice(i, 1);
-        else if (matchesPattern(key, blocked.pattern)) return false;
-      }
-    }
-    return true;
+    return this.repair.readable(key, now);
   }
 
   /** Remember a key whose write or delete failed here. */
   markForRepair(key: string): void {
-    if (this.repair.size >= MAX_REPAIR_KEYS) {
-      this.distrust();
-      return;
-    }
-    this.repair.add(key);
+    this.repair.mark(key);
   }
 
   /** Remember a pattern delete this layer could not run. */
   blockPattern(pattern: string): void {
-    if (this.blockedPatterns.length >= MAX_BLOCKED_PATTERNS) {
-      this.distrust();
-      return;
-    }
-    this.blockedPatterns.push({ pattern, until: Date.now() + this.longestTtlMs() });
+    this.repair.blockPattern(pattern);
   }
 
   /** Stop reading this layer until everything it may hold has expired. */
   distrust(): void {
-    this.untrustedUntil = Date.now() + this.longestTtlMs();
-    this.repair.clear();
-    this.reportState();
+    this.repair.distrust();
   }
 
   private longestTtlMs(): number {
@@ -380,6 +366,7 @@ export class LayerRuntime {
     if (this.closed) return;
     await Promise.allSettled([...this.pending.values()]);
     this.closed = true;
+    this.stopReadyListener?.();
     for (const waiter of this.queue.splice(0)) clearTimeout(waiter.timer);
     this.reportState();
     if (this.config.owned) {

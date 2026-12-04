@@ -17,6 +17,7 @@
  */
 import type { Redis as RedisClient } from 'ioredis';
 import { warnLog } from '../utils/debugLog.js';
+import { ensureRedisConnected } from '../utils/redisReady.js';
 import type { RedisStore } from './redisStore.js';
 import { defineRefreshSource, type RefreshSource } from './refreshSources.js';
 
@@ -82,6 +83,7 @@ export function redisExpirySource(
 
   return defineRefreshSource({
     name: 'redis-expiry',
+    reportsRemovals: true,
     async subscribe(onKey) {
       await ensureNotifications();
       const subscriber = redis.duplicate();
@@ -93,6 +95,7 @@ export function redisExpirySource(
         if (key !== undefined) onKey(key);
       });
       try {
+        await ensureRedisConnected(subscriber);
         await subscriber.psubscribe(channelPrefix + store.redisKeyPattern());
       } catch (error) {
         subscriber.disconnect();
