@@ -1,7 +1,7 @@
 {
   "name": "lazy-layers-cache",
-  "version": "8.0.0",
-  "description": "L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 in front of Redis, Cloudflare KV, Durable Objects or MongoDB, getOrSet read-through, stampede protection across processes, invalidation by key, pattern or tag over an event bus, S3-FIFO eviction, Prometheus metrics. One runtime dependency.",
+  "version": "9.0.0",
+  "description": "Multi-tier cache for Node.js and Cloudflare Workers: in-memory layers in front of Redis, Cloudflare KV, Durable Objects or MongoDB, getOrSet read-through, stampede protection across processes, invalidation by key, pattern or tag over an event bus, S3-FIFO eviction, Prometheus metrics. One runtime dependency.",
   "type": "module",
   "sideEffects": false,
   "main": "./dist-cjs/index.js",
@@ -79,7 +79,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": "20 || >=22"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-cjs.cjs",
