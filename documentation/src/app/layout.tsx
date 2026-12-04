@@ -5,8 +5,8 @@ import type { Metadata } from 'next';
 import { Analytics } from '@vercel/analytics/next';
 import { packageName, packageVersion, siteUrl } from '@/lib/seo';
 
-const defaultTitle = 'lazy-layers-cache docs: L1/L2 cache for Node.js and Cloudflare Workers';
-const defaultDescription = `Docs for lazy-layers-cache ${packageVersion}, an L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 over Redis or Cloudflare KV, getOrSet, stampede protection, invalidation.`;
+const defaultTitle = 'lazy-layers-cache: multi-layer cache for Node.js and Cloudflare Workers';
+const defaultDescription = `Docs for lazy-layers-cache ${packageVersion}, a multi-layer cache for Node.js and Cloudflare Workers: memory tiers over Redis or Cloudflare KV, getOrSet, stampede protection, invalidation.`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

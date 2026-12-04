@@ -8,8 +8,21 @@ export interface EventDecodeOptions {
   maxKeyBytes?: number;
 }
 
+/** Bytes of events encoded by {@link encodeInvalidationEventOnce}, kept while the event lives. */
+const encodedEvents = new WeakMap<InvalidationEvent, Buffer>();
+
 export function encodeInvalidationEvent(event: InvalidationEvent): Buffer {
-  return serialize(event);
+  return encodedEvents.get(event) ?? serialize(event);
+}
+
+/**
+ * Encode an event and keep the bytes, so the bus publishing it next does not
+ * encode the value a second time. The event must not change afterwards.
+ */
+export function encodeInvalidationEventOnce(event: InvalidationEvent): Buffer {
+  const bytes = serialize(event);
+  encodedEvents.set(event, bytes);
+  return bytes;
 }
 
 export function decodeInvalidationEvent(

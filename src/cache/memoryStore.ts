@@ -1,4 +1,5 @@
 import { coarseNow } from '../memory/coarseClock.js';
+import { warnLog } from '../utils/debugLog.js';
 import { deepFreeze } from '../memory/deepFreeze.js';
 import { keyHash32 } from '../memory/keyHash.js';
 import { estimateHeapBytes } from '../memory/sizeEstimate.js';
@@ -12,6 +13,7 @@ import {
   FrequencySketch,
   sketchIndexOfHash,
 } from '../memory/frequencySketch.js';
+import { guardEvictionPolicy } from '../memory/policies/guard.js';
 import { resolveEvictionPolicy } from '../memory/policies/registry.js';
 import type { EvictionPolicy } from '../memory/policies/types.js';
 import { SlotTable } from '../memory/slotTable.js';
@@ -195,6 +197,13 @@ export type RemovalListener<K> = (
 export const removalListener: unique symbol = Symbol('lazy-layers.removalListener');
 
 /**
+ * Package-internal: receives the one report a failing custom eviction policy
+ * makes before the store falls back to insertion order. Without a listener
+ * the report goes to the package logger.
+ */
+export const policyFailureListener: unique symbol = Symbol('lazy-layers.policyFailureListener');
+
+/**
  * The built-in L1: encoded values in process memory, bounded by entry count
  * and by a byte budget shared with every other store in the process.
  *
@@ -277,7 +286,15 @@ export class MemoryStore<K extends CacheKey, V>
     this.table = new SlotTable<K, unknown>(this.maxEntries, (capacity) => this.growSlots(capacity));
     this.originalBytes = new Uint32Array(this.table.capacity);
     this.trusted = new Uint8Array(this.table.capacity);
-    this.policy = createPolicy(this.table.capacity);
+    this.policy = guardEvictionPolicy(
+      createPolicy(this.table.capacity),
+      this.table.capacity,
+      (message, error) => {
+        const listener = this[policyFailureListener];
+        if (listener !== undefined) listener(message, error);
+        else warnLog(message, { error: error instanceof Error ? error.message : String(error) });
+      },
+    );
 
     // The sketch only informs admission; without admission it would be pure cost.
     if (this.admissionEnabled && this.memoryBudget.tryReserve(FREQUENCY_SKETCH_BYTES, 'metadata')) {
@@ -321,6 +338,7 @@ export class MemoryStore<K extends CacheKey, V>
 
   /** See {@link RemovalListener}. At most one; package-internal. */
   [removalListener]: RemovalListener<K> | undefined;
+  [policyFailureListener]: ((message: string, error: unknown) => void) | undefined;
 
   /** Name of the configured eviction policy. */
   get policyName(): string {
@@ -540,6 +558,34 @@ export class MemoryStore<K extends CacheKey, V>
       ttlRemainingMs: remainingMs(table.expiresAt[slot] as number),
       originalBytes: original > 0 ? original : undefined,
     };
+  }
+
+  /**
+   * The stored record of a live entry, without counting a read: eviction
+   * order and admission statistics are untouched. In reference mode the
+   * value is encoded on demand. Undefined when absent, expired or unencodable.
+   */
+  peekEncoded(key: K): Buffer | undefined {
+    const table = this.table;
+    const slot = table.slotOf(key);
+    if (slot === 0 || (table.expiresAt[slot] as number) <= now()) return undefined;
+    if (this.valueMode === 'reference') {
+      try {
+        return serializeWithStats(table.values[slot], this.codecOptions({})).buffer;
+      } catch {
+        return undefined;
+      }
+    }
+    const stored = table.values[slot] as Buffer | string;
+    return typeof stored === 'string' ? Buffer.from(stored, 'latin1') : stored;
+  }
+
+  /**
+   * Keys currently held, as a live iterator: it stays valid while entries
+   * are added and removed, and may yield expired keys. Package-internal.
+   */
+  keysIterator(): IterableIterator<K> {
+    return this.table.index.keys();
   }
 
   /** Encoded (uncompressed) size of a live entry, or 0 when absent or unknown. Not a hit. */

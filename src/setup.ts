@@ -1,4 +1,5 @@
 import type { Redis as IORedis, RedisOptions } from 'ioredis';
+import { ensureRedisConnected } from './utils/redisReady.js';
 import { importPeer } from './utils/optionalPeer.js';
 import { nativeCodecsReady } from './utils/codecs.js';
 
@@ -31,6 +32,13 @@ export const PRODUCTION_INFLIGHT_MAX_ENTRIES = 10_000;
 export const PRODUCTION_BROADCAST_SET_MAX_BYTES = 32 * 1024;
 export const PRODUCTION_STARTUP_TIMEOUT_MS = 10_000;
 export const PRODUCTION_REDIS_COMMAND_TIMEOUT_MS = 2_000;
+/**
+ * How long a connection attempt may take. ioredis waits 10 s by default, and
+ * after a failover the first attempt often goes to the address of the server
+ * that just stopped, which never answers: the cache would skip Redis for
+ * those 10 s although the new primary is ready within a few.
+ */
+export const PRODUCTION_REDIS_CONNECT_TIMEOUT_MS = 2_000;
 
 export interface SetupRedisOptions {
   /** Existing client. When omitted, setup creates and owns one from `url`. */
@@ -191,6 +199,7 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
       enableOfflineQueue: false,
       autoResendUnfulfilledCommands: false,
       commandTimeout: PRODUCTION_REDIS_COMMAND_TIMEOUT_MS,
+      connectTimeout: PRODUCTION_REDIS_CONNECT_TIMEOUT_MS,
       retryStrategy: (attempt: number) =>
         Math.min(attempt * 200, 2_000) + Math.floor(Math.random() * 100),
       ...redisOptions?.clientOptions,
@@ -235,11 +244,13 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
     levels: {
       L1: {
         maxEntries: DEFAULT_L1_MAX_ENTRIES,
-        ttlMs: PRODUCTION_L1_TTL_MS,
+        // Memory never outlives the shared copy it was read from.
+        ttlMs: Math.min(PRODUCTION_L1_TTL_MS, cacheOverrides.ttlMs ?? PRODUCTION_L1_TTL_MS),
         ...cacheOverrides.levels?.L1,
       },
       L2: {
-        ttlMs: DEFAULT_CACHE_TTL_MS,
+        // The cache-wide TTL, as documented; one hour without one.
+        ttlMs: cacheOverrides.ttlMs ?? DEFAULT_CACHE_TTL_MS,
         ...(kvOptions
           ? {
               codec:
@@ -423,34 +434,6 @@ async function readRedisCoreHealth(redis: IORedis, timeoutMs: number): Promise<R
   } catch (error) {
     return { ok: false, issue: classifyRedisError(error) };
   }
-}
-
-async function ensureRedisConnected(redis: IORedis): Promise<void> {
-  if (redis.status === 'ready') return;
-  if (redis.status === 'wait') {
-    await redis.connect();
-    return;
-  }
-  if (redis.status === 'end')
-    throw Object.assign(new Error('Redis connection has ended'), { code: 'ECONNRESET' });
-  await new Promise<void>((resolve, reject) => {
-    const ready = () => {
-      cleanup();
-      resolve();
-    };
-    const failed = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-    const cleanup = () => {
-      redis.off('ready', ready);
-      redis.off('error', failed);
-      redis.off('end', failed);
-    };
-    redis.once('ready', ready);
-    redis.once('error', failed);
-    redis.once('end', failed);
-  });
 }
 
 function describeRedisCoreHealthFailure(health: RedisCoreHealth): string {

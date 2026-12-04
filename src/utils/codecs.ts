@@ -23,6 +23,13 @@ export interface Codec {
   tag: string | null;
   compress(input: Buffer): Buffer;
   decompress(input: Buffer, maxOutputBytes?: number): Buffer;
+  /**
+   * The same work on the libuv thread pool, leaving the event loop free.
+   * Undefined when this process cannot run it off the main thread. The
+   * output is byte-for-byte what `compress` returns.
+   */
+  compressAsync?(input: Buffer): Promise<Buffer>;
+  decompressAsync?(input: Buffer, maxOutputBytes?: number): Promise<Buffer>;
 }
 
 /** One rule in a tier list: everything up to `maxBytes` uses `codec`. */
@@ -34,6 +41,28 @@ export interface CompressionTier {
 
 const zstdCompress = (zlib as Partial<typeof zlib>).zstdCompressSync;
 const zstdDecompress = (zlib as Partial<typeof zlib>).zstdDecompressSync;
+const zstdCompressAsync = (zlib as Partial<typeof zlib>).zstdCompress;
+const zstdDecompressAsync = (zlib as Partial<typeof zlib>).zstdDecompress;
+
+type ZlibCallbackFn = (
+  input: Buffer,
+  options: zlib.ZlibOptions,
+  callback: (error: Error | null, result: Buffer) => void,
+) => void;
+
+/** Run a callback-style node:zlib function, which does its work on the libuv thread pool. */
+function onThreadPool(
+  fn: ZlibCallbackFn,
+  input: Buffer,
+  options: zlib.ZlibOptions,
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    fn(input, options, (error, result) => (error ? reject(error) : resolve(result)));
+  });
+}
+
+const limitOptions = (maxOutputBytes: number | undefined): zlib.ZlibOptions =>
+  maxOutputBytes === undefined ? {} : { maxOutputLength: maxOutputBytes };
 
 /** zstd reached node:zlib in 22.15 and 23.8. This package still supports Node 20. */
 export const ZSTD_AVAILABLE =
@@ -58,6 +87,9 @@ export const ZSTD_AVAILABLE =
 export interface NativeCodec {
   compressSync(input: Buffer): Buffer;
   uncompressSync(input: Buffer): Buffer | string;
+  /** Thread-pool variants; both `lz4-napi` and `snappy` provide them. */
+  compress?(input: Buffer): Promise<Buffer>;
+  uncompress?(input: Buffer): Promise<Buffer | string>;
 }
 
 let lz4: NativeCodec | undefined;
@@ -132,6 +164,9 @@ const CODECS: Record<CodecName, Codec> = {
         input,
         maxOutputBytes === undefined ? undefined : { maxOutputLength: maxOutputBytes },
       ),
+    compressAsync: (input) => onThreadPool(zlib.gzip as ZlibCallbackFn, input, {}),
+    decompressAsync: (input, maxOutputBytes) =>
+      onThreadPool(zlib.gunzip as ZlibCallbackFn, input, limitOptions(maxOutputBytes)),
   },
   zstd: {
     name: 'zstd',
@@ -144,18 +179,36 @@ const CODECS: Record<CodecName, Codec> = {
           maxOutputBytes === undefined ? undefined : { maxOutputLength: maxOutputBytes },
         ),
       ),
+    ...(typeof zstdCompressAsync === 'function' && typeof zstdDecompressAsync === 'function'
+      ? {
+          // The one-shot sync call records the content size in the frame
+          // header; pledging it makes the async output byte-for-byte the same.
+          compressAsync: (input: Buffer) =>
+            onThreadPool(zstdCompressAsync as unknown as ZlibCallbackFn, input, {
+              pledgedSrcSize: input.length,
+            } as zlib.ZlibOptions),
+          decompressAsync: (input: Buffer, maxOutputBytes?: number) =>
+            onThreadPool(
+              zstdDecompressAsync as unknown as ZlibCallbackFn,
+              input,
+              limitOptions(maxOutputBytes),
+            ),
+        }
+      : {}),
   },
   lz4: {
     name: 'lz4',
     tag: HC1_LZ4_TAG,
     compress: (input) => requireNative(lz4, 'lz4', 'lz4-napi').compressSync(input),
     decompress: (input, maxOutputBytes) => {
-      if (maxOutputBytes !== undefined) {
-        // lz4-napi's raw block API uses lz4_flex's little-endian size prefix.
-        if (input.byteLength < 4 || input.readUInt32LE(0) > maxOutputBytes)
-          throw new RangeError('LZ4 decoded value exceeds limit');
-      }
+      checkLz4Limit(input, maxOutputBytes);
       return requireNative(lz4, 'lz4', 'lz4-napi').uncompressSync(input) as Buffer;
+    },
+    get compressAsync() {
+      return nativeCompressAsync(lz4);
+    },
+    get decompressAsync() {
+      return nativeDecompressAsync(lz4, checkLz4Limit);
     },
   },
   snappy: {
@@ -165,12 +218,52 @@ const CODECS: Record<CodecName, Codec> = {
     // snappy types the return as string | Buffer depending on options. We never
     // pass options, so it is always a Buffer.
     decompress: (input, maxOutputBytes) => {
-      if (maxOutputBytes !== undefined && snappyOutputLength(input) > maxOutputBytes)
-        throw new RangeError('Snappy decoded value exceeds limit');
+      checkSnappyLimit(input, maxOutputBytes);
       return requireNative(snappy, 'snappy', 'snappy').uncompressSync(input) as Buffer;
+    },
+    get compressAsync() {
+      return nativeCompressAsync(snappy);
+    },
+    get decompressAsync() {
+      return nativeDecompressAsync(snappy, checkSnappyLimit);
     },
   },
 };
+
+/** lz4-napi's raw block API starts with lz4_flex's little-endian output size. */
+function checkLz4Limit(input: Buffer, maxOutputBytes: number | undefined): void {
+  if (
+    maxOutputBytes !== undefined &&
+    (input.byteLength < 4 || input.readUInt32LE(0) > maxOutputBytes)
+  ) {
+    throw new RangeError('LZ4 decoded value exceeds limit');
+  }
+}
+
+function checkSnappyLimit(input: Buffer, maxOutputBytes: number | undefined): void {
+  if (maxOutputBytes !== undefined && snappyOutputLength(input) > maxOutputBytes) {
+    throw new RangeError('Snappy decoded value exceeds limit');
+  }
+}
+
+/** A native codec's thread-pool compression, while its package is loaded. */
+function nativeCompressAsync(codec: NativeCodec | undefined): Codec['compressAsync'] {
+  const compress = codec?.compress;
+  return compress === undefined ? undefined : (input) => compress.call(codec, input);
+}
+
+/** A native codec's thread-pool decompression, with the same output limit as the sync path. */
+function nativeDecompressAsync(
+  codec: NativeCodec | undefined,
+  checkLimit: (input: Buffer, maxOutputBytes: number | undefined) => void,
+): Codec['decompressAsync'] {
+  const uncompress = codec?.uncompress;
+  if (uncompress === undefined) return undefined;
+  return async (input, maxOutputBytes) => {
+    checkLimit(input, maxOutputBytes);
+    return (await uncompress.call(codec, input)) as Buffer;
+  };
+}
 
 /** Raw Snappy begins with a bounded uint32 output-length varint. */
 function snappyOutputLength(input: Buffer): number {

@@ -1,8 +1,10 @@
 import type { EventBus, EventBusStatus } from '../event-bus/index.js';
 import { randomUUID } from 'node:crypto';
-import { decodeInvalidationEvent, encodeInvalidationEvent } from '../event-bus/eventCodec.js';
-import type { DeleteEvent, SetEvent } from '../types/event.types.js';
+import { decodeInvalidationEvent, encodeInvalidationEventOnce } from '../event-bus/eventCodec.js';
+import type { DeleteEvent, InvalidationEvent, SetEvent } from '../types/event.types.js';
 import type {
+  ScriptArgument,
+  ScriptRunningStore,
   AtomicPublishStore,
   AtomicPublicationResult,
   LeaseReleaseResult,
@@ -17,8 +19,33 @@ import type {
   EncodedCacheStore,
   InflightEntry,
 } from '../types/index.js';
-import { decodeCacheRecord, encodeWithStats, serialize } from '../utils/serializer.js';
+import {
+  decodeCacheRecord,
+  decodeCacheRecordOffThread,
+  encodeWithStats,
+  encodeWithStatsOffThread,
+  serialize,
+} from '../utils/serializer.js';
+import {
+  OffThreadCompression,
+  type OffThreadOptions,
+  type OffThreadStats,
+} from '../utils/offThread.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
+import { callSafely, isThenable } from '../utils/failOpen.js';
+import {
+  MAX_BLOCKED_PATTERNS,
+  MAX_REPAIR_KEYS,
+  REPAIR_INTERVAL_MS,
+  RepairSet,
+} from './repairSet.js';
+import {
+  type DeletedKey,
+  deleteEvents,
+  UNSENT_RETRY_MS,
+  UnsentInvalidations,
+} from './unsentInvalidations.js';
+import { onStoreReady } from './storeReady.js';
 import { CacheLog, type CacheLogger } from '../utils/logger.js';
 import {
   DEFAULT_FAIL_SAFE_MAX_BYTES,
@@ -26,7 +53,14 @@ import {
   FailSafeStore,
   type SnapshotLimits,
 } from './failSafeStore.js';
+import {
+  AdaptiveTtl,
+  type AdaptiveTtlOptions,
+  type Fingerprint,
+  fingerprintBytes,
+} from './adaptiveTtl.js';
 import { CacheNamespace } from './namespace.js';
+import { type RefreshOptions, startRefreshSources } from './refreshSources.js';
 import { NegativeCache } from './negativeCache.js';
 import { CircuitBreaker, type CircuitBreakerOptions } from './circuitBreaker.js';
 import {
@@ -63,12 +97,13 @@ import {
   type DistributedLockOptions,
   type LoadLease,
 } from './distributedLock.js';
-import type { CacheEvent, CacheEventHandler } from './events.js';
+import type { CacheEvent, CacheEventHandler, SyncReport } from './events.js';
 import { coarseNow } from '../memory/coarseClock.js';
 import {
   deferRefresh,
   MemoryStore,
   type MemoryStoreStats,
+  policyFailureListener,
   type RemovalReason,
   removalListener,
   setRefreshIn,
@@ -77,7 +112,7 @@ import {
   storeTrustedEncoded,
 } from './memoryStore.js';
 import { TagTokens } from './tagTokens.js';
-import { KeyRevisions } from './keyRevisions.js';
+import { KEY_REVISION_BUCKETS, KeyRevisions } from './keyRevisions.js';
 import { withTimeout, type LoadTimeoutReason } from './loadTimeout.js';
 import { LeaseWaiters } from './leaseWaiters.js';
 import {
@@ -105,6 +140,7 @@ import {
   type ObservabilityServerHandle,
 } from '../observability/server.js';
 import { resolveObservabilityOptions, type ObservabilityOptions } from '../observability/types.js';
+import { guardTelemetry, type TelemetryAdapter } from '../observability/adapters.js';
 import {
   hasTelemetrySubscribers,
   publishTelemetry,
@@ -126,6 +162,29 @@ interface MutationGuard<K extends CacheKey> {
   leaseWaited?: boolean;
   /** Set once a `set` broadcast for this load went out, which also wakes waiting peers. */
   peersNotified?: boolean;
+  /**
+   * Present on an explicit `set` or `delete`. It then gives way only to a
+   * later change of the same key or of the whole cache, never to another key
+   * that happens to share its revision bucket.
+   */
+  pending?: PendingMutation;
+}
+
+/** An explicit `set` or `delete` still in progress. */
+interface PendingMutation {
+  key: CacheKey;
+  /** A later change of the same key began: a set then stands down. */
+  superseded: boolean;
+  /**
+   * A later set of the same key sent its value to L2. A delete then stands
+   * down too; until then its DEL reaches L2 first, so it is still sent.
+   */
+  overwritten: boolean;
+  /**
+   * The change in progress before this one began in the same revision
+   * bucket: of this key or of another that shares the bucket.
+   */
+  older: PendingMutation | undefined;
 }
 
 /** Closing is terminal; statistics remain available for shutdown diagnostics. */
@@ -174,7 +233,26 @@ type TrackedInflight<K extends CacheKey, V> = InflightEntry<K, V> & {
  * the cached entry it is replacing, so it skips the rechecks of ordinary loads.
  */
 const EARLY_REFRESH: unique symbol = Symbol('lazy-layers.earlyRefresh');
-type RefreshingOptions = CacheOptions & { [EARLY_REFRESH]?: boolean };
+/**
+ * Marks a refresh for a key a source reported removed from L2. A value found
+ * there afterwards was stored since, by another server's reload for the same
+ * signal, so it is used instead of loading the key again.
+ */
+const AFTER_REMOVAL: unique symbol = Symbol('lazy-layers.afterRemoval');
+type RefreshingOptions = CacheOptions & { [EARLY_REFRESH]?: boolean; [AFTER_REMOVAL]?: boolean };
+
+/** A write whose shared-layer bytes were not encoded in advance. */
+/** The codec policy of a level that sets none; shared so equal policies compare by reference. */
+const NO_CODEC: CacheCodecOptions = Object.freeze({});
+const NOT_PREPARED: unique symbol = Symbol('lazy-layers.notPrepared');
+
+/** What `changeL2` resolves to when the change did not reach L2. */
+const NOT_APPLIED: unique symbol = Symbol('lazy-layers.notApplied');
+
+/** Whether a `changeL2` result is a change that reached L2. */
+function landed(result: unknown): boolean {
+  return result !== NOT_APPLIED;
+}
 
 function isEarlyRefresh(options: CacheOptions): boolean {
   return (options as RefreshingOptions)[EARLY_REFRESH] === true;
@@ -217,6 +295,32 @@ const NO_OPTIONS: CacheOptions = Object.freeze({});
 const L2_FAILED: unique symbol = Symbol('lazy-layers.l2Failed');
 
 /** The tags requested by `options`, checked; undefined when there are none. */
+/** Default for `refresh.maxKeys`. */
+const DEFAULT_MAX_KEPT_FRESH = 10_000;
+/**
+ * Peer `set` hints primed from L2 at once. Past this, a hint only drops this
+ * server's copy, which the next read loads from L2.
+ */
+const MAX_BACKGROUND_PRIMES = 32;
+
+/** L2 operations that read a value, and so must not read one a failed change left behind. */
+const L2_READS = new Set(['get', 'has', 'prime-current', 'read-after-lease-loss']);
+
+interface KeptFresh<K extends CacheKey, V> {
+  key: K;
+  loader: CacheLoader<V>;
+  options: CacheOptions;
+}
+
+/** True when a call sets its own TTL, which adaptive TTL then leaves alone. */
+function hasExplicitTtl(options: CacheOptions): boolean {
+  return (
+    options.ttlMs !== undefined ||
+    options.levels?.L1?.ttlMs !== undefined ||
+    options.levels?.L2?.ttlMs !== undefined
+  );
+}
+
 function requestedTags(options: CacheOptions): string[] | undefined {
   if (options.tags === undefined) return undefined;
   const tags = validateTags(options.tags);
@@ -231,6 +335,33 @@ export interface HybridCacheResilienceOptions {
 
 export type CacheLayer<K extends CacheKey = string, V = unknown> = CacheStore<K, V> | false;
 
+/** See {@link HybridCacheOptions.sync}. */
+export interface SyncOptions {
+  /**
+   * Compare memory with the shared layer when the bus recovers, instead of
+   * emptying it. Default false: memory warms up again by itself, and a
+   * replaying bus (`RedisStreamEventBus`) avoids both. Turn it on for a large
+   * memory tier whose refill would load the origin.
+   */
+  onRecovery?: boolean;
+  /**
+   * Also compare every this many milliseconds while the bus is healthy. This
+   * catches an invalidation lost without the bus noticing (Redis pub/sub does
+   * not guarantee delivery). Each run costs one shared-layer read per key
+   * checked. Default: off.
+   */
+  intervalMs?: number;
+  /** Keys one periodic run checks; the next run continues from there. Default 10,000. */
+  maxKeysPerRun?: number;
+  /** Shared-layer reads in flight during a sync. Default 16. */
+  concurrency?: number;
+}
+
+/** Shared-layer reads that fail in a row before a sync stops. */
+const SYNC_MAX_CONSECUTIVE_FAILURES = 32;
+/** Marks a failed shared-layer read during a sync, as distinct from a miss. */
+const SYNC_READ_FAILED: unique symbol = Symbol('lazy-layers.syncReadFailed');
+
 export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> extends CacheOptions {
   l1?: CacheLayer<K, V>;
   l2?: CacheLayer<K, V>;
@@ -242,15 +373,55 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
   resilience?: HybridCacheResilienceOptions;
   distributedLock?: DistributedLockOptions;
   events?: CacheEventHandler[];
+  /**
+   * Telemetry adapters that receive the event stream. Each is fault-isolated:
+   * a throwing or rejecting adapter is logged, suspended after repeated
+   * failures, and never affects a cache operation. Flushed and closed with
+   * the cache.
+   */
+  telemetry?: readonly TelemetryAdapter[];
   eventDedupeMaxEntries?: number;
   eventDedupeTtlMs?: number;
   logging?: CacheLoggerOptions;
   /**
-   * Where this cache writes log lines, for example a pino logger. When set, the
-   * package-wide `logging` switch does not apply to this cache: the logger's
-   * own levels decide. Debug lines are only built when the logger has `debug`.
+   * Where this cache writes log lines: a pino logger, any {@link CacheLogger},
+   * or a list of them (each line goes to every one). When set, the
+   * package-wide `logging` switch does not apply to this cache: the loggers'
+   * own levels and `minLevel` decide. Debug lines are only built when some
+   * logger has `debug`. A logger that throws or rejects never affects the cache.
    */
-  logger?: CacheLogger;
+  logger?: CacheLogger | readonly CacheLogger[];
+  /**
+   * Check in-process memory against the shared layer (L2) after
+   * invalidations may have been missed: identical entries are kept, the rest
+   * removed. Sync only removes; it never writes memory, so it cannot bring
+   * back an old value. Off by default: after a bus outage memory is emptied
+   * and warms up again, or, with a replaying bus such as
+   * `RedisStreamEventBus`, kept and brought up to date by the replayed events.
+   */
+  sync?: SyncOptions;
+  /**
+   * Size each key's TTL to how often its value changes, learned from what
+   * this cache writes: a value that keeps coming back the same earns a longer
+   * TTL, one that changes often a shorter one, within `[minMs, maxMs]`.
+   * Applies to writes without their own TTL; `ttlJitter` still applies on
+   * top. A per-level L1 TTL set on the cache caps the memory TTL. Default off.
+   */
+  adaptiveTtl?: AdaptiveTtlOptions;
+  /**
+   * Reload keys registered with `keepFresh` when a source says so, for
+   * example `redisExpirySource` when the key expires in Redis. Default: no
+   * sources; `cache.refresh(key)` still works.
+   */
+  refresh?: RefreshOptions;
+  /**
+   * Compress and decompress large shared-layer values on the libuv thread
+   * pool instead of the event loop, so one big value does not stall every
+   * other request. Values are packed on the calling thread either way, and
+   * the stored bytes are identical. Default on, for payloads from 64 KiB;
+   * `false` turns it off.
+   */
+  offThread?: false | OffThreadOptions;
   broadcastSet?: boolean;
   broadcastSetMaxBytes?: number;
   /**
@@ -329,13 +500,59 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private invalidationRevision = 0;
   private lastBusStatus?: EventBusStatus;
   private removeBusStatusListener?: () => void;
+  private removeL2ReadyListener?: () => void;
+  /** The sync in progress, so runs never overlap. */
+  private syncRun: Promise<SyncReport> | undefined;
+  /** Where the next periodic sync continues. */
+  private syncCursor: Iterator<K> | undefined;
+  private syncTimer: ReturnType<typeof setInterval> | undefined;
+  /**
+   * L2 keys whose delete or explicit write failed or was skipped, so L2 may
+   * still hold the value it replaced. They are not read from L2 until a
+   * delete of them succeeds, on the next read or the next repair round.
+   */
+  private readonly l2Repair = new RepairSet<K>({
+    maxKeys: MAX_REPAIR_KEYS,
+    maxPatterns: MAX_BLOCKED_PATTERNS,
+    longestTtlMs: () => Math.max(this.resolveTtlMs(NO_OPTIONS, 'L2'), this.adaptiveTtl?.maxMs ?? 0),
+  });
+  private repairTimer: ReturnType<typeof setInterval> | undefined;
+  private repairing = false;
+  /** Invalidations the event bus did not take, sent again once it does. */
+  private readonly unsent = new UnsentInvalidations();
+  private unsentTimer: ReturnType<typeof setInterval> | undefined;
+  private resending = false;
+  /** A replaying bus reported events it could not deliver. */
+  private replayGap = false;
+  /** Trust was restored at least once, so memory holds only checked entries. */
+  private trustedOnce = false;
   private readonly eventHandlers = new Set<CacheEventHandler>();
+  private readonly telemetryShutdowns: (() => Promise<void>)[] = [];
   private readonly readyPromise: Promise<void>;
   private subscriptionError?: unknown;
   private closePromise?: Promise<void>;
   private observabilityHandler?: ObservabilityRequestHandler;
   private observabilityServer?: ObservabilityServerHandle;
   private readonly originGate: OriginLoadGate<K>;
+  private readonly adaptiveTtl: AdaptiveTtl | undefined;
+  private readonly offThread: OffThreadCompression | undefined;
+  /**
+   * Explicit sets and deletes still in progress, by revision bucket: the
+   * latest, with earlier ones chained by `older`. Indexed by the bucket the
+   * key is hashed to anyway, so a write pays no extra hashing. A later change
+   * of the same key supersedes them; a change to another key in the same
+   * bucket does not.
+   */
+  private readonly pendingByBucket: (PendingMutation | undefined)[] = new Array(
+    KEY_REVISION_BUCKETS,
+  ).fill(undefined);
+  private pendingCount = 0;
+  /** Keys `keepFresh` registered, by their string form. */
+  private readonly keptFresh = new Map<string, KeptFresh<K, V>>();
+  /** Peer `set` hints being primed from L2 now. */
+  private backgroundPrimes = 0;
+  private readonly maxKeptFresh: number;
+  private readonly stopRefreshSources: (() => Promise<void>) | undefined;
   private readonly log: CacheLog;
   private readonly l2Gate: L2OperationGate;
 
@@ -390,92 +607,157 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     );
     this.eventBusCircuitBreaker = new CircuitBreaker(options.resilience?.eventBusCircuitBreaker);
     this.originGate = new OriginLoadGate(options.originLoad, this.memoryBudget);
+    this.adaptiveTtl =
+      options.adaptiveTtl === undefined ? undefined : new AdaptiveTtl(options.adaptiveTtl);
+    this.offThread =
+      options.offThread === false ? undefined : new OffThreadCompression(options.offThread);
+    if (this.l2 !== undefined) {
+      this.repairTimer = setInterval(() => void this.repairL2(), REPAIR_INTERVAL_MS);
+      this.repairTimer.unref?.();
+      // Redis is back: probe it now, and repair what failed while it was away.
+      this.removeL2ReadyListener = onStoreReady(
+        this.l2,
+        () => {
+          this.l2CircuitBreaker.probeNow();
+          void this.repairL2();
+        },
+        (error) => this.log.error('L2 ready listener failed', { error }),
+      );
+    }
     this.maxActiveLeaders =
       (options.originLoad?.maxConcurrent ?? DEFAULT_ORIGIN_MAX_CONCURRENT) +
       (options.originLoad?.maxQueued ?? DEFAULT_ORIGIN_MAX_QUEUED);
     this.maxWaiters = options.inflight?.maxWaiters ?? DEFAULT_MAX_WAITERS;
     for (const handler of options.events ?? []) this.eventHandlers.add(handler);
+    for (const adapter of options.telemetry ?? []) {
+      const guarded = guardTelemetry(adapter, (message, error) =>
+        this.log.error(message, { error }),
+      );
+      this.eventHandlers.add(guarded.handler);
+      this.telemetryShutdowns.push(guarded.shutdown);
+    }
+
+    this.startPeriodicSync(options.sync);
+    this.maxKeptFresh = options.refresh?.maxKeys ?? DEFAULT_MAX_KEPT_FRESH;
+    if (!Number.isSafeInteger(this.maxKeptFresh) || this.maxKeptFresh < 1) {
+      throw new RangeError('refresh.maxKeys must be a whole number of at least 1');
+    }
+    this.stopRefreshSources =
+      options.refresh?.sources === undefined
+        ? undefined
+        : startRefreshSources(
+            options.refresh.sources,
+            (key, source) => this.onRefreshSignal(key, source.reportsRemovals === true),
+            (message, fields) => this.log.warn(message, fields),
+          );
 
     if (options.eventBus && options.subscribeToEvents !== false) {
       this.invalidationTrusted = false;
-      this.removeBusStatusListener = options.eventBus.onStatus?.((status: EventBusStatus) => {
-        if (this.closed) return;
-        this.lastBusStatus = status;
-        if (status === 'connecting' || status === 'disconnected' || status === 'error')
-          this.markInvalidationUntrusted();
-        if (status === 'subscribed')
-          void this.restoreInvalidationTrust().catch((error) => {
-            this.markInvalidationUntrusted();
-            this.log.error('failed to reconcile L1 after event-bus recovery', { error });
-          });
-      });
-      this.readyPromise = options.eventBus
-        .subscribe(async (rawEvent) => {
+      const bus = options.eventBus;
+      // A custom bus is called defensively: a synchronous throw, or a return
+      // value of the wrong type, is handled like a failed subscription.
+      try {
+        const remove = bus.onStatus?.((status: EventBusStatus) => {
           if (this.closed) return;
-          // Custom adapters receive the same metadata checks as built-in buses.
-          // Other scopes cannot affect trust or consume this cache's dedupe budget.
-          if (
-            this.options.eventNamespace !== undefined &&
-            typeof rawEvent === 'object' &&
-            rawEvent !== null &&
-            !(rawEvent instanceof Uint8Array) &&
-            rawEvent.namespace !== this.options.eventNamespace
-          )
-            return;
-          const event = decodeInvalidationEvent(rawEvent);
-          if (!event) {
+          this.lastBusStatus = status;
+          if (status === 'gap') {
+            this.replayGap = true;
             this.markInvalidationUntrusted();
-            return;
           }
-          if (
-            this.options.eventNamespace !== undefined &&
-            event.namespace !== this.options.eventNamespace
-          )
-            return;
-          const eventId = event.id ?? this.getLegacyEventId(event);
-
-          if (this.hasSeenEvent(eventId)) {
-            this.emit({ type: 'invalidation:duplicate', eventId });
-            return;
+          if (status === 'connecting' || status === 'disconnected' || status === 'error')
+            this.markInvalidationUntrusted();
+          // The bus is reachable again: send what it missed now.
+          if (status === 'ready' || status === 'subscribed') {
+            this.eventBusCircuitBreaker.probeNow();
+            void this.resendUnsent();
           }
-
-          this.markEventSeen(eventId);
-
-          if (event.source === this.source) {
-            return;
-          }
-
-          this.emit({ type: 'invalidation:received', eventId, eventType: event.type });
-          this.log.debug('event-bus invalidation received', { event });
-
-          try {
-            if (event.type === 'del') {
-              await this.applyRemoteDelete(event, eventId);
-              this.wakeLeaseWaiters(event.keys, event.leases);
-              return;
-            }
-
-            if (event.type === 'set') {
-              await this.applyRemoteSet(event, eventId);
-              this.wakeLeaseWaiters(event.keys);
-              return;
-            }
-
-            await this.deleteByPatternLocal(event.pattern, false);
-          } catch (error) {
-            // Forget the event so a redelivery can actually be retried. Left
-            // marked as seen, the redelivery a durable transport pays for would
-            // be dropped as a duplicate and the invalidation lost for good.
-            this.removeSeenEvent(eventId);
-            throw error;
-          }
-        })
-        .catch((error) => {
-          this.subscriptionError = error;
-          this.log.error('event-bus subscription failed', { error });
-          throw error;
+          if (status === 'subscribed')
+            void this.restoreInvalidationTrust().catch((error) => {
+              this.markInvalidationUntrusted();
+              this.log.error('failed to reconcile L1 after event-bus recovery', { error });
+            });
         });
+        if (typeof remove === 'function') this.removeBusStatusListener = remove;
+      } catch (error) {
+        this.log.error('event-bus onStatus failed; bus status is not observed', { error });
+      }
+      let subscribed: Promise<void>;
+      try {
+        subscribed = Promise.resolve(
+          bus.subscribe(async (rawEvent) => {
+            if (this.closed) return;
+            // Custom adapters receive the same metadata checks as built-in buses.
+            // Other scopes cannot affect trust or consume this cache's dedupe budget.
+            if (
+              this.options.eventNamespace !== undefined &&
+              typeof rawEvent === 'object' &&
+              rawEvent !== null &&
+              !(rawEvent instanceof Uint8Array) &&
+              rawEvent.namespace !== this.options.eventNamespace
+            )
+              return;
+            const event = decodeInvalidationEvent(rawEvent);
+            if (!event) {
+              this.markInvalidationUntrusted();
+              return;
+            }
+            if (
+              this.options.eventNamespace !== undefined &&
+              event.namespace !== this.options.eventNamespace
+            )
+              return;
+            const eventId = event.id ?? this.getLegacyEventId(event);
+
+            if (this.hasSeenEvent(eventId)) {
+              this.emit({ type: 'invalidation:duplicate', eventId });
+              return;
+            }
+
+            this.markEventSeen(eventId);
+
+            if (event.source === this.source) {
+              return;
+            }
+
+            this.emit({ type: 'invalidation:received', eventId, eventType: event.type });
+            this.log.debug('event-bus invalidation received', { event });
+
+            try {
+              if (event.type === 'del') {
+                await this.applyRemoteDelete(event, eventId);
+                this.wakeLeaseWaiters(event.keys, event.leases);
+                return;
+              }
+
+              if (event.type === 'set') {
+                if (this.l2 === undefined) await this.applyRemoteSet(event, eventId);
+                else this.primeInBackground(event, eventId);
+                this.wakeLeaseWaiters(event.keys);
+                return;
+              }
+
+              await this.deleteByPatternLocal(event.pattern, false);
+            } catch (error) {
+              // Forget the event so a redelivery can actually be retried. Left
+              // marked as seen, the redelivery a durable transport pays for would
+              // be dropped as a duplicate and the invalidation lost for good.
+              this.removeSeenEvent(eventId);
+              throw error;
+            }
+          }),
+        );
+      } catch (error) {
+        subscribed = Promise.reject(error);
+      }
+      this.readyPromise = subscribed.catch((error) => {
+        this.subscriptionError = error;
+        this.log.error('event-bus subscription failed', { error });
+        throw error;
+      });
       this.readyPromise = this.readyPromise.then(() => this.restoreInvalidationTrust());
+      // ready() still rejects for callers who await it. Nobody awaiting it must
+      // not become an unhandled rejection, which Node turns into a crash.
+      this.readyPromise.catch(() => {});
     } else {
       this.readyPromise = Promise.resolve();
     }
@@ -653,6 +935,30 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     await this.closePromise;
   }
 
+  /** `await using cache = createCache(...)` closes the cache when the scope ends. */
+  /** Eviction policy of the in-process layer, or undefined without one. */
+  protected get memoryPolicyName(): string | undefined {
+    return this.syncL1?.policyName;
+  }
+
+  /** Write one line through this cache's logger or loggers. Never throws. */
+  protected logLine(
+    level: 'debug' | 'info' | 'warn' | 'error',
+    message: string,
+    fields?: Record<string, unknown>,
+  ): void {
+    this.log[level](message, fields);
+  }
+
+  /** Route the in-process layer's eviction-policy failure report. */
+  protected onMemoryPolicyFailure(listener: (message: string, error: unknown) => void): void {
+    if (this.syncL1 !== undefined) this.syncL1[policyFailureListener] = listener;
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.close();
+  }
+
   private async closeResources(): Promise<void> {
     this.closed = true;
     this.mutationEpoch += 1;
@@ -661,6 +967,16 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     // Reject queued origin work with its established gate error before aborting
     // the active leaders' cooperative cancellation signals.
     this.originGate.close();
+    clearInterval(this.syncTimer);
+    this.syncTimer = undefined;
+    clearInterval(this.repairTimer);
+    this.repairTimer = undefined;
+    clearInterval(this.unsentTimer);
+    this.unsentTimer = undefined;
+    this.unsent.clear();
+    this.removeL2ReadyListener?.();
+    this.removeL2ReadyListener = undefined;
+    this.keptFresh.clear();
     for (const controller of this.activeLeaders) controller.abort(new CacheClosedError());
     this.activeLeaders.clear();
     this.clearInflight();
@@ -671,7 +987,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.memoryBudget?.release(this.seenEventBytes, 'coordination-metadata');
     this.seenEvents.clear();
     this.seenEventBytes = 0;
-    this.removeBusStatusListener?.();
+    try {
+      this.removeBusStatusListener?.();
+    } catch (error) {
+      this.log.warn('event-bus status listener removal failed', { error });
+    }
     this.removeBusStatusListener = undefined;
     this.l2Gate.close();
     this.clearStale();
@@ -681,7 +1001,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.ownsL1 && this.l1 instanceof MemoryStore) this.l1.close();
     const results = await Promise.allSettled([
       this.closeObservability(),
-      this.options.eventBus?.disconnect?.() ?? Promise.resolve(),
+      this.stopRefreshSources?.(),
+      Promise.resolve().then(() => this.options.eventBus?.disconnect?.()),
+      // Bounded and never rejecting: telemetry cannot hold up or fail a close.
+      ...this.telemetryShutdowns.map((shutdown) => shutdown()),
+      this.log.flush(),
     ]);
     const failures = results.filter((result) => result.status === 'rejected');
 
@@ -698,21 +1022,33 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   async set(key: K, value: V, options: CacheOptions = NO_OPTIONS): Promise<void> {
+    await this.setWithoutNotice(key, value, options);
+    // Peers drop their in-process copy; they read the new value from L2.
+    // Checked here so a cache without a bus does not pay for an extra await.
+    if (this.options.eventBus !== undefined) await this.publishKeyInvalidation(key);
+  }
+
+  /** {@link set} without telling peers; the caller publishes the invalidation. */
+  private async setWithoutNotice(key: K, value: V, options: CacheOptions): Promise<void> {
     this.ensureOpen();
     if (options !== NO_OPTIONS) validateCacheBudgets(options);
     const tags = requestedTags(options);
-    const guard = this.observeKey(key, true);
-    let stamp: TagStamp | undefined;
-    if (tags !== undefined) {
-      stamp = await this.captureTagStamp(tags);
-      if (stamp === undefined) {
-        // The tags' tokens could not be read, so the value cannot be stored
-        // with them. Remove the old value rather than leave it in place.
-        await this.deleteLocal(key);
-        return;
+    const guard = this.beginMutation(key);
+    try {
+      let stamp: TagStamp | undefined;
+      if (tags !== undefined) {
+        stamp = await this.captureTagStamp(tags);
+        if (stamp === undefined) {
+          // The tags' tokens could not be read, so the value cannot be stored
+          // with them. Remove the old value rather than leave it in place.
+          await this.deleteLocal(key);
+          return;
+        }
       }
+      await this.writeValue(key, value, this.withTtlJitter(options), guard, stamp);
+    } finally {
+      this.endMutation(guard);
     }
-    await this.writeValue(key, value, this.withTtlJitter(options), guard, stamp);
   }
 
   /**
@@ -728,6 +1064,51 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     stamp?: TagStamp,
   ): boolean | Promise<boolean> {
     if (!this.isCurrent(guard)) return false;
+    if (this.offThread === undefined || !this.isEncodedStore(this.l2)) {
+      return this.commitWrite(key, value, options, guard, stamp, NOT_PREPARED);
+    }
+    const encoded = this.encodeForL2(value, options);
+    if (!isThenable(encoded)) {
+      return this.commitWrite(key, value, options, guard, stamp, encoded);
+    }
+    return encoded.then((l2) =>
+      // A change made while the value was compressed fences it, as it would any write.
+      this.isCurrent(guard) ? this.commitWrite(key, value, options, guard, stamp, l2) : false,
+    );
+  }
+
+  /**
+   * `value` encoded for the shared layer, its compression run off the main
+   * thread when it is large. Undefined when the value cannot be encoded;
+   * never throws or rejects.
+   */
+  private encodeForL2(
+    value: V,
+    options: CacheOptions,
+  ): Buffer | undefined | Promise<Buffer | undefined> {
+    const codec = this.layerCodecOptions(options, 'L2');
+    try {
+      if (this.offThread === undefined) return encodeWithStats(value, codec).buffer;
+      const encoded = encodeWithStatsOffThread(value, codec, this.offThread);
+      return isThenable(encoded) ? encoded.then((result) => result.buffer) : encoded.buffer;
+    } catch {
+      /* value remains available to the caller */
+      return undefined;
+    }
+  }
+
+  /**
+   * Write `value` to every layer. `preparedL2` is the value already encoded
+   * for the shared layer (undefined: it could not be), or `NOT_PREPARED`.
+   */
+  private commitWrite(
+    key: K,
+    value: V,
+    options: CacheOptions,
+    guard: MutationGuard<K>,
+    stamp: TagStamp | undefined,
+    preparedL2: Buffer | undefined | typeof NOT_PREPARED,
+  ): boolean | Promise<boolean> {
     const storageKey = guard.storageKey;
 
     const l1EncodedStore = this.isEncodedStore(this.l1) && !this.referenceL1;
@@ -738,30 +1119,24 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     let encodedL1: Buffer | undefined;
     let encodedL2: Buffer | undefined;
     if (samePolicy) {
-      try {
-        sharedEncoded = encodeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
-      } catch {
-        /* value remains available to the caller */
-      }
+      // The two layers share a codec policy, so the shared-layer bytes serve both.
+      sharedEncoded =
+        preparedL2 !== NOT_PREPARED ? preparedL2 : this.tryEncodeForLayer(value, options, 'L1');
       encodedL1 = sharedEncoded;
       encodedL2 = sharedEncoded;
     } else {
-      if (l1EncodedStore) {
-        try {
-          encodedL1 = encodeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer;
-        } catch {
-          /* value remains available to the caller */
-        }
-      }
+      if (l1EncodedStore) encodedL1 = this.tryEncodeForLayer(value, options, 'L1');
       if (l2EncodedStore) {
-        try {
-          encodedL2 = encodeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer;
-        } catch {
-          /* value remains available to the caller */
-        }
+        encodedL2 =
+          preparedL2 !== NOT_PREPARED ? preparedL2 : this.tryEncodeForLayer(value, options, 'L2');
       }
     }
 
+    if (this.adaptiveTtl !== undefined && !hasExplicitTtl(options)) {
+      options = this.withTtlJitter(
+        this.withAdaptiveTtl(key, value, options, sharedEncoded ?? encodedL2 ?? encodedL1),
+      );
+    }
     if (stamp !== undefined && encodedL2 !== undefined)
       encodedL2 = wrapTaggedRecord(stamp, encodedL2);
     const l1Write = this.writeL1Tagged(storageKey, value, options, encodedL1, stamp);
@@ -807,20 +1182,26 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       return false;
     }
     if (this.l2) {
-      await this.runL2(
-        'set',
-        storageKey,
-        () => {
-          if (!this.isCurrent(guard)) return Promise.resolve();
-          if (encodedL2 && l2EncodedStore && this.isEncodedStore(this.l2))
-            return this.l2.setEncoded(storageKey, encodedL2, this.withL2Ttl(options));
-          // A store of decoded values cannot keep tags: remove the old value instead.
-          if (stamp !== undefined) return this.l2?.delete(storageKey) ?? Promise.resolve();
-          return this.l2?.set(storageKey, value, this.withL2Ttl(options)) ?? Promise.resolve();
-        },
-        undefined,
-        encodedL2?.byteLength ?? 0,
+      const written = landed(
+        await this.changeL2(
+          'set',
+          storageKey,
+          () => {
+            if (!this.isCurrent(guard)) return Promise.resolve();
+            // This write replaces whatever a failed change left; a repair must not delete it.
+            this.l2Repair.delete(storageKey);
+            if (guard.pending !== undefined) this.markOverwritten(guard);
+            if (encodedL2 && l2EncodedStore && this.isEncodedStore(this.l2))
+              return this.l2.setEncoded(storageKey, encodedL2, this.withL2Ttl(options));
+            // A store of decoded values cannot keep tags: remove the old value instead.
+            if (stamp !== undefined) return this.l2?.delete(storageKey) ?? Promise.resolve();
+            return this.l2?.set(storageKey, value, this.withL2Ttl(options)) ?? Promise.resolve();
+          },
+          encodedL2?.byteLength ?? 0,
+        ),
       );
+      // An explicit write that did not land may leave the value it replaced in L2.
+      if (!written && guard.pending !== undefined) this.l2Repair.mark(storageKey);
     }
     if (!this.isCurrent(guard)) {
       await this.discardObsoleteL1(storageKey);
@@ -1037,7 +1418,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
             stamp = tagged.stamp;
             encodedL2 = { buffer: tagged.record, ttlRemainingMs: encodedL2.ttlRemainingMs };
           }
-          return encodedL2 ? this.decodeValue(encodedL2.buffer) : undefined;
+          return encodedL2 ? this.decodeL2(encodedL2.buffer) : undefined;
         }
         return this.l2?.get(storageKey) ?? Promise.resolve(undefined);
       },
@@ -1077,13 +1458,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         this.removeStale(key);
       }
       this.emit({ type: 'hit', key, level: 'L2' });
-      this.log.debug('cache hit', { key, level: 'L2', promotedTo: promoted ? 'L1' : undefined });
+      if (this.log.debugEnabled)
+        this.log.debug('cache hit', { key, level: 'L2', promotedTo: promoted ? 'L1' : undefined });
       return l2Value;
     }
 
     if (this.l2) {
       this.emit({ type: 'miss', key, level: 'L2' });
-      this.log.debug('cache miss', { key, level: 'L2' });
+      if (this.log.debugEnabled) this.log.debug('cache miss', { key, level: 'L2' });
     }
 
     return undefined;
@@ -1413,7 +1795,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
    * loader failed or found nothing, the next attempt waits until halfway to
    * expiry instead of the next hit.
    */
-  private refreshEarly(key: K, loader: CacheLoader<V>, options: CacheOptions): void {
+  private refreshEarly(
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions,
+    trigger: 'refresh:early' | 'refresh:signal' = 'refresh:early',
+  ): void {
     if (this.closed || this.inflight.has(key)) return;
     const bytes = this.reserveInflight(key);
     if (bytes === undefined) return;
@@ -1436,11 +1823,78 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       });
     entry.promise = promise;
     this.inflight.set(key, entry);
-    if (this.hasEventListeners()) this.emit({ type: 'refresh:early', key });
+    if (this.hasEventListeners()) this.emit({ type: trigger, key });
     promise.catch((error: unknown) => {
       // Callers already have the current value; loader events report the failure.
       this.log.debug('early refresh failed', { key, error });
     });
+  }
+
+  /**
+   * Keep `key` fresh: whenever a refresh source names it (for example, it
+   * expired in Redis) or `refresh(key)` is called, reload it with `loader` in
+   * the background and store the result, while readers keep getting the
+   * current value. Reloads go through the usual deduplication, origin gate
+   * and lease, so a fleet reloads a key once. Registering a key again
+   * replaces its loader. Returns a function that stops keeping it fresh.
+   *
+   * @throws RangeError when `refresh.maxKeys` keys are already registered.
+   */
+  keepFresh(key: K, loader: CacheLoader<V>, options: CacheOptions = NO_OPTIONS): () => void {
+    this.ensureOpen();
+    if (typeof loader !== 'function') throw new TypeError('keepFresh needs a loader function');
+    if (options !== NO_OPTIONS) validateCacheBudgets(options);
+    const name = String(key);
+    if (!this.keptFresh.has(name) && this.keptFresh.size >= this.maxKeptFresh) {
+      throw new RangeError(
+        `keepFresh already holds refresh.maxKeys (${this.maxKeptFresh}) keys; raise it or stop some`,
+      );
+    }
+    const registration: KeptFresh<K, V> = { key, loader, options };
+    this.keptFresh.set(name, registration);
+    return () => {
+      if (this.keptFresh.get(name) === registration) this.keptFresh.delete(name);
+    };
+  }
+
+  /**
+   * Reload a key registered with `keepFresh` now, in the background. Use it
+   * from any signal of your own: a webhook, a queue, a database change
+   * stream. Returns false when the key is not kept fresh or the cache is
+   * closed. A reload already running for the key is not started twice.
+   */
+  refresh(key: K): boolean {
+    if (this.closed) return false;
+    const registration = this.keptFresh.get(String(key));
+    if (registration === undefined) return false;
+    this.refreshEarly(
+      registration.key,
+      registration.loader,
+      registration.options,
+      'refresh:signal',
+    );
+    return true;
+  }
+
+  /**
+   * A refresh source named `storageKey`; `removed` when the source reports
+   * keys that left L2. With versioning, a key that expired under an earlier
+   * generation is not the current value, so it is ignored.
+   */
+  private onRefreshSignal(storageKey: string, removed: boolean): void {
+    let name = storageKey;
+    if (this.options.versioning?.enabled === true) {
+      const match = /^(.*)::v(\d+)$/s.exec(storageKey);
+      if (match === null) return;
+      name = match[1] as string;
+      if (Number(match[2]) !== this.getGeneration(name)) return;
+    }
+    const registration = this.keptFresh.get(name);
+    if (registration === undefined || this.closed) return;
+    const options: RefreshingOptions = removed
+      ? { ...registration.options, [AFTER_REMOVAL]: true }
+      : registration.options;
+    this.refreshEarly(registration.key, registration.loader, options, 'refresh:signal');
   }
 
   /**
@@ -1668,10 +2122,23 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   /** Decode an L2 record, checking its tags when it has them. */
   private async decodeSharedRecord(buffer: Buffer): Promise<V | undefined> {
-    if (!isTaggedRecord(buffer)) return this.decodeValue(buffer);
+    if (!isTaggedRecord(buffer)) return this.decodeL2(buffer);
     const tagged = unwrapTaggedRecord(buffer);
     if (tagged === undefined || !(await this.tagStampCurrent(tagged.stamp))) return undefined;
-    return this.decodeValue(tagged.record);
+    return this.decodeL2(tagged.record);
+  }
+
+  /** Decode bytes read from the shared layer, decompressing a large record off the main thread. */
+  private decodeL2(encoded: Buffer): V | undefined | Promise<V | undefined> {
+    if (this.offThread === undefined) return this.decodeValue(encoded);
+    const result = decodeCacheRecordOffThread(encoded, this.options.decodeLimits, this.offThread);
+    if (!isThenable(result)) return result.hit ? (result.value as V) : undefined;
+    return result.then((decoded) => (decoded.hit ? (decoded.value as V) : undefined));
+  }
+
+  /** Counters of compression work sent to the thread pool; undefined when `offThread` is off. */
+  offThreadStats(): OffThreadStats | undefined {
+    return this.offThread?.stats();
   }
 
   /**
@@ -1706,6 +2173,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private withTtlJitter(options: CacheOptions): CacheOptions {
     const jitter = options.ttlJitter ?? this.options.ttlJitter;
     if (jitter === undefined || jitter === 0) return options;
+    // Adaptive TTL picks the TTL when the value is written; jitter follows it there.
+    if (this.adaptiveTtl !== undefined && !hasExplicitTtl(options)) return options;
     const factor = 1 + (Math.random() * 2 - 1) * jitter;
     const scale = (ttlMs: number): number => Math.max(1, Math.round(ttlMs * factor));
     const l1 = this.resolveTtlMs(options, 'L1');
@@ -1721,6 +2190,52 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     };
   }
 
+  /**
+   * `options` with the TTLs adaptive TTL picks for this write of `key`. The
+   * fingerprint is the caller's, or a hash of the bytes about to be stored
+   * (encoded once more only when no layer stores bytes). A fingerprint that
+   * fails leaves the configured TTL in place.
+   */
+  private withAdaptiveTtl(
+    key: K,
+    value: V,
+    options: CacheOptions,
+    encoded: Uint8Array | undefined,
+  ): CacheOptions {
+    const adaptive = this.adaptiveTtl as AdaptiveTtl;
+    let fingerprint: Fingerprint;
+    try {
+      fingerprint =
+        adaptive.fingerprint !== undefined
+          ? adaptive.fingerprint(value)
+          : fingerprintBytes(
+              encoded ?? encodeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer,
+            );
+    } catch (error) {
+      this.log.warn('adaptive TTL could not fingerprint a value; using the configured TTL', {
+        key,
+        error,
+      });
+      return options;
+    }
+    const ttlMs = adaptive.next(
+      String(key),
+      fingerprint,
+      this.resolveTtlMs(options, this.l2 ? 'L2' : 'L1'),
+    );
+    // Memory follows the adaptive TTL unless the cache caps memory on its own.
+    const l1CapMs = this.options.levels?.L1?.ttlMs;
+    const l1Ms = this.l2 !== undefined && l1CapMs !== undefined ? Math.min(l1CapMs, ttlMs) : ttlMs;
+    return {
+      ...options,
+      levels: {
+        ...options.levels,
+        L1: { ...options.levels?.L1, ttlMs: l1Ms },
+        L2: { ...options.levels?.L2, ttlMs },
+      },
+    };
+  }
+
   // ── Batches ───────────────────────────────────────────────────────────────
 
   /** Read several keys. Results follow the order of `keys`; a miss is undefined. */
@@ -1729,16 +2244,27 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return mapInBatches(keys, (key) => this.get(key));
   }
 
-  /** Write several entries with the same options. */
+  /** Write several entries with the same options. Peers hear of them in batched events. */
   async setMany(entries: Iterable<readonly [K, V]>, options: CacheOptions = {}): Promise<void> {
     this.ensureOpen();
-    await mapInBatches([...entries], ([key, value]) => this.set(key, value, options));
+    if (options !== NO_OPTIONS) validateCacheBudgets(options);
+    const list = [...entries];
+    try {
+      await mapInBatches(list, ([key, value]) => this.setWithoutNotice(key, value, options));
+    } finally {
+      // Also after a failure: some entries may have been written.
+      await this.publishKeysInvalidation(list.map(([key]) => key));
+    }
   }
 
-  /** Delete several keys from every layer and from peers. */
+  /** Delete several keys from every layer and from peers, in batched events. */
   async deleteMany(keys: readonly K[]): Promise<void> {
     this.ensureOpen();
-    await mapInBatches(keys, (key) => this.delete(key));
+    try {
+      await mapInBatches(keys, (key) => this.deleteLocal(key));
+    } finally {
+      await this.publishKeysInvalidation(keys);
+    }
   }
 
   /**
@@ -1905,9 +2431,16 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     const storageKey = this.toStorageKey(key);
 
-    if (this.invalidationTrusted && this.l1 && (await this.l1.has(storageKey))) {
-      return true;
+    if (this.invalidationTrusted) {
+      // The built-in L1 answers without a microtask, as in get().
+      const local = this.syncL1;
+      if (local !== undefined) {
+        if (local.hasSync(storageKey)) return true;
+      } else if (this.l1 && (await this.l1.has(storageKey))) {
+        return true;
+      }
     }
+    if (this.l2 === undefined) return false;
 
     return this.runL2(
       'has',
@@ -1920,19 +2453,80 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   async delete(key: K): Promise<void> {
     this.ensureOpen();
     await this.deleteLocal(key);
-    this.log.debug('cache delete', { key });
+    if (this.log.debugEnabled) this.log.debug('cache delete', { key });
 
+    await this.publishKeyInvalidation(key);
+  }
+
+  /** Tell peers to drop their copy of `key`. Free without an event bus. */
+  private async publishKeyInvalidation(key: K): Promise<void> {
+    if (this.closed || this.options.eventBus === undefined) return;
+    const name = String(key);
+    const generation = this.generationForEvent(name);
     await this.publishInvalidation({
       id: createEventId(),
       type: 'del',
-      keys: [String(key)],
+      keys: [name],
       source: this.source,
       ts: Date.now(),
-      ...(this.generationForEvent(String(key)) === undefined
-        ? {}
-        : { generation: this.generationForEvent(String(key)) }),
+      ...(generation === undefined ? {} : { generation }),
       keyTypes: [typeof key === 'number' ? 'number' : 'string'],
     });
+  }
+
+  /**
+   * Run a Lua script of your own, given in the L2 store's `scripts` option,
+   * on the Redis keys of `keys`. Returns the script's reply. A script declared
+   * with `writes: true` runs fenced: loads of these keys already in flight
+   * here or on other servers do not write over its change, and afterwards the
+   * keys are dropped from memory here and on peers, so the next read sees
+   * what the script left in Redis. Errors reach the caller; nothing fails open.
+   */
+  async runScript(
+    name: string,
+    keys: readonly K[],
+    args: readonly ScriptArgument[] = [],
+  ): Promise<unknown> {
+    this.ensureOpen();
+    const store = this.l2 as Partial<ScriptRunningStore> | undefined;
+    if (typeof store?.runScript !== 'function' || typeof store.scriptWrites !== 'function')
+      throw new TypeError('runScript needs an L2 store that runs scripts, such as RedisStore');
+    const writes = store.scriptWrites(name);
+    if (writes === undefined)
+      throw new TypeError(
+        `The L2 store has no script named "${name}"; give it in its scripts option`,
+      );
+    const storageKeys = keys.map((key) => this.observeKey(key).storageKey);
+    if (!writes) return store.runScript(name, storageKeys, args);
+    const guards = keys.map((key) => this.beginMutation(key));
+    try {
+      return await store.runScript(name, storageKeys, args);
+    } finally {
+      for (const guard of guards) this.endMutation(guard);
+      // Also after a failure: the script may have run before the reply was lost.
+      for (const key of new Set(keys)) await this.deleteLocalOnly(key);
+      await this.publishKeysInvalidation(keys);
+    }
+  }
+
+  /** Tell peers to drop their copies of `keys`, up to 256 keys per event. */
+  private async publishKeysInvalidation(keys: readonly K[]): Promise<void> {
+    if (this.closed || this.options.eventBus === undefined || keys.length === 0) return;
+    const named = new Map<string, DeletedKey>();
+    for (const key of keys) {
+      const name = String(key);
+      const generation = this.generationForEvent(name);
+      const keyType = typeof key === 'number' ? 'number' : 'string';
+      named.set(name, generation === undefined ? { keyType } : { keyType, generation });
+    }
+    for (const event of deleteEvents(named)) {
+      await this.publishInvalidation({
+        ...event,
+        id: createEventId(),
+        source: this.source,
+        ts: Date.now(),
+      });
+    }
   }
 
   /** Invalidate one key locally, in L2, and across the event bus. */
@@ -2011,7 +2605,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         let queued = false;
         if (this.originLoadEnabled(options)) {
           // A free slot is taken at once; only a full gate needs a promise.
-          releaseOrigin = this.originGate.tryAcquire(controller.signal);
+          releaseOrigin = this.originGate.tryAcquire(controller.signal, key);
           if (releaseOrigin === undefined) {
             queued = true;
             releaseOrigin = await this.originGate.acquire(key, controller.signal);
@@ -2092,14 +2686,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     if (atomicPublisher && lease && leaseToken) {
       const ownerToken = leaseToken;
-      let encodedL2: Buffer | undefined;
-      try {
-        encodedL2 = encodeWithStats(value, this.layerCodecOptions(options, 'L2')).buffer;
-      } catch {
-        /* Keep the established fail-open behavior for values that cannot be
-         * represented on the L2 wire. They are still useful to this caller,
-         * but cannot satisfy the encoded atomic publication contract. */
-      }
+      /* A value that cannot be represented on the L2 wire encodes to
+       * undefined: it is still useful to this caller, but cannot satisfy the
+       * encoded atomic publication contract. */
+      const encoding = this.encodeForL2(value, options);
+      const encodedL2 = isThenable(encoding) ? await encoding : encoding;
+      // A change made while the value was compressed fences this fill.
+      if (!this.isCurrent(guard)) return value;
 
       if (!encodedL2) {
         // No authoritative publication occurred. Return the loader's value
@@ -2134,8 +2727,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
         if (publication === 'not-owner') {
           /* A clean rejection is not a Redis outage. Re-read the winner when
-           * one exists; otherwise surface lease loss instead of claiming the
-           * uncommitted loader result was cached. */
+           * one exists. Otherwise a write or delete fenced this fill while it
+           * loaded: the fence kept the value out of every layer, and the caller
+           * still gets the value it loaded, uncached, as a read that overlapped
+           * the write would. Nothing is promoted or broadcast. */
           /* Bypass L1 here. A peer may have won in L2 while this process still
            * holds an older local value from before the lease was acquired. */
           const winner = await this.runL2<V | undefined>(
@@ -2151,7 +2746,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
             undefined,
           );
           if (winner !== undefined) return winner;
-          throw new DistributedLockLostError(key);
+          if (this.hasEventListeners()) this.emit({ type: 'load:fenced', key });
+          return value;
         }
 
         if (publication !== 'published') {
@@ -2161,6 +2757,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
            * will reconcile against Redis. */
           return value;
         }
+        // L2 now holds the current value, whatever a failed change left there.
+        this.l2Repair.delete(guard.storageKey);
         if (!this.invalidationTrusted || !this.isCurrent(guard)) return value;
 
         /* L2 is committed. L1/stale/event publication is conditional on the
@@ -2184,7 +2782,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         }
         this.removeNegative(key);
         this.emit({ type: 'set', key, levels: this.getActiveLevels() });
-        this.log.debug('cache set', { key, levels: this.getActiveLevels(), publication: 'atomic' });
+        if (this.log.debugEnabled)
+          this.log.debug('cache set', {
+            key,
+            levels: this.getActiveLevels(),
+            publication: 'atomic',
+          });
       }
     } else {
       /* Custom lock stores from earlier releases do not expose an atomic
@@ -2198,17 +2801,16 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     // Peers would store a primed value without its tags, so tagged values are
     // not broadcast; peers read them from L2 instead.
     if (stamp === undefined && this.shouldBroadcastSet() && this.isCurrent(guard)) {
+      const generation = this.generationForEvent(String(key));
       const event: SetEvent = {
         id: createEventId(),
         type: 'set',
         keys: [String(key)],
         value,
-        ttlMs: options.ttlMs ?? this.options.ttlMs,
+        ttlMs: options.ttlMs ?? this.adaptiveTtl?.lastTtl(String(key)) ?? this.options.ttlMs,
         source: this.source,
         ts: Date.now(),
-        ...(this.generationForEvent(String(key)) === undefined
-          ? {}
-          : { generation: this.generationForEvent(String(key)) }),
+        ...(generation === undefined ? {} : { generation }),
         keyTypes: [typeof key === 'number' ? 'number' : 'string'],
       };
 
@@ -2220,7 +2822,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       let encodedBytes: number;
 
       try {
-        encodedBytes = encodeInvalidationEvent(event).byteLength;
+        encodedBytes = encodeInvalidationEventOnce(event).byteLength;
       } catch (error) {
         this.emit({ type: 'set:broadcast-skipped', key, reason: 'encode-failed' });
         this.log.error('cache set broadcast skipped because the value could not be encoded', {
@@ -2417,6 +3019,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
             const cached = await this.get(key);
             if (cached !== undefined) return cached;
             if (this.hasNegative(key)) return undefined;
+          } else if (!fromRead && (options as RefreshingOptions)[AFTER_REMOVAL] === true) {
+            // Another server may have reloaded it for the same signal, and
+            // released the lease before the signal reached this one.
+            const reloaded = await this.readValue(
+              key,
+              this.observeKey(key),
+              true,
+              undefined,
+              options.tags,
+            );
+            if (reloaded !== undefined) return reloaded;
           }
           return await this.loadAndStore(
             key,
@@ -2502,21 +3115,31 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private async deleteLocal(key: K, generation?: number): Promise<void> {
-    const guard = this.observeKey(key, true);
+    const guard = this.beginMutation(key);
+    const { pending } = guard;
     this.removeInflight(key);
     this.removeNegative(key);
     this.removeStale(key);
     const storageKey = guard.storageKey;
     this.advanceGenerationAfterDelete(String(key), generation);
 
-    await this.l1?.delete(storageKey);
-    await this.runL2('delete', storageKey, () =>
-      !this.closed &&
-      (guard.revision === this.keyRevisions.read(guard.bucket) ||
-        storageKey !== this.toStorageKey(key))
-        ? (this.l2?.delete(storageKey) ?? Promise.resolve())
-        : Promise.resolve(),
-    );
+    try {
+      await this.l1?.delete(storageKey);
+      // Once a later set of this key has sent its value, that value is the
+      // shared copy and must survive. Anything else, including a later delete
+      // or a change to a key sharing this one's revision bucket, must not
+      // keep the old value alive in L2 after this delete returns.
+      const removed = landed(
+        await this.changeL2('delete', storageKey, () =>
+          !this.closed && (!pending.overwritten || storageKey !== this.toStorageKey(key))
+            ? (this.l2?.delete(storageKey) ?? Promise.resolve())
+            : Promise.resolve(),
+        ),
+      );
+      if (this.l2 !== undefined) this.noteL2Change(storageKey, removed);
+    } finally {
+      this.endMutation(guard);
+    }
     this.emit({ type: 'delete', key });
   }
 
@@ -2552,17 +3175,19 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     await this.l1?.deleteByPattern(pattern);
-    if (shared) {
-      await this.runL2(
-        'deleteByPattern',
-        pattern,
-        () => this.l2?.deleteByPattern(pattern) ?? Promise.resolve(),
+    if (shared && this.l2 !== undefined) {
+      const removed = landed(
+        await this.changeL2('deleteByPattern', pattern, () =>
+          this.l2 === undefined ? Promise.resolve() : this.l2.deleteByPattern(pattern),
+        ),
       );
+      // What the pattern should have removed may still be in L2.
+      if (!removed) this.l2Repair.blockPattern(pattern);
     }
     this.emit({ type: 'delete-pattern', pattern });
   }
 
-  private async publishInvalidation(event: Parameters<EventBus['publish']>[0]): Promise<void> {
+  private async publishInvalidation(event: InvalidationEvent): Promise<void> {
     if (this.closed || !this.options.eventBus) {
       return;
     }
@@ -2577,20 +3202,73 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         eventType: event.type,
         state: this.eventBusCircuitBreaker.currentState,
       });
+      this.keepUnsent(event);
       return;
     }
 
+    if (!(await this.sendEvent(event))) this.keepUnsent(event);
+    else if (!this.unsent.empty) void this.resendUnsent();
+  }
+
+  /** Publish one event, recording the outcome in the event-bus breaker. */
+  private async sendEvent(event: InvalidationEvent): Promise<boolean> {
+    const bus = this.options.eventBus;
+    if (bus === undefined) return false;
     try {
-      await this.options.eventBus.publish(
+      await bus.publish(
         this.options.eventNamespace === undefined
           ? event
           : { ...event, namespace: this.options.eventNamespace },
       );
       this.eventBusCircuitBreaker.recordSuccess();
+      return true;
     } catch (error) {
       const state = this.eventBusCircuitBreaker.recordFailure();
       this.emit({ type: 'event-bus:publish-error', eventType: event.type, state, error });
       this.log.error('event-bus publish failed open', { type: event.type, state, error });
+      return false;
+    }
+  }
+
+  /**
+   * Remember an invalidation peers did not get, and retry it until the bus
+   * takes it. Without this, they would serve the old value until it expired.
+   */
+  private keepUnsent(event: InvalidationEvent): void {
+    if (this.closed) return;
+    this.unsent.add(event);
+    if (this.unsentTimer !== undefined || this.unsent.empty) return;
+    this.unsentTimer = setInterval(() => void this.resendUnsent(), UNSENT_RETRY_MS);
+    this.unsentTimer.unref?.();
+  }
+
+  /** Send the remembered invalidations, once the breaker lets a call through. */
+  private async resendUnsent(): Promise<void> {
+    if (this.resending || this.closed) return;
+    if (!this.unsent.empty && !this.eventBusCircuitBreaker.canCall()) return;
+    this.resending = true;
+    try {
+      const pending = this.unsent.take();
+      for (const [index, resend] of pending.entries()) {
+        const event: InvalidationEvent = {
+          ...resend,
+          id: createEventId(),
+          source: this.source,
+          ts: Date.now(),
+        };
+        if (this.closed) return;
+        if (!(await this.sendEvent(event))) {
+          for (const rest of pending.slice(index)) this.unsent.add(rest);
+          return;
+        }
+      }
+      this.log.debug('event-bus invalidations resent', { events: pending.length });
+    } finally {
+      this.resending = false;
+      if (this.unsent.empty) {
+        clearInterval(this.unsentTimer);
+        this.unsentTimer = undefined;
+      }
     }
   }
 
@@ -2614,6 +3292,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     payloadBytes = 0,
   ): Promise<T | void> {
     if (!this.l2) {
+      return fallback;
+    }
+
+    if (
+      !this.l2Repair.clean &&
+      L2_READS.has(operation) &&
+      !(await this.repairBeforeRead(keyOrPattern as K))
+    ) {
       return fallback;
     }
 
@@ -2665,6 +3351,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         if (!dispatched) releaseRetention();
       }
       this.l2CircuitBreaker.recordSuccess(epoch);
+      // L2 answers again: repair what failed while it did not, before other
+      // servers read the values those failures left behind.
+      if (!this.l2Repair.clean && !this.repairing) void this.repairL2();
       return result;
     } catch (error) {
       const state = this.l2CircuitBreaker.recordFailure(epoch);
@@ -2677,6 +3366,99 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       });
       return fallback;
     }
+  }
+
+  /**
+   * Run an L2 change. Pass the result to `landed` to learn whether it reached
+   * L2: it is `NOT_APPLIED` when the call failed or the breaker skipped it.
+   * No extra promise is made for it; writes go through here.
+   */
+  private changeL2(
+    operation: string,
+    keyOrPattern: CacheKey | string,
+    call: () => Promise<unknown>,
+    payloadBytes = 0,
+  ): Promise<unknown> {
+    return this.runL2<unknown>(operation, keyOrPattern, call, NOT_APPLIED, payloadBytes);
+  }
+
+  /** Record whether a delete of `storageKey` reached L2. */
+  private noteL2Change(storageKey: K, applied: boolean): void {
+    if (applied) this.l2Repair.delete(storageKey);
+    else this.l2Repair.mark(storageKey);
+  }
+
+  /**
+   * Whether L2 may be read for `storageKey`. A key whose last change failed
+   * is deleted from L2 first; only once that succeeds is it read again.
+   */
+  private async repairBeforeRead(storageKey: K): Promise<boolean> {
+    if (this.l2Repair.has(storageKey) && (await this.removeForRepair(storageKey))) {
+      this.l2Repair.delete(storageKey);
+    }
+    return this.l2Repair.readable(storageKey);
+  }
+
+  /** Delete a key a failed change may have left in L2; whether that succeeded. */
+  private async removeForRepair(storageKey: K): Promise<boolean> {
+    const removed = landed(
+      await this.changeL2(
+        'repair',
+        storageKey,
+        () => this.l2?.delete(storageKey) ?? Promise.resolve(),
+      ),
+    );
+    if (removed) this.announceRepaired(storageKey);
+    return removed;
+  }
+
+  /**
+   * Tell peers to drop a key whose old value was just removed from L2: one
+   * may have read it back between L2 returning and this repair. With
+   * versioning, reads already moved to the key's next generation.
+   */
+  private announceRepaired(storageKey: K): void {
+    if (this.closed || this.options.eventBus === undefined) return;
+    if (this.options.versioning?.enabled === true) return;
+    void this.publishKeyInvalidation(storageKey);
+  }
+
+  /** Retry, in the background, the L2 deletes that failed. */
+  private async repairL2(): Promise<void> {
+    if (this.closed || this.repairing || this.l2Repair.clean) return;
+    this.repairing = true;
+    try {
+      await this.repairL2Now();
+    } finally {
+      this.repairing = false;
+    }
+  }
+
+  private async repairL2Now(): Promise<void> {
+    const unavailable = (removed: boolean) => {
+      if (!removed) throw new Error('L2 is still unavailable');
+    };
+    await this.l2Repair.repairPatterns(async (pattern) => {
+      unavailable(
+        landed(
+          await this.changeL2('deleteByPattern', pattern, () =>
+            this.l2 === undefined ? Promise.resolve() : this.l2.deleteByPattern(pattern),
+          ),
+        ),
+      );
+      if (this.options.eventBus !== undefined) {
+        void this.publishInvalidation({
+          id: createEventId(),
+          type: 'pattern',
+          pattern,
+          source: this.source,
+          ts: Date.now(),
+        });
+      }
+    });
+    await this.l2Repair.repairSome((storageKey) =>
+      this.removeForRepair(storageKey).then(unavailable),
+    );
   }
 
   private inflightDisabled(options: CacheOptions): boolean {
@@ -3086,7 +3868,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private layerCodecOptions(options: CacheOptions, level: CacheLevel): CacheCodecOptions {
-    return options.levels?.[level]?.codec ?? this.options.levels?.[level]?.codec ?? {};
+    return options.levels?.[level]?.codec ?? this.options.levels?.[level]?.codec ?? NO_CODEC;
   }
 
   private sameLayerCodecPolicy(
@@ -3094,11 +3876,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     left: CacheLevel,
     right: CacheLevel,
   ): boolean {
+    const leftCodec = this.layerCodecOptions(options, left);
+    const rightCodec = this.layerCodecOptions(options, right);
+    // The common case, checked on every write: the same object, or no policy on either.
+    if (leftCodec === rightCodec) return true;
     try {
-      return (
-        JSON.stringify(this.layerCodecOptions(options, left)) ===
-        JSON.stringify(this.layerCodecOptions(options, right))
-      );
+      return JSON.stringify(leftCodec) === JSON.stringify(rightCodec);
     } catch {
       // A malformed policy is rejected by the serializer when it is selected;
       // do not reuse bytes across tiers when equality cannot be established.
@@ -3347,16 +4130,67 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
    * Note the start of work on `key`: a load, a read from L2, or, with
    * `mutate`, a write or delete, which supersedes all work already noted.
    */
-  private observeKey(key: K, mutate = false): MutationGuard<K> {
+  private observeKey(key: K, mutate = false, pending?: PendingMutation): MutationGuard<K> {
     const revisions = this.keyRevisions;
     const bucket = revisions.bucketOf(key);
+    if (mutate && this.pendingCount !== 0) {
+      for (let older = this.pendingByBucket[bucket]; older !== undefined; older = older.older) {
+        if (older.key === key) older.superseded = true;
+      }
+    }
     return {
       key,
       bucket,
       revision: mutate ? revisions.bump(bucket) : revisions.read(bucket),
       epoch: this.mutationEpoch,
       storageKey: this.toStorageKey(key),
+      pending,
     };
+  }
+
+  /**
+   * Start an explicit `set` or `delete` of `key`: it supersedes all work
+   * already noted for the key, and is itself superseded only by a later
+   * change of the same key. Pair with {@link endMutation}.
+   */
+  private beginMutation(key: K): MutationGuard<K> & { pending: PendingMutation } {
+    const pending: PendingMutation = {
+      key,
+      superseded: false,
+      overwritten: false,
+      older: undefined,
+    };
+    // Observed before it is registered, so it does not supersede itself.
+    const guard = this.observeKey(key, true, pending) as MutationGuard<K> & {
+      pending: PendingMutation;
+    };
+    pending.older = this.pendingByBucket[guard.bucket];
+    this.pendingByBucket[guard.bucket] = pending;
+    this.pendingCount += 1;
+    return guard;
+  }
+
+  private endMutation(guard: MutationGuard<K>): void {
+    const pending = guard.pending;
+    if (pending === undefined) return;
+    const latest = this.pendingByBucket[guard.bucket];
+    if (latest === pending) {
+      this.pendingByBucket[guard.bucket] = pending.older;
+    } else {
+      // A later change in the bucket is still in progress: unlink this one.
+      let newer = latest;
+      while (newer !== undefined && newer.older !== pending) newer = newer.older;
+      if (newer === undefined) return;
+      newer.older = pending.older;
+    }
+    this.pendingCount -= 1;
+  }
+
+  /** A set is sending its value to L2: older deletes of the key must no longer remove it. */
+  private markOverwritten(guard: MutationGuard<K>): void {
+    for (let older = guard.pending?.older; older !== undefined; older = older.older) {
+      if (older.key === guard.key) older.overwritten = true;
+    }
   }
 
   private isCurrent(guard: MutationGuard<K>): boolean {
@@ -3365,7 +4199,9 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       this.versionedCacheSafe() &&
       !guard.signal?.aborted &&
       guard.epoch === this.mutationEpoch &&
-      guard.revision === this.keyRevisions.read(guard.bucket)
+      (guard.pending !== undefined
+        ? !guard.pending.superseded
+        : guard.revision === this.keyRevisions.read(guard.bucket))
     );
   }
 
@@ -3395,9 +4231,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearNegative();
     this.clearStale();
     this.forgetTagTokens();
-    void this.l1
-      ?.deleteByPattern('*')
-      .catch((error) => this.log.error('failed to flush untrusted L1', { error }));
+    // Memory is kept, unread, when it can be brought up to date on recovery:
+    // by replayed events or by a sync.
+    if (!this.keepsMemoryThroughOutage()) {
+      void this.l1
+        ?.deleteByPattern('*')
+        .catch((error) => this.log.error('failed to flush untrusted L1', { error }));
+    }
     this.emit({ type: 'invalidation:untrusted' });
   }
 
@@ -3407,7 +4247,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearInflight();
     this.clearNegative();
     this.clearStale();
-    await this.l1?.deleteByPattern('*');
+    const gap = this.replayGap;
+    this.replayGap = false;
+    if (this.busReplays() && !gap && this.trustedOnce) {
+      // Every missed invalidation was replayed before `subscribed`: memory is current.
+    } else if (this.syncOnRecovery() && this.trustedOnce) {
+      const report = await this.runSync('recovery', Number.POSITIVE_INFINITY);
+      // Entries that could not be checked must not be trusted.
+      if (!report.complete) await this.l1?.deleteByPattern('*');
+    } else {
+      await this.l1?.deleteByPattern('*');
+    }
     if (
       revision !== this.invalidationRevision ||
       this.closed ||
@@ -3417,16 +4267,149 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     )
       return;
     this.invalidationTrusted = true;
+    this.trustedOnce = true;
     this.emit({ type: 'invalidation:trusted' });
   }
 
-  private emit(event: CacheEvent): void {
-    for (const handler of this.eventHandlers) {
-      try {
-        handler(event);
-      } catch (error) {
-        this.log.error('cache event handler failed', { event: event.type, error });
+  private busReplays(): boolean {
+    return this.options.eventBus?.replaysMissedEvents === true;
+  }
+
+  private keepsMemoryThroughOutage(): boolean {
+    return this.busReplays() || this.syncOnRecovery();
+  }
+
+  /**
+   * Compare in-process memory with the shared layer now: keep identical
+   * entries, remove the rest. Resolves with what was done; never rejects.
+   * Without an encoded shared layer there is nothing to compare with, and
+   * the report says so with `checked: 0`.
+   */
+  async sync(): Promise<SyncReport> {
+    this.ensureOpen();
+    return this.runSync('manual', Number.POSITIVE_INFINITY);
+  }
+
+  private startPeriodicSync(sync: SyncOptions | undefined): void {
+    if (sync === undefined) return;
+    for (const [name, value, min] of [
+      ['sync.intervalMs', sync.intervalMs, 1_000],
+      ['sync.maxKeysPerRun', sync.maxKeysPerRun, 1],
+      ['sync.concurrency', sync.concurrency, 1],
+    ] as const) {
+      if (
+        value !== undefined &&
+        (!Number.isSafeInteger(value) || value < min || value > 2 ** 31 - 1)
+      ) {
+        throw new RangeError(`${name} must be a whole number of at least ${min}`);
       }
+    }
+    if (sync.intervalMs === undefined || !this.canSync()) return;
+    const maxKeys = sync.maxKeysPerRun ?? 10_000;
+    this.syncTimer = setInterval(() => {
+      // Untrusted memory is synced in full on recovery; skip until then.
+      if (this.closed || !this.invalidationTrusted || this.syncRun !== undefined) return;
+      void this.runSync('interval', maxKeys);
+    }, sync.intervalMs);
+    this.syncTimer.unref?.();
+  }
+
+  /** Whether recovery compares memory with the shared layer instead of emptying it. */
+  private syncOnRecovery(): boolean {
+    return this.options.sync?.onRecovery === true && this.canSync();
+  }
+
+  private canSync(): boolean {
+    return this.syncL1 !== undefined && this.isEncodedStore(this.l2);
+  }
+
+  /** Run one sync after any running one, so runs never overlap. */
+  private async runSync(reason: SyncReport['reason'], maxKeys: number): Promise<SyncReport> {
+    while (this.syncRun !== undefined) await this.syncRun;
+    const run = this.syncMemory(reason, maxKeys).finally(() => {
+      this.syncRun = undefined;
+    });
+    this.syncRun = run;
+    return run;
+  }
+
+  private async syncMemory(reason: SyncReport['reason'], maxKeys: number): Promise<SyncReport> {
+    const started = performance.now();
+    const report: SyncReport = {
+      reason,
+      checked: 0,
+      kept: 0,
+      dropped: 0,
+      failed: 0,
+      complete: true,
+      durationMs: 0,
+    };
+    const memory = this.syncL1;
+    const shared = this.l2;
+    if (memory !== undefined && shared !== undefined && this.isEncodedStore(shared)) {
+      const full = !Number.isFinite(maxKeys);
+      if (!full && this.syncCursor === undefined) this.syncCursor = memory.keysIterator();
+      const keys = full ? memory.keysIterator() : (this.syncCursor as Iterator<K>);
+      const concurrency = this.options.sync?.concurrency ?? 16;
+      let failuresInRow = 0;
+      const check = async (key: K): Promise<void> => {
+        const local = memory.peekEncoded(key);
+        if (local === undefined) return;
+        report.checked += 1;
+        const remote = await this.runL2<{ buffer: Buffer } | undefined | typeof SYNC_READ_FAILED>(
+          'get',
+          key,
+          () => shared.getEncoded(key),
+          SYNC_READ_FAILED,
+        );
+        if (remote === SYNC_READ_FAILED) {
+          report.failed += 1;
+          failuresInRow += 1;
+          await memory.delete(key);
+          return;
+        }
+        failuresInRow = 0;
+        if (remote !== undefined && remote.buffer.equals(local)) {
+          report.kept += 1;
+          return;
+        }
+        await memory.delete(key);
+        report.dropped += 1;
+      };
+      let budget = maxKeys;
+      while (budget > 0) {
+        if (this.closed || failuresInRow >= SYNC_MAX_CONSECUTIVE_FAILURES) {
+          report.complete = false;
+          break;
+        }
+        const batch: K[] = [];
+        while (batch.length < concurrency && budget > 0) {
+          const next = keys.next();
+          if (next.done) break;
+          batch.push(next.value);
+          budget -= 1;
+        }
+        if (batch.length === 0) {
+          if (!full) this.syncCursor = undefined;
+          break;
+        }
+        await Promise.all(batch.map(check));
+      }
+    }
+    report.durationMs = Math.round((performance.now() - started) * 1000) / 1000;
+    this.emit({ type: 'sync:completed', ...report });
+    if (report.dropped > 0 || report.failed > 0) {
+      this.log.info('memory synced with the shared layer', { ...report });
+    }
+    return report;
+  }
+
+  protected emit(event: CacheEvent): void {
+    for (const handler of this.eventHandlers) {
+      callSafely(
+        () => handler(event),
+        (error) => this.log.error('cache event handler failed', { event: event.type, error }),
+      );
     }
 
     // Telemetry hook: a single boolean check unless an APM is subscribed.
@@ -3569,6 +4552,41 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
   }
 
+  /**
+   * Prime a peer's `set` hint from L2 without holding up the event stream.
+   * Each key costs a read of L2; awaited one after another, those reads put
+   * every later event behind them, deletes included, and under load the bus
+   * fell seconds behind. The prime starts now, so it takes its guard before
+   * any later event of the key and a later delete still fences it.
+   */
+  private primeInBackground(event: SetEvent, eventId: string): void {
+    if (this.backgroundPrimes >= MAX_BACKGROUND_PRIMES) {
+      this.dropForRemoteSet(event);
+      return;
+    }
+    this.backgroundPrimes += 1;
+    this.applyRemoteSet(event, eventId)
+      .catch((error) => this.log.error('priming a peer set from L2 failed', { error }))
+      .finally(() => {
+        this.backgroundPrimes -= 1;
+      });
+  }
+
+  /** The cheap answer to a peer's `set` hint: this server's copy of each key is dropped. */
+  private dropForRemoteSet(event: SetEvent): void {
+    for (const [index, rawKey] of event.keys.entries()) {
+      if (this.isStaleGeneration(event.source, rawKey, event.generation)) continue;
+      this.advanceGenerationAfterRemoteSet(rawKey, event.generation);
+      const key = this.eventKey(rawKey, event.keyTypes?.[index]);
+      const guard = this.observeKey(key, true);
+      this.removeNegative(key);
+      this.removeStale(key);
+      void this.l1
+        ?.delete(guard.storageKey)
+        .catch((error) => this.log.error('dropping a peer-updated key failed', { error }));
+    }
+  }
+
   private async applyRemoteSet(event: SetEvent, eventId: string): Promise<void> {
     if (this.closed || !this.invalidationTrusted || !this.versionedCacheSafe()) return;
     if (this.generationTrackingSaturated && !this.l2) return;
@@ -3599,7 +4617,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           async () => {
             if (this.isEncodedStore(this.l2)) {
               encoded = await this.l2.getEncoded(guard.storageKey);
-              return encoded ? this.decodeValue(encoded.buffer) : undefined;
+              return encoded ? this.decodeL2(encoded.buffer) : undefined;
             }
             return this.l2?.get(guard.storageKey) ?? Promise.resolve(undefined);
           },
@@ -3768,6 +4786,12 @@ function validateCacheBudgets(options: CacheOptions): void {
       throw new RangeError('originLoad.maxConcurrent must be a positive safe integer');
     assertBudget('originLoad.maxQueued', options.originLoad.maxQueued, true);
     assertBudget('originLoad.queueTimeoutMs', options.originLoad.queueTimeoutMs, true, 2 ** 31 - 1);
+    assertBudget(
+      'originLoad.perTenant.maxConcurrent',
+      options.originLoad.perTenant?.maxConcurrent,
+      true,
+    );
+    assertBudget('originLoad.perTenant.maxQueued', options.originLoad.perTenant?.maxQueued, true);
   }
 }
 

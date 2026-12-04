@@ -14,6 +14,10 @@ faq:
 
 To cache with Redis and an in-memory L1 in Node.js, keep a bounded store inside each process in front of Redis and read through both. lazy-layers-cache's `getOrSet` checks L1, then Redis, then your loader, and writes the result to both; `setupCache({ namespace, redis: { required: true } })` builds that pair together with Redis Pub/Sub, so a delete on one server reaches the others.
 
+<Note>
+  Two layers suit most services. To stack more (a hot and a warm memory tier, Redis, Cloudflare KV or a store of your own), see [multi-tier layers](/docs/concepts/multi-tier).
+</Note>
+
 A hybrid L1/L2 cache system puts the same value in two places for different reasons: L1 answers fast local reads, while Redis L2 answers shared reads across a fleet. Pick one cache layer and you have picked a failure mode. The two layers exist because "fast" and "shared" are different questions, and answering them with one piece of infrastructure means answering one of them badly.
 
 ## One layer, two ways to be unhappy

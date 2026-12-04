@@ -1,4 +1,6 @@
 export { ObservabilityCollector } from './collector.js';
+export { defineTelemetry, guardTelemetry } from './adapters.js';
+export type { CacheEventType, GuardedTelemetry, TelemetryAdapter } from './adapters.js';
 export { ObservabilityInspector } from './inspector.js';
 export type { InspectorDeps, L1Gauges, RuntimeGauges, ScrapeGauges } from './inspector.js';
 export { Histogram, LATENCY_BUCKETS_SECONDS } from './histogram.js';
