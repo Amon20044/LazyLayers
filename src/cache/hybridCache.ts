@@ -69,6 +69,7 @@ import {
   deferRefresh,
   MemoryStore,
   type MemoryStoreStats,
+  policyFailureListener,
   type RemovalReason,
   removalListener,
   setRefreshIn,
@@ -105,6 +106,7 @@ import {
   type ObservabilityServerHandle,
 } from '../observability/server.js';
 import { resolveObservabilityOptions, type ObservabilityOptions } from '../observability/types.js';
+import { guardTelemetry, type TelemetryAdapter } from '../observability/adapters.js';
 import {
   hasTelemetrySubscribers,
   publishTelemetry,
@@ -242,15 +244,24 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
   resilience?: HybridCacheResilienceOptions;
   distributedLock?: DistributedLockOptions;
   events?: CacheEventHandler[];
+  /**
+   * Telemetry adapters that receive the event stream. Each is fault-isolated:
+   * a throwing or rejecting adapter is logged, suspended after repeated
+   * failures, and never affects a cache operation. Flushed and closed with
+   * the cache.
+   */
+  telemetry?: readonly TelemetryAdapter[];
   eventDedupeMaxEntries?: number;
   eventDedupeTtlMs?: number;
   logging?: CacheLoggerOptions;
   /**
-   * Where this cache writes log lines, for example a pino logger. When set, the
-   * package-wide `logging` switch does not apply to this cache: the logger's
-   * own levels decide. Debug lines are only built when the logger has `debug`.
+   * Where this cache writes log lines: a pino logger, any {@link CacheLogger},
+   * or a list of them (each line goes to every one). When set, the
+   * package-wide `logging` switch does not apply to this cache: the loggers'
+   * own levels and `minLevel` decide. Debug lines are only built when some
+   * logger has `debug`. A logger that throws or rejects never affects the cache.
    */
-  logger?: CacheLogger;
+  logger?: CacheLogger | readonly CacheLogger[];
   broadcastSet?: boolean;
   broadcastSetMaxBytes?: number;
   /**
@@ -330,6 +341,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private lastBusStatus?: EventBusStatus;
   private removeBusStatusListener?: () => void;
   private readonly eventHandlers = new Set<CacheEventHandler>();
+  private readonly telemetryShutdowns: (() => Promise<void>)[] = [];
   private readonly readyPromise: Promise<void>;
   private subscriptionError?: unknown;
   private closePromise?: Promise<void>;
@@ -395,87 +407,111 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       (options.originLoad?.maxQueued ?? DEFAULT_ORIGIN_MAX_QUEUED);
     this.maxWaiters = options.inflight?.maxWaiters ?? DEFAULT_MAX_WAITERS;
     for (const handler of options.events ?? []) this.eventHandlers.add(handler);
+    for (const adapter of options.telemetry ?? []) {
+      const guarded = guardTelemetry(adapter, (message, error) =>
+        this.log.error(message, { error }),
+      );
+      this.eventHandlers.add(guarded.handler);
+      this.telemetryShutdowns.push(guarded.shutdown);
+    }
 
     if (options.eventBus && options.subscribeToEvents !== false) {
       this.invalidationTrusted = false;
-      this.removeBusStatusListener = options.eventBus.onStatus?.((status: EventBusStatus) => {
-        if (this.closed) return;
-        this.lastBusStatus = status;
-        if (status === 'connecting' || status === 'disconnected' || status === 'error')
-          this.markInvalidationUntrusted();
-        if (status === 'subscribed')
-          void this.restoreInvalidationTrust().catch((error) => {
-            this.markInvalidationUntrusted();
-            this.log.error('failed to reconcile L1 after event-bus recovery', { error });
-          });
-      });
-      this.readyPromise = options.eventBus
-        .subscribe(async (rawEvent) => {
+      const bus = options.eventBus;
+      // A custom bus is called defensively: a synchronous throw, or a return
+      // value of the wrong type, is handled like a failed subscription.
+      try {
+        const remove = bus.onStatus?.((status: EventBusStatus) => {
           if (this.closed) return;
-          // Custom adapters receive the same metadata checks as built-in buses.
-          // Other scopes cannot affect trust or consume this cache's dedupe budget.
-          if (
-            this.options.eventNamespace !== undefined &&
-            typeof rawEvent === 'object' &&
-            rawEvent !== null &&
-            !(rawEvent instanceof Uint8Array) &&
-            rawEvent.namespace !== this.options.eventNamespace
-          )
-            return;
-          const event = decodeInvalidationEvent(rawEvent);
-          if (!event) {
+          this.lastBusStatus = status;
+          if (status === 'connecting' || status === 'disconnected' || status === 'error')
             this.markInvalidationUntrusted();
-            return;
-          }
-          if (
-            this.options.eventNamespace !== undefined &&
-            event.namespace !== this.options.eventNamespace
-          )
-            return;
-          const eventId = event.id ?? this.getLegacyEventId(event);
-
-          if (this.hasSeenEvent(eventId)) {
-            this.emit({ type: 'invalidation:duplicate', eventId });
-            return;
-          }
-
-          this.markEventSeen(eventId);
-
-          if (event.source === this.source) {
-            return;
-          }
-
-          this.emit({ type: 'invalidation:received', eventId, eventType: event.type });
-          this.log.debug('event-bus invalidation received', { event });
-
-          try {
-            if (event.type === 'del') {
-              await this.applyRemoteDelete(event, eventId);
-              this.wakeLeaseWaiters(event.keys, event.leases);
-              return;
-            }
-
-            if (event.type === 'set') {
-              await this.applyRemoteSet(event, eventId);
-              this.wakeLeaseWaiters(event.keys);
-              return;
-            }
-
-            await this.deleteByPatternLocal(event.pattern, false);
-          } catch (error) {
-            // Forget the event so a redelivery can actually be retried. Left
-            // marked as seen, the redelivery a durable transport pays for would
-            // be dropped as a duplicate and the invalidation lost for good.
-            this.removeSeenEvent(eventId);
-            throw error;
-          }
-        })
-        .catch((error) => {
-          this.subscriptionError = error;
-          this.log.error('event-bus subscription failed', { error });
-          throw error;
+          if (status === 'subscribed')
+            void this.restoreInvalidationTrust().catch((error) => {
+              this.markInvalidationUntrusted();
+              this.log.error('failed to reconcile L1 after event-bus recovery', { error });
+            });
         });
+        if (typeof remove === 'function') this.removeBusStatusListener = remove;
+      } catch (error) {
+        this.log.error('event-bus onStatus failed; bus status is not observed', { error });
+      }
+      let subscribed: Promise<void>;
+      try {
+        subscribed = Promise.resolve(
+          bus.subscribe(async (rawEvent) => {
+            if (this.closed) return;
+            // Custom adapters receive the same metadata checks as built-in buses.
+            // Other scopes cannot affect trust or consume this cache's dedupe budget.
+            if (
+              this.options.eventNamespace !== undefined &&
+              typeof rawEvent === 'object' &&
+              rawEvent !== null &&
+              !(rawEvent instanceof Uint8Array) &&
+              rawEvent.namespace !== this.options.eventNamespace
+            )
+              return;
+            const event = decodeInvalidationEvent(rawEvent);
+            if (!event) {
+              this.markInvalidationUntrusted();
+              return;
+            }
+            if (
+              this.options.eventNamespace !== undefined &&
+              event.namespace !== this.options.eventNamespace
+            )
+              return;
+            const eventId = event.id ?? this.getLegacyEventId(event);
+
+            if (this.hasSeenEvent(eventId)) {
+              this.emit({ type: 'invalidation:duplicate', eventId });
+              return;
+            }
+
+            this.markEventSeen(eventId);
+
+            if (event.source === this.source) {
+              return;
+            }
+
+            this.emit({ type: 'invalidation:received', eventId, eventType: event.type });
+            this.log.debug('event-bus invalidation received', { event });
+
+            try {
+              if (event.type === 'del') {
+                await this.applyRemoteDelete(event, eventId);
+                this.wakeLeaseWaiters(event.keys, event.leases);
+                return;
+              }
+
+              if (event.type === 'set') {
+                await this.applyRemoteSet(event, eventId);
+                this.wakeLeaseWaiters(event.keys);
+                return;
+              }
+
+              await this.deleteByPatternLocal(event.pattern, false);
+            } catch (error) {
+              // Forget the event so a redelivery can actually be retried. Left
+              // marked as seen, the redelivery a durable transport pays for would
+              // be dropped as a duplicate and the invalidation lost for good.
+              this.removeSeenEvent(eventId);
+              throw error;
+            }
+          }),
+        );
+      } catch (error) {
+        subscribed = Promise.reject(error);
+      }
+      this.readyPromise = subscribed.catch((error) => {
+        this.subscriptionError = error;
+        this.log.error('event-bus subscription failed', { error });
+        throw error;
+      });
       this.readyPromise = this.readyPromise.then(() => this.restoreInvalidationTrust());
+      // ready() still rejects for callers who await it. Nobody awaiting it must
+      // not become an unhandled rejection, which Node turns into a crash.
+      this.readyPromise.catch(() => {});
     } else {
       this.readyPromise = Promise.resolve();
     }
@@ -653,6 +689,30 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     await this.closePromise;
   }
 
+  /** `await using cache = createCache(...)` closes the cache when the scope ends. */
+  /** Eviction policy of the in-process layer, or undefined without one. */
+  protected get memoryPolicyName(): string | undefined {
+    return this.syncL1?.policyName;
+  }
+
+  /** Write one line through this cache's logger or loggers. Never throws. */
+  protected logLine(
+    level: 'debug' | 'info' | 'warn' | 'error',
+    message: string,
+    fields?: Record<string, unknown>,
+  ): void {
+    this.log[level](message, fields);
+  }
+
+  /** Route the in-process layer's eviction-policy failure report. */
+  protected onMemoryPolicyFailure(listener: (message: string, error: unknown) => void): void {
+    if (this.syncL1 !== undefined) this.syncL1[policyFailureListener] = listener;
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.close();
+  }
+
   private async closeResources(): Promise<void> {
     this.closed = true;
     this.mutationEpoch += 1;
@@ -671,7 +731,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.memoryBudget?.release(this.seenEventBytes, 'coordination-metadata');
     this.seenEvents.clear();
     this.seenEventBytes = 0;
-    this.removeBusStatusListener?.();
+    try {
+      this.removeBusStatusListener?.();
+    } catch (error) {
+      this.log.warn('event-bus status listener removal failed', { error });
+    }
     this.removeBusStatusListener = undefined;
     this.l2Gate.close();
     this.clearStale();
@@ -681,7 +745,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.ownsL1 && this.l1 instanceof MemoryStore) this.l1.close();
     const results = await Promise.allSettled([
       this.closeObservability(),
-      this.options.eventBus?.disconnect?.() ?? Promise.resolve(),
+      Promise.resolve().then(() => this.options.eventBus?.disconnect?.()),
+      // Bounded and never rejecting: telemetry cannot hold up or fail a close.
+      ...this.telemetryShutdowns.map((shutdown) => shutdown()),
+      this.log.flush(),
     ]);
     const failures = results.filter((result) => result.status === 'rejected');
 
@@ -1905,9 +1972,16 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
     const storageKey = this.toStorageKey(key);
 
-    if (this.invalidationTrusted && this.l1 && (await this.l1.has(storageKey))) {
-      return true;
+    if (this.invalidationTrusted) {
+      // The built-in L1 answers without a microtask, as in get().
+      const local = this.syncL1;
+      if (local !== undefined) {
+        if (local.hasSync(storageKey)) return true;
+      } else if (this.l1 && (await this.l1.has(storageKey))) {
+        return true;
+      }
     }
+    if (this.l2 === undefined) return false;
 
     return this.runL2(
       'has',
@@ -2134,8 +2208,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
         if (publication === 'not-owner') {
           /* A clean rejection is not a Redis outage. Re-read the winner when
-           * one exists; otherwise surface lease loss instead of claiming the
-           * uncommitted loader result was cached. */
+           * one exists. Otherwise a write or delete fenced this fill while it
+           * loaded: the fence kept the value out of every layer, and the caller
+           * still gets the value it loaded, uncached, as a read that overlapped
+           * the write would. Nothing is promoted or broadcast. */
           /* Bypass L1 here. A peer may have won in L2 while this process still
            * holds an older local value from before the lease was acquired. */
           const winner = await this.runL2<V | undefined>(
@@ -2151,7 +2227,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
             undefined,
           );
           if (winner !== undefined) return winner;
-          throw new DistributedLockLostError(key);
+          if (this.hasEventListeners()) this.emit({ type: 'load:fenced', key });
+          return value;
         }
 
         if (publication !== 'published') {
@@ -3420,10 +3497,16 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.emit({ type: 'invalidation:trusted' });
   }
 
-  private emit(event: CacheEvent): void {
+  protected emit(event: CacheEvent): void {
     for (const handler of this.eventHandlers) {
       try {
-        handler(event);
+        const result = handler(event) as unknown;
+        // An async handler's rejection must not become an unhandled rejection.
+        if (result !== undefined && typeof (result as Promise<void>).then === 'function') {
+          (result as Promise<void>).then(undefined, (error: unknown) =>
+            this.log.error('cache event handler failed', { event: event.type, error }),
+          );
+        }
       } catch (error) {
         this.log.error('cache event handler failed', { event: event.type, error });
       }

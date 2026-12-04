@@ -3,9 +3,7 @@ import { test } from 'node:test';
 
 process.env.NODE_ENV = 'production';
 
-const { DistributedLockLostError, createCache, deserialize, RedisStore, serialize } = await import(
-  '../dist/index.js'
-);
+const { createCache, deserialize, RedisStore, serialize } = await import('../dist/index.js');
 
 class ScriptPipeline {
   constructor(redis) {
@@ -410,7 +408,9 @@ test('HybridCache never promotes or broadcasts a fill rejected by the ownership 
   l2.locks.set('seat:1', 'new-owner');
   release('old-owner-result');
 
-  await assert.rejects(loading, (error) => error instanceof DistributedLockLostError);
+  /* The caller still gets its value; the cache stores nothing and reports the fence. */
+  assert.equal(await loading, 'old-owner-result');
+  assert.ok(events.includes('load:fenced'));
   assert.equal(l2.publications, 1);
   assert.equal(l2.values.has('seat:1'), false);
   assert.equal(events.includes('set'), false);

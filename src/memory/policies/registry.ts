@@ -1,4 +1,5 @@
 import { fifoPolicy } from './fifo.js';
+import { lfuPolicy } from './lfu.js';
 import { lruPolicy } from './lru.js';
 import { s3fifoPolicy } from './s3fifo.js';
 import { sievePolicy } from './sieve.js';
@@ -16,6 +17,7 @@ const BUILT_IN_POLICIES: ReadonlyMap<string, EvictionPolicyFactory> = new Map([
   ['sieve', sievePolicy()],
   ['s3fifo', s3fifoPolicy()],
   ['fifo', fifoPolicy()],
+  ['lfu', lfuPolicy()],
 ]);
 
 const registeredPolicies = new Map<string, EvictionPolicyFactory>();

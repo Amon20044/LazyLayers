@@ -1,6 +1,7 @@
 export { decodeInvalidationEvent, encodeInvalidationEvent } from './eventCodec.js';
 export type { EventDecodeOptions } from './eventCodec.js';
 export type { EventBus, EventBusHealth, EventBusStatus } from './eventBus.interface.js';
+export { defineEventBus } from './eventBus.interface.js';
 export type {
   NatsEventBusHealth,
   NatsEventBusMode,
