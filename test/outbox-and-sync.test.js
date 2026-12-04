@@ -195,6 +195,22 @@ test('disconnect ends a blocked read promptly', async () => {
   assert.ok(Date.now() - started < 500);
 });
 
+test('disconnect during a read backoff returns at once instead of waiting it out', async () => {
+  const redis = fakeRedisStream();
+  const bus = new RedisStreamEventBus(redis, { retryMs: 4_000 });
+  const statuses = [];
+  bus.onStatus((status) => statuses.push(status));
+  await bus.subscribe(() => {});
+  redis.shared.faults.read = true;
+  await redis.xadd('s', 'MAXLEN', '~', '10', '*', 'e', Buffer.from('wake the reader'));
+  const deadline = Date.now() + 2_000;
+  while (!statuses.includes('disconnected') && Date.now() < deadline) await sleep(5);
+  assert.ok(statuses.includes('disconnected'), 'the read failed and the loop is backing off');
+  const started = Date.now();
+  await bus.disconnect();
+  assert.ok(Date.now() - started < 500, 'disconnect did not wait for the 4 s backoff');
+});
+
 test('invalid bus options fail at construction', () => {
   for (const options of [
     { maxLen: 0 },

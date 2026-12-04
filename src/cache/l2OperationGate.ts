@@ -190,12 +190,16 @@ export class L2OperationGate {
     else this.tail = running.prev;
     running.prev = undefined;
     running.next = undefined;
+    if (this.head === undefined && this.deadlineTimer !== undefined) {
+      clearTimeout(this.deadlineTimer);
+      this.deadlineTimer = undefined;
+    }
   }
   private armDeadline(deadline: number): void {
-    // Unref'd: it never keeps the process alive on its own; the call it
-    // watches does, when it is real I/O.
+    // Ref'd, as the per-call timers before it were: a caller awaiting a hung
+    // call must get its timeout rather than see the process exit with the
+    // await pending. It exists only while calls run (unlink clears it).
     this.deadlineTimer = setTimeout(() => this.expireDue(), Math.max(0, deadline - Date.now()));
-    this.deadlineTimer.unref?.();
   }
   private expireDue(): void {
     this.deadlineTimer = undefined;
