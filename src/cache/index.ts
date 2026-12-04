@@ -53,6 +53,12 @@ export {
   OriginLoadOverloadError,
 } from './originLoadGate.js';
 export { MemoryStore } from './memoryStore.js';
+export type { AdaptiveTtlOptions } from './adaptiveTtl.js';
+export { AdaptiveTtl } from './adaptiveTtl.js';
+export type { RefreshOptions, RefreshSource, RefreshStop } from './refreshSources.js';
+export { defineRefreshSource } from './refreshSources.js';
+export type { RedisExpiryEvent, RedisExpirySourceOptions } from './redisExpirySource.js';
+export { redisExpirySource } from './redisExpirySource.js';
 export type { EncodedEntry, L1ValueMode, MemoryStoreStats } from './memoryStore.js';
 export {
   DEFAULT_EVICTION_POLICY,

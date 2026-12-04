@@ -132,6 +132,12 @@ export type {
   LfuPolicyOptions,
   SievePolicyOptions,
   S3FifoPolicyOptions,
+  AdaptiveTtlOptions,
+  RefreshOptions,
+  RefreshSource,
+  RefreshStop,
+  RedisExpiryEvent,
+  RedisExpirySourceOptions,
 } from './cache/index.js';
 export {
   CircuitBreaker,
@@ -151,6 +157,9 @@ export {
   OriginLoadGate,
   OriginLoadOverloadError,
   MemoryStore,
+  AdaptiveTtl,
+  defineRefreshSource,
+  redisExpirySource,
   DEFAULT_EVICTION_POLICY,
   FifoPolicy,
   fifoPolicy,

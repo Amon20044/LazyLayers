@@ -33,6 +33,9 @@ deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
   still works.
 - A logger method may return anything (`LogMethod` returns `unknown`); a returned promise that
   rejects is contained like a throw.
+- `setupCache({ ttlMs })` applies `ttlMs` to the shared layer, as the configuration reference
+  describes, instead of always writing it with one hour. The memory TTL stays 10 seconds, or
+  `ttlMs` when that is shorter, so memory never outlives the shared copy.
 
 ### Added
 
@@ -78,6 +81,20 @@ deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
   the logger itself. `defineLogger` types one. A logger that throws, rejects or hangs never affects
   the cache; the first failure is reported once, and `flush` on close is bounded to one second.
 - `defineEventBus` types a custom bus and its optional `replaysMissedEvents`.
+- **Event-driven refresh.** `cache.keepFresh(key, loader)` registers a key to reload in the
+  background when a refresh source names it or `cache.refresh(key)` is called; readers keep the
+  current value meanwhile. Reloads go through deduplication, the origin gate and the lease, so a
+  fleet calls the origin once per signal. `refresh: { sources, maxKeys }` configures it (10,000
+  keys by default). `redisExpirySource(redis, { store })` reloads keys when they expire in Redis,
+  from keyspace notifications, filtered by the store's prefix on the server. A source that fails to
+  start or stop is reported and never affects the cache. `defineRefreshSource` types your own.
+  Namespaces have `keepFresh` and `refresh` too.
+- **Adaptive TTL.** `adaptiveTtl: { minMs, maxMs, factor, maxKeys, fingerprint }` learns how often
+  each key's value changes and sets its TTL to `factor` times that interval, clamped to the bounds.
+  A value that stays the same earns a longer TTL. Applies to writes without their own TTL, with
+  `ttlJitter` on top; history is bounded to `maxKeys`.
+- `RedisStore.redisKeyPattern(pattern)` and `RedisStore.cacheKeyOf(redisKey)` map between cache
+  keys and the Redis keys the store uses.
 
 ### Fixed
 

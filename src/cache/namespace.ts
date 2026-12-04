@@ -60,6 +60,16 @@ export class CacheNamespace<V = unknown> {
     return this.cache.prewarm(this.key(key), loader, options);
   }
 
+  /** See {@link HybridCache.keepFresh}. */
+  keepFresh(key: string | number, loader: CacheLoader<V>, options?: CacheOptions): () => void {
+    return this.cache.keepFresh(this.key(key), loader, options);
+  }
+
+  /** See {@link HybridCache.refresh}. */
+  refresh(key: string | number): boolean {
+    return this.cache.refresh(this.key(key));
+  }
+
   has(key: string | number): Promise<boolean> {
     return this.cache.has(this.key(key));
   }

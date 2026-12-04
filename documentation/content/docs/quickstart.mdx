@@ -24,7 +24,7 @@ faq:
     a: "Yes. `setupCache({ namespace, redis: false })` runs an in-memory L1 only. Switching to `redis: { required: true }` adds Redis L2 and Redis Pub/Sub without changing the code that calls `getOrSet` and `invalidate`."
 ---
 
-To cache with Redis and an in-memory L1 in Node.js, install `lazy-layers-cache`, create one cache per process with `setupCache({ namespace, redis: { required: true } })`, read through it with `getOrSet(key, loader)`, and call `invalidate(key)` after each committed database write. This page builds that up in five steps, starting from an in-memory example that needs no database or Redis. You need Node.js 20 or 22+.
+To cache with Redis and an in-memory L1 in Node.js, install `lazy-layers-cache`, create one cache per process with `setupCache({ namespace, redis: { required: true } })`, read through it with `getOrSet(key, loader)`, and call `invalidate(key)` after each committed database write. This page builds that up in five steps, starting from an in-memory example that needs no database or Redis. You need Node.js 22 or later.
 
 <Steps>
 <Step title="Install the package">
