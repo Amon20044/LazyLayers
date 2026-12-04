@@ -1,6 +1,6 @@
 # Changelog
 
-## 9.0.0 (unreleased)
+## 9.0.0 (2026-12-04)
 
 Multi-tier caching. A cache can now be built from any number of layers, each with its own eviction
 policy, limits and failure handling. Invalidation can survive an outage through a Redis Stream
@@ -222,7 +222,7 @@ deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
 - Debug logging costs nothing when it is off, and the codec policies of L1 and L2 are no longer
   compared with `JSON.stringify` on every write when neither sets one.
 
-## 8.0.0 (unreleased)
+## 8.0.0 (2026-11-12)
 
 A major release: a faster L1 engine with pluggable eviction, a light install, read-through features
 for scale, and observability that is secure by default. Wire formats are unchanged, so 0.7 and 8.0
