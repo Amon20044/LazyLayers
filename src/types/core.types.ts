@@ -46,7 +46,7 @@ export interface CacheLevelOptions {
   codec?: CacheCodecOptions;
   /**
    * L1 only. Which resident entry leaves when the store needs room: `'s3fifo'`
-   * (default), `'lru'`, `'sieve'`, `'fifo'`, a name added with
+   * (default), `'lru'`, `'lfu'`, `'sieve'`, `'fifo'`, a name added with
    * `registerEvictionPolicy`, or a factory such as `sievePolicy({ maxVisits: 3 })`.
    */
   policy?: EvictionPolicyOption;

@@ -1,4 +1,7 @@
 import type { CacheKey, CacheLevel } from '../types/index.js';
+import type { Diagnostic } from '../layers/diagnostics.js';
+import type { UnavailableReason } from '../layers/errors.js';
+import type { LayerState } from '../layers/types.js';
 import type { CircuitBreakerState } from './circuitBreaker.js';
 
 export type CacheEvent =
@@ -12,7 +15,28 @@ export type CacheEvent =
   | { type: 'loader:success'; key: CacheKey; durationMs: number }
   | { type: 'loader:error'; key: CacheKey; durationMs: number; error: unknown }
   | { type: 'loader:timeout'; key: CacheKey; timeoutMs: number }
+  /**
+   * A write or delete fenced this load while it ran. The loader's value went to
+   * its caller but was not stored or broadcast.
+   */
+  | { type: 'load:fenced'; key: CacheKey }
   | { type: 'inflight:reuse'; key: CacheKey }
+  /** A layer operation failed, timed out, was shed, or was skipped by the layer's breaker. */
+  | {
+      type: 'layer:error';
+      layer: string;
+      operation: string;
+      reason: UnavailableReason;
+      error: unknown;
+    }
+  /** A layer became `ready`, `degraded` or `closed`. */
+  | { type: 'layer:state'; layer: string; state: LayerState }
+  /** A value found in a farther layer was copied into a nearer one. */
+  | { type: 'layer:promoted'; layer: string; key: CacheKey; from: string }
+  /** A layer did not take a write: the value was not admitted, or its queue was full. */
+  | { type: 'layer:dropped'; layer: string; key: CacheKey; reason: 'not-admitted' | 'queue-full' }
+  /** A configuration or adapter finding. Reported once each. */
+  | { type: 'diagnostic'; diagnostic: Diagnostic }
   | { type: 'inflight:bypass'; key: CacheKey; reason: string }
   /** A `getOrSet` hit passed the key's `earlyRefresh` time and started a background reload. */
   | { type: 'refresh:early'; key: CacheKey }

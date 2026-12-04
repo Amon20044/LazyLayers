@@ -22,3 +22,30 @@ export interface EventBus {
 
   disconnect?(): Promise<void>;
 }
+
+/**
+ * Check a custom event bus's shape and return it unchanged. Throws `TypeError`
+ * at the call site for a malformed bus, so a typo fails at startup.
+ *
+ * At run time the cache treats every bus defensively whether or not it went
+ * through here: a `publish` that throws or rejects fails open (the write
+ * still succeeds and an `event-bus:publish-error` event is emitted), a
+ * failing `subscribe` marks remote invalidations untrusted, and `onStatus` or
+ * `disconnect` throwing never breaks construction or close.
+ */
+export function defineEventBus<T extends EventBus>(bus: T): T {
+  if (typeof bus !== 'object' || bus === null) {
+    throw new TypeError('defineEventBus: a bus must be an object');
+  }
+  for (const method of ['publish', 'subscribe'] as const) {
+    if (typeof bus[method] !== 'function') {
+      throw new TypeError(`defineEventBus: ${method} must be a function`);
+    }
+  }
+  for (const method of ['connect', 'healthCheck', 'onStatus', 'disconnect'] as const) {
+    if (bus[method] !== undefined && typeof bus[method] !== 'function') {
+      throw new TypeError(`defineEventBus: ${method} must be a function when given`);
+    }
+  }
+  return bus;
+}
