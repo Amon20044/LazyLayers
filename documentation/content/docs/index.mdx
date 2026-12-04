@@ -2,16 +2,37 @@
 title: "Introduction"
 sidebarTitle: "Introduction"
 icon: "layer-group"
-seoTitle: "lazy-layers-cache: L1/L2 cache for Node.js and Cloudflare Workers"
-description: "An L1/L2 cache for Node.js and Cloudflare Workers: in-memory L1 in front of Redis, Cloudflare KV, Durable Objects or MongoDB, with getOrSet and invalidation."
+seoTitle: "lazy-layers-cache: multi-layer cache for Node.js and Cloudflare Workers"
+description: "A multi-layer cache for Node.js and Cloudflare Workers: memory tiers in front of Redis, Cloudflare KV or your own store, read through with getOrSet, kept correct across a fleet."
+faq:
+  - q: "What is a multi-layer cache?"
+    a: "A multi-layer (or multi-tier) cache keeps the same data in several stores ordered from nearest to farthest, for example process memory, a larger compressed memory tier, then Redis. A read checks the nearest layer first and copies a farther hit into the nearer layers; a write goes to every layer. The nearest layer answers in nanoseconds, the shared layer lets every server reuse one load, and the database is only asked when every layer misses."
+  - q: "When should I use lazy-layers-cache instead of plain Redis?"
+    a: "When the same keys are read far more often than they change, and Redis latency, Redis load or the cost of a cold key matters. An in-process hit avoids the network entirely, `getOrSet` makes one server load a missing key for the whole fleet, and the event bus drops stale copies from every server's memory after a write. If every read must see the latest write, read the database instead."
+  - q: "What is new in lazy-layers-cache 9.0?"
+    a: "Caches built from any number of layers, each with its own eviction policy, limits and failure handling; LFU eviction; a Redis Streams outbox that replays invalidations after an outage; invalidations and Redis writes that are resent or repaired once a failed dependency is back; Redis calls batched into Lua scripts; Lua scripts of your own with `runScript`; compression off the main thread; and fair origin loading across tenants. It was tested with six servers under Redis freezes and failovers."
+  - q: "Is lazy-layers-cache production ready?"
+    a: "It has more than 950 automated tests, including tests against a real Redis, and BENCHMARKS.md records a fleet of six servers under real faults: a 4 s Redis freeze, Sentinel and Cluster failovers and a crashed lease holder, with no errors except 13 lock timeouts during the Cluster failover. Known limits, such as the stale-read window while a failover is in progress, are written down there too."
 ---
 
-**lazy-layers-cache** (LazyLayers) is an open-source cache for Node.js services and Cloudflare Workers that keeps an in-process L1 in front of a shared L2: Redis, Cloudflare KV, Durable Objects or MongoDB. Your application reads with `getOrSet`, supplies a loader for misses, and invalidates cached values after database writes. Concurrent callers for one key share one load, in a process and across processes, and an event bus tells other instances about invalidations.
+**lazy-layers-cache** (LazyLayers) is an open-source multi-layer cache for Node.js and Cloudflare Workers. You stack cache layers nearest first (process memory, a larger memory tier, Redis, Cloudflare KV, a Durable Object tier or a store you write), read through all of them with one `getOrSet` call, and the cache keeps every server's copy correct after a write. It is MIT-licensed, written in TypeScript, and has one runtime dependency.
 
-Start with L1 in one process. Add Redis or Cloudflare KV as shared L2. Node.js can use an event bus to fan out invalidations. Cloudflare Workers can publish application invalidations to a Queue for retryable KV deletion. `setupCache` configures the Node.js layers, waits for readiness, and provides managed cleanup.
+```js
+import { createCache, memory, redisLayer } from 'lazy-layers-cache'
+
+const cache = createCache({
+  layers: [
+    memory({ maxEntries: 10_000 }),                      // this process, no decode
+    memory({ name: 'warm', maxMemory: '256MB' }),        // larger, compact bytes
+    redisLayer({ client: redis, limits: { deadline: '50ms' } }), // shared by every server
+  ],
+})
+
+const user = await cache.getOrSet(`user:${id}`, () => db.users.find(id))
+```
 
 <Note>
-  These docs describe **lazy-layers-cache 8.0.0**. It adds S3-FIFO eviction by default, a reference value mode, batch loads, namespaces, tag invalidation, early refresh and stale-while-revalidate, and installs with one runtime dependency. Wire formats are unchanged, so 0.7 and 8.0 instances can share Redis and an event bus during a rolling deploy. Read the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md) and the [migration guide](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md) before upgrading.
+  These docs describe **lazy-layers-cache 9.0.0**. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy. Read the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md) and the [migration guide](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md) before upgrading.
 </Note>
 
 ## Start here
@@ -20,23 +41,49 @@ Start with L1 in one process. Add Redis or Cloudflare KV as shared L2. Node.js c
   <Card title="Run your first cache" icon="rocket" href="/docs/quickstart">
     Run a local example, connect Redis, and invalidate after a write.
   </Card>
-  <Card title="Follow one key" icon="route" href="/docs/walkthrough">
-    See what happens on a miss, a cache hit, an update, and an outage.
+  <Card title="Stack your layers" icon="layer-group" href="/docs/concepts/multi-tier">
+    Choose layers, eviction policies, limits and what happens when one fails.
   </Card>
 </CardGroup>
 
-## The three parts
+## How does a read work?
+
+A read asks the nearest layer first. Process memory answers without a network call; the warm read-through hit in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#read-through-warm-hit) costs 180 ns in reference mode. On a miss, the next layer is asked, and a hit there is copied into the nearer layers, always or only once a key is read twice. When every layer misses, `getOrSet` calls your loader once: concurrent callers in the process share that call, and a Redis lease makes one server load the key for the whole fleet while the others wait for its value. In one recorded run, 10,000 concurrent callers on one cold key ran the loader once.
+
+Each layer after the first has its own deadline, concurrency limit and circuit breaker, so a slow or failing Redis is skipped rather than slowing every read. A write goes farthest first, so a nearer layer is never newer than a farther one.
+
+## What does each part do?
 
 | Part | What it does |
 | --- | --- |
-| L1 | Keeps values in this process, bounded by entries and bytes, with S3-FIFO eviction by default (LRU, SIEVE and FIFO available) |
-| L2 | Shares cached values through Redis or Cloudflare KV |
-| Event bus | On Node.js, sends invalidations and eligible loader results to peer instances |
-| Coordination | Optional: shared keys, locks, counters, rate limits and invalidation without Redis, on Durable Objects or MongoDB |
+| Memory layers | Keep values in the process, limited by entries and bytes, with S3-FIFO eviction by default (LRU, LFU, SIEVE, FIFO or your own) |
+| Shared layers | Share values between servers: Redis, Cloudflare KV, a Durable Object tier, or a store you write with `defineStore` |
+| Leases | Let one server load a missing key for the fleet; the rest are woken when it lands |
+| Event bus | Tells peers to drop a changed key: Redis Pub/Sub, a Redis Streams outbox, RabbitMQ, NATS, Durable Objects or MongoDB change streams |
+| Coordination | Optional locks, counters, rate limits and invalidation without Redis, on Durable Objects or MongoDB |
 
-In-flight dedupe shares same-key loader work within a process. Redis leases coordinate loads across instances. A successful loader can prime peer L1 caches when delivery, payload size, and memory admission allow it.
+## What is new in 9.0?
 
-The database remains the source of truth. Cache events can be delayed or missed, and a cache lease does not guarantee exactly-once execution. Use caching for reads that tolerate the configured freshness and failure behavior.
+| Change | What it gives you |
+| --- | --- |
+| [Layers](/docs/concepts/multi-tier) | Any number of layers, each with its own policy, byte limit, TTL cap, deadline and breaker |
+| [LFU eviction](/docs/concepts/eviction) | A built-in policy for traffic where long-term popularity predicts the next read |
+| [Redis Streams outbox](/docs/guides/event-buses) | Invalidations published during an outage are replayed, not lost |
+| [Resent invalidations and L2 repair](/docs/guides/failure-handling) | A delete the bus missed is sent again, and a write Redis missed is repaired once it is back |
+| [Batch scripts](/docs/guides/redis-lua-scripts) | Reads, writes and deletes issued together run as one Lua script per 64 keys: 500 keys, 8 script calls |
+| [Your own Lua](/docs/guides/redis-lua-scripts) | `cache.runScript` runs Lua on cache keys, fenced against loads in flight |
+| [Off-thread compression](/docs/concepts/serialization) | Large values are compressed on the libuv pool, not the event loop |
+| [Fair origin loading](/docs/guides/stampede-protection) | One tenant's burst cannot take every origin slot |
+
+## How does it behave when something fails?
+
+It fails open: an unreachable layer is treated as a miss, a failing loader can be answered with a recent value, and nothing a cache adapter throws reaches your request. In a recorded run of six servers, each in its own container ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)):
+
+- a 4 s Redis freeze caused no errors, and with the Streams bus no sampled read was more than 56 ms stale;
+- 1,200 callers asking for 20 cold keys across the fleet caused exactly 20 origin loads;
+- moving large values' compression off the main thread cut the worst event-loop stall from 461 ms to 169 ms.
+
+During a Sentinel or Cluster failover, a server cut off from Redis cannot tell its peers about a write until it reconnects, so a few reads were up to 3 to 4 s stale. The database stays the source of truth: use the cache for reads that tolerate the freshness you configure.
 
 ## Choose the page for your task
 
@@ -44,6 +91,7 @@ The database remains the source of truth. Cache events can be delayed or missed,
 | --- | --- |
 | Check runtime, modules, or TypeScript requirements | [Installation](/docs/installation) |
 | Deploy a service with Redis | [Production setup](/docs/setups/production) |
+| Stack memory tiers, Redis and your own stores | [Multi-tier layers](/docs/concepts/multi-tier) |
 | Use Cloudflare KV from Workers or Node.js | [Cloudflare KV system design](/docs/setups/cloudflare-kv) |
 | Set memory and freshness limits | [Configuration](/docs/reference/configuration) |
 | Handle slow loaders or dependency failures | [Failure handling](/docs/guides/failure-handling) |
@@ -51,8 +99,6 @@ The database remains the source of truth. Cache events can be delayed or missed,
 | Coordinate a durable payment or order attempt | [Transaction coordination](/docs/reference/transactions) |
 | Compare it with bentocache, cache-manager, lru-cache and others | [Comparison](/docs/comparison) |
 | Find a short answer | [FAQ](/docs/faq) |
-
-Transaction coordination is an opt-in API under `lazy-layers-cache/transactions`. It uses an authoritative Redis primary and application-owned durable state, separately from L1/L2 caching.
 
 ## Where to next
 

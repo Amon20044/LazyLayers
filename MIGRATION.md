@@ -39,6 +39,8 @@ counted it.
 | Peer `set` hints are primed in the background | Tests that await a bus handler and then expect the value in memory must wait for it. |
 | Invalidations the bus missed are resent | Nothing. A publish that failed or that the open bus breaker skipped is sent again, as a delete of its keys, once the bus takes events; 8.0 dropped it and peers served the old value until it expired. Custom buses see these extra `del` events. |
 | Compression of values from 64 KiB runs off the main thread | Nothing; bytes are identical. `offThread: false` restores inline compression. |
+| `RedisStore` batches calls made in the same tick into one Lua script per 64 keys | Nothing; keys, values and fencing are the same. On standalone Redis and Sentinel only. `batchScripts: false` restores one script per call. |
+| `setMany` and `deleteMany` tell peers in one event per 256 keys | Nothing for built-in buses. A custom bus or event consumer sees `del` events with many keys instead of one each. |
 | `setupCache({ ttlMs })` sets the shared-layer TTL | Before, the shared layer kept values for one hour whatever `ttlMs` said. Set `levels: { L2: { ttlMs: 3_600_000 } }` to keep that. |
 
 ## Opt-in features

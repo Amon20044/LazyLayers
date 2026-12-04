@@ -197,6 +197,7 @@ limit, or RSS nears `maxProcessMemory` (by default the container or host memory)
 
 ## 5. Rules
 
+- With Redis, `getMany`/`setMany`/`deleteMany` and bursts of calls already run as one Lua script per 64 keys (`redis.store.batchScripts`); do not hand-roll pipelines around the cache. For atomic logic on cache keys, register Lua in `redis.store.scripts` and call `cache.runScript(name, keys, args)`; set `writes: true` when the script changes those keys.
 - Always `await cache.close()` on shutdown, and in scripts and tests.
 - Keys are strings you control. Include tenant and version, for example `tenant:42:user:7:v2`.
 - Invalidate after the write commits, never before.

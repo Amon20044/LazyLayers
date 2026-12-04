@@ -3,6 +3,7 @@
   "pages": [
     "stampede-protection",
     "batches-and-freshness",
+    "redis-lua-scripts",
     "failure-handling",
     "observability",
     "load-testing",

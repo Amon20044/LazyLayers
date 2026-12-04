@@ -1,6 +1,6 @@
 # Benchmarks and comparisons
 
-Every number this project quotes, in one place: 8.0.0 against 0.7.0, against other Node.js caches,
+Every number this project quotes, in one place: 8.0.0 against 0.7.0, a fleet of 9.0.0 servers under faults, batch scripts, against other Node.js caches,
 eviction policies, Redis round trips, memory accounting, and a feature comparison. Add new results
 here (see [Adding a result](#adding-a-result)); the README, changelog and docs link to this file
 rather than keeping numbers of their own.
@@ -11,7 +11,7 @@ section names the command that produced it.
 - [Summary](#summary)
 - [8.0.0 against 0.7.0](#800-against-070)
 - [The optimization round of 2026-11-12](#the-optimization-round-of-2026-11-12)
-- [Redis round trips](#redis-round-trips)
+- [Redis round trips](#redis-round-trips) and [batch scripts](#batch-scripts)
 - [Waiting for another server's load](#waiting-for-another-servers-load)
 - [One million callers on one cold key](#one-million-callers-on-one-cold-key)
 - [One million API requests](#one-million-api-requests)
@@ -173,6 +173,29 @@ with RedisStore's v2 key layout.
 
 A miss is one script that reads the key and takes its lease when it is empty, and one that
 publishes the value and releases the lease.
+
+### Batch scripts
+
+`REDIS_URL=… node benchmarks/redis-batch.mjs --rounds=5`, recorded 2026-12-04 (UTC) on an Apple M5
+with Node 24.22 and a local Redis 8, 9.0.0. Raw output:
+[`redis-batch.json`](benchmarks/results/9.0.0/redis-batch.json). Two `setupCache` instances share
+the Redis; each case runs once to load its scripts, then five times, and the median is shown.
+`batchScripts: false` (one script per call, as in 8.0.0) against the default (one script per 64
+keys).
+
+| 500 keys | Script calls, off → on | Redis CPU ms, off → on | Wall ms, off → on |
+| --- | ---: | ---: | ---: |
+| `setMany` | 500 → 8 | 1.0 → 0.8 | 6.5 → 4.0 |
+| `getMany`, values in Redis | 500 → 8 | 0.9 → 0.6 | 4.9 → 3.0 |
+| 500 concurrent `get`, values in Redis | 500 → 8 | 0.9 → 0.6 | 4.7 → 3.1 |
+| `deleteMany` | 500 → 8 | 0.6 → 0.4 | 4.0 → 3.0 |
+| `invalidateByPattern` | 500 → 8 | 1.3 → 0.5 | 36.3 → 1.9 |
+
+Script calls are counted by Redis and do not depend on the machine; CPU and wall time do, and the
+machine was heavily loaded (load average about 50 on 10 CPUs), so read those as ratios. Batched
+calls were already pipelined on one connection, which is why most wall times move less than the
+call count. A pattern delete is the exception: it used to wait for each key's script before sending
+the next.
 
 ## Waiting for another server's load
 
