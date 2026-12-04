@@ -177,6 +177,36 @@ Passed to the `RedisStore` constructor, not to the cache.
   `auto` uses v2 per-entry, same-slot data and lease keys when Redis scripts are available. The v2 and legacy layouts do not dual-read. Drain or backfill the legacy namespace before moving all writers to `v2`.
 </ParamField>
 
+<ParamField path="batchScripts" type="{ maxKeys?: number; maxBytes?: number } | false" default="{ maxKeys: 64, maxBytes: 1 MiB }">
+  Reads, writes and deletes issued in the same tick run as one Lua script per 64 keys or 1 MiB of payload, instead of one script each. A burst of 500 reads makes 8 script calls, not 500, and a pattern delete of 500 keys takes one script per 64 keys instead of one round trip per key. Writes and deletes of one key keep the order they were made in, and a batched write fences a load in flight exactly as a single write does. A batched read returns at most about 8 MiB; keys past that are read on their own.
+
+  Redis runs one script at a time, so `maxKeys` also bounds how long one script holds Redis: 64 keys take well under a millisecond. Used with the v2 layout on standalone Redis and Sentinel. Redis Cluster keeps one script per key, since each key has its own slot. `false` runs one script per call.
+</ParamField>
+
+<ParamField path="scripts" type="Record<string, { lua: string; writes?: boolean; buffers?: boolean }>">
+  Lua scripts of your own, run with `cache.runScript(name, keys, args)` (or `store.runScript`). In the script, `KEYS[1..n]` are the Redis keys of the n cache keys you pass and `KEYS[n+1..2n]` their lease keys; `ARGV` holds your arguments. Values are stored in the cache's own encoding, so a script works best on TTLs, existence and keys of its own; read and write cached values through the cache.
+
+  With `writes: true`, the script is fenced: it deletes the lease keys after it runs, so a load in flight on any server cannot write over the change. `cache.runScript` then drops the keys from memory here and tells peers to drop theirs, so the next read sees what the script left in Redis. `buffers: true` returns bulk replies as Buffers. Errors reach the caller.
+
+  ```js
+  const cache = await setupCache({
+    redis: {
+      store: {
+        scripts: {
+          // Extend the TTL of keys that exist, and report which did.
+          touch: {
+            lua: `local out = {}
+                  for i = 1, #KEYS / 2 do out[i] = redis.call("pexpire", KEYS[i], ARGV[1]) end
+                  return out`,
+          },
+        },
+      },
+    },
+  })
+  const touched = await cache.runScript('touch', ['user:1', 'user:2'], [60_000])
+  ```
+</ParamField>
+
 ## Stampede protection
 
 <ParamField path="inflight.enabled" type="boolean" default="true">

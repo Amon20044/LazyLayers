@@ -17,6 +17,8 @@ export type {
   LeaseReadStore,
   EncodedCacheStore,
   ReadyNotifyingStore,
+  ScriptArgument,
+  ScriptRunningStore,
   DistributedLockOptions,
   InflightEntry,
   InflightOptions,
