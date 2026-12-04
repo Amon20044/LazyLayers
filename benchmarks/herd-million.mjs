@@ -29,7 +29,9 @@ const role = process.argv[2] ?? 'main';
 
 async function herd(cache, n, key, loader) {
   const t0 = performance.now();
-  const settled = await Promise.allSettled(Array.from({ length: n }, () => cache.getOrSet(key, loader)));
+  const settled = await Promise.allSettled(
+    Array.from({ length: n }, () => cache.getOrSet(key, loader)),
+  );
   const ms = performance.now() - t0;
   const ids = new Set();
   const errors = {};
@@ -37,7 +39,12 @@ async function herd(cache, n, key, loader) {
     if (s.status === 'fulfilled') ids.add(s.value?.loadId);
     else errors[s.reason?.name ?? 'Error'] = (errors[s.reason?.name ?? 'Error'] ?? 0) + 1;
   }
-  return { ms, fulfilled: settled.filter((s) => s.status === 'fulfilled').length, loadIds: [...ids], errors };
+  return {
+    ms,
+    fulfilled: settled.filter((s) => s.status === 'fulfilled').length,
+    loadIds: [...ids],
+    errors,
+  };
 }
 
 function makeLoader(stats) {
@@ -77,7 +84,11 @@ async function inProcess() {
 async function worker(namespace, n) {
   process.env.NODE_ENV = 'production';
   const { setupCache } = await import('../dist/index.js');
-  const cache = await setupCache({ namespace, redis: { url: CFG.redisUrl }, inflight: { maxWaiters: n } });
+  const cache = await setupCache({
+    namespace,
+    redis: { url: CFG.redisUrl },
+    inflight: { maxWaiters: n },
+  });
   const stats = { loaderCalls: 0 };
   process.send({ ready: true });
   await new Promise((r) => process.once('message', r));
@@ -86,7 +97,12 @@ async function worker(namespace, n) {
   const cpu = process.cpuUsage(cpu0);
   const rssMB = +(process.memoryUsage().rss / 2 ** 20).toFixed(1);
   await cache.close();
-  process.send({ ...r, loaderCalls: stats.loaderCalls, cpuMs: Math.round((cpu.user + cpu.system) / 1000), rssMB });
+  process.send({
+    ...r,
+    loaderCalls: stats.loaderCalls,
+    cpuMs: Math.round((cpu.user + cpu.system) / 1000),
+    rssMB,
+  });
   setTimeout(() => process.exit(0), 50);
 }
 
@@ -94,20 +110,23 @@ async function distributed() {
   const namespace = `herd-${Date.now()}`;
   const per = Math.ceil(CFG.callers / CFG.processes);
   const kids = Array.from({ length: CFG.processes }, () =>
-    fork(new URL(import.meta.url), ['worker', namespace, String(per)], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] }),
+    fork(new URL(import.meta.url), ['worker', namespace, String(per)], {
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+    }),
   );
   const next = (p) => new Promise((resolve) => p.once('message', resolve));
   await Promise.all(kids.map(next));
   const t0 = performance.now();
   const results = kids.map(next);
-  kids.forEach((k) => k.send('go'));
+  for (const k of kids) k.send('go');
   const parts = await Promise.all(results);
   const wallMs = performance.now() - t0;
   const loadIds = new Set(parts.flatMap((p) => p.loadIds));
   const fulfilled = parts.reduce((a, p) => a + p.fulfilled, 0);
   const loaderCalls = parts.reduce((a, p) => a + p.loaderCalls, 0);
   const errors = {};
-  for (const p of parts) for (const [k, v] of Object.entries(p.errors)) errors[k] = (errors[k] ?? 0) + v;
+  for (const p of parts)
+    for (const [k, v] of Object.entries(p.errors)) errors[k] = (errors[k] ?? 0) + v;
   return {
     mode: 'distributed',
     processes: CFG.processes,
@@ -137,7 +156,9 @@ else {
         `allServed=${r.allServedMs} ms  errors=${JSON.stringify(r.errors)}`,
     );
   }
-  const out = process.env.HERD_OUTPUT ?? new URL('./results/8.0.0/herd-million.json', import.meta.url).pathname;
+  const out =
+    process.env.HERD_OUTPUT ??
+    new URL('./results/8.0.0/herd-million.json', import.meta.url).pathname;
   mkdirSync(new URL('.', `file://${out}`).pathname, { recursive: true });
   writeFileSync(
     out,
@@ -150,7 +171,8 @@ else {
           cpus: os.cpus().length,
           memoryGB: Math.round(os.totalmem() / 2 ** 30),
           config: CFG,
-          notes: 'Redis 7 in Docker capped at 1 CPU; all processes on one machine; loader is a timer standing in for a query.',
+          notes:
+            'Redis 7 in Docker capped at 1 CPU; all processes on one machine; loader is a timer standing in for a query.',
         },
         runs,
       },
