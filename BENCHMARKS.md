@@ -576,32 +576,39 @@ samples cannot exhaust the heap or the container.
 
 ## Features compared
 
-Read from each library's own README at the version benchmarked above, on 2026-11-12. ✓ means its
+Read from each library's own README at the version benchmarked above, on 2026-11-12; the rows new in
+9.0 were checked against each library's current README on 2026-12-05. ✓ means its
 README describes the feature. "—" means its README does not mention it, which is not proof that the
 library lacks it: check the library's full documentation before relying on a "—". Corrections are
 welcome, with a link.
 
-| | lazy-layers-cache 8.0.0 | bentocache 1.6.1 | cache-manager 7.2.9 | cacheable 2.5.0 | cachified 5.6.3 | async-cache-dedupe 3.4.0 | layered-loader 17.0.0 |
+| | lazy-layers-cache 9.0.0 | bentocache 1.6.1 | cache-manager 7.2.9 | cacheable 2.5.0 | cachified 5.6.3 | async-cache-dedupe 3.4.0 | layered-loader 17.0.0 |
 |---|---|---|---|---|---|---|---|
 | In-memory L1 in front of a shared L2 | ✓ Redis, Cloudflare KV, Durable Objects, MongoDB | ✓ Redis, Upstash, SQL, DynamoDB, file, Vercel KV | ✓ any Keyv store, several at once | ✓ primary and secondary (Keyv) | one store per call (adapters: Redis, Cloudflare KV, SQLite) | one store: memory or Redis | ✓ in-memory and Redis |
+| Any number of cache layers | ✓ memory tiers, Redis, Cloudflare KV, Durable Objects or your own store | two tiers: L1 and L2 | ✓ several stores at once | two: primary and secondary | — | — | two: in-memory and Redis |
 | One load per key per process, however many callers (measured: 1 loader call for 10,000 callers) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | One load per key across processes (distributed lease) | ✓ ownership-checked publish, renewal, loss detection | — | — | — | — | — | — |
 | Waiters on other processes woken when that load finishes | ✓ over the event bus, polling as fallback | — | — | — | — | — | — |
+| Redis calls made together sent as one Lua script | ✓ one script per 64 keys: 500 keys, 8 calls | — | — | — | — | — | — |
 | Peer L1 kept in sync over a bus | ✓ Redis, RabbitMQ, NATS Core, NATS JetStream, Durable Objects, MongoDB | ✓ Redis, RabbitMQ | — | ✓ CacheSync (pub/sub) | — | — | ✓ Redis pub/sub, SQS |
 | Peers' L1 warmed with the loaded value | ✓ `set` broadcast, size-capped | — | — | ✓ replicates sets | — | — | — |
+| Missed invalidations replayed after an outage | ✓ resent from a retry queue, Redis Streams outbox | — | — | — | — | — | — |
 | Serve a stale value when the origin fails | ✓ `failSafe` | ✓ grace periods | — | — | — | — | — |
 | Stale-while-revalidate | ✓ | ✓ soft timeouts | — | — | ✓ | ✓ `stale` | ✓ |
 | Refresh before expiry | ✓ `earlyRefresh` | — | ✓ `refreshThreshold` | — | — | — | ✓ preemptive refresh |
 | Invalidate by tag or group | ✓ tokens, no key scan, safe across clock skew | ✓ tags | — | ✓ tags | — | partial: `references` | ✓ groups |
 | Invalidate by pattern | ✓ `deleteByPattern('tenant:42:*')` | — | — | — | — | — | — |
+| Fair origin loading across tenants | ✓ round-robin by `originLoad.tenant` | — | — | — | — | — | — |
 | Namespaces | ✓ nested, with `clear()` | ✓ | — | ✓ | — | — | Redis key prefix |
 | Batch loads | ✓ `getOrSetMany`, one loader call | — | ✓ `mget` | ✓ `setMany` / `getMany` | — | — | ✓ `GroupLoader`, bulk fetch |
 | Synchronous L1 read | ✓ `peekLocal` | — | — | — | — | — | ✓ |
 | L1 limited by bytes, not only entries | ✓ shared budget, exact for encoded values | — | — | — | — | — | — |
 | L1 gives memory back under process pressure (heap, RSS, free memory, Linux PSI) | ✓ on by default | — | — | — | — | — | — |
-| Choice of eviction policy | ✓ S3-FIFO (default), LRU, SIEVE, FIFO, custom | — | — | — | — | — | — |
+| Choice of eviction policy | ✓ S3-FIFO (default), LFU, LRU, SIEVE, FIFO, custom | — | — | — | — | — | — |
 | Admission control (a new value must beat what it evicts) | ✓ frequency sketch, size-aware | — | — | — | — | — | — |
 | Compression | ✓ LZ4, Zstandard, Snappy, gzip, chosen by size | — | — | — | — | — | — |
+| Compression off the event loop | ✓ on the libuv pool from 64 KiB: worst stall 461 ms → 169 ms | — | — | — | — | — | — |
+| Your own Lua scripts on cache keys | ✓ `cache.runScript`, fenced against loads in flight | — | — | — | — | — | — |
 | Limits on hostile or corrupt payloads before decoding | ✓ | — | — | — | — | — | — |
 | Circuit breakers for L2 and the bus | ✓ | — | — | — | — | — | — |
 | Prometheus metrics | ✓ built in | ✓ with a Grafana dashboard | — | — | — | — | — |
