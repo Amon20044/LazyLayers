@@ -1,13 +1,42 @@
 # lazy-layers-cache
 
-**lazy-layers-cache is an open-source multi-tier cache for Node.js and Cloudflare Workers: an in-process memory layer in front of any number of further layers (more memory tiers, Redis, Cloudflare KV, a Durable Object cache tier, or a store you write), read through with `getOrSet`, with stampede protection inside one process and, with a Redis lease, across processes, and invalidation over an event bus. MongoDB can coordinate locks, counters and invalidation, but it is not a shared layer.**
+**lazy-layers-cache is an open-source multi-layer cache for Node.js and Cloudflare Workers: process memory in front of Redis, Cloudflare KV or a store you write, read through with one `getOrSet` call.**
 
 [![npm version](https://img.shields.io/npm/v/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 [![CI](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml/badge.svg)](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/lazy-layers-cache.svg)](LICENSE)
 [![types](https://img.shields.io/npm/types/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 
-**[Docs](https://lazy-layers-cache.vercel.app/docs)** · **[Comparison](https://lazy-layers-cache.vercel.app/docs/comparison)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](https://lazy-layers-cache.vercel.app/docs/faq)** · **[Memory budgets](https://lazy-layers-cache.vercel.app/docs/concepts/eviction)** · **[LLM index](https://lazy-layers-cache.vercel.app/llms.txt)** · **[Full LLM context](https://lazy-layers-cache.vercel.app/llms-full.txt)**
+**[Docs](https://layerscache.com/docs)** · **[Comparison](https://layerscache.com/docs/comparison)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](https://layerscache.com/docs/faq)** · **[Memory budgets](https://layerscache.com/docs/concepts/eviction)** · **[LLM index](https://layerscache.com/llms.txt)** · **[Full LLM context](https://layerscache.com/llms-full.txt)**
+
+## You only need `getOrSet`
+
+`getOrSet(key, () => load())` is the whole read path. Give it a key and a loader. The cache answers from memory when it can, from Redis when another server already loaded the key, and calls your loader only when every layer misses. We handle the rest.
+
+```ts
+import { setupCache } from 'lazy-layers-cache'
+
+interface User {
+  id: string
+  name: string
+}
+
+const cache = await setupCache<string, User>({ namespace: 'users-api' })
+
+const user = await cache.getOrSet(`user:${id}`, () => db.users.find(id))
+```
+
+With `REDIS_URL` set, `setupCache` also uses Redis for the shared layer and the event bus. Without it, the same code runs on process memory alone. `getOrSet` returns `Promise<User | undefined>`: the value type comes from `setupCache<string, User>`, and the loader may return `undefined` for a missing record.
+
+After a write, invalidate a whole family of keys with one call:
+
+```ts
+await cache.invalidateByPattern('tenant:42:*')
+```
+
+It removes every matching key from every layer and, over the event bus, from every server's memory. In a recorded run on 500 keys it took 8 Redis script calls instead of 500, and 1.9 ms instead of 36.3 ms ([measured](BENCHMARKS.md#batch-scripts)).
+
+## What it does
 
 Use it to:
 
@@ -34,11 +63,11 @@ Use it to:
 
 8.0 and 9.0 servers share Redis and an event bus during a rolling deploy; see [MIGRATION.md](MIGRATION.md).
 
-Version 9.0.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md) and on the [comparison page](https://lazy-layers-cache.vercel.app/docs/comparison).
+Version 9.0.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md) and on the [comparison page](https://layerscache.com/docs/comparison).
 
 ## Get started
 
-Requires Node.js 22 or later. Redis is optional for a single process.
+Requires Node.js 22 or later (22.18 or later to run `.ts` files with `node` directly). Redis is optional for a single process.
 
 ```bash
 npm install lazy-layers-cache
@@ -53,23 +82,28 @@ The package has one runtime dependency. Install the integrations you use alongsi
 | NATS event bus | `@nats-io/transport-node @nats-io/jetstream` |
 | LZ4 or Snappy compression (recommended with Redis) | `lz4-napi snappy` |
 
-Save this as `cache-demo.mjs` and run `node cache-demo.mjs`:
+Save this as `cache-demo.ts` and run `node cache-demo.ts` (Node.js 22.18 or later runs TypeScript directly) or `npx tsx cache-demo.ts`:
 
-```js
+```ts
 import { setupCache } from 'lazy-layers-cache'
 
-const cache = await setupCache({ namespace: 'demo', redis: false })
+interface User {
+  id: string
+  name: string
+}
+
+const cache = await setupCache<string, User>({ redis: false })
 let loaderCalls = 0
 
 try {
-  const loadUser = async () => {
+  const loadUser = async (): Promise<User> => {
     loaderCalls++
     return { id: '42', name: 'Ada' }
   }
 
   await cache.getOrSet('user:42', loadUser)
   const user = await cache.getOrSet('user:42', loadUser)
-  console.log(user.name, loaderCalls) // Ada 1
+  console.log(user?.name, loaderCalls) // Ada 1
 } finally {
   await cache.close()
 }
@@ -77,8 +111,8 @@ try {
 
 For multiple instances, set `REDIS_URL` and use:
 
-```js
-const cache = await setupCache({
+```ts
+const cache = await setupCache<string, User>({
   namespace: 'users-api',
   redis: { required: true },
 })
@@ -86,13 +120,13 @@ const cache = await setupCache({
 
 `setupCache` creates Redis L2 and Redis Pub/Sub, checks readiness, and manages shutdown. Each instance keeps its own L1. Use the same namespace and Redis service for instances that share cached data.
 
-The [quickstart](https://lazy-layers-cache.vercel.app/docs/quickstart) takes you from this example to database reads, invalidation, and shutdown.
+The [quickstart](https://layerscache.com/docs/quickstart) takes you from this example to database reads, invalidation, and shutdown.
 
 ## Layers
 
 `createCache({ layers })` builds a cache from an ordered list, nearest first. The first `memory()` is the synchronous in-process fast path. Every layer after it gets its own deadline, concurrency limit and circuit breaker, so a slow or failing layer is skipped instead of slowing every read.
 
-```js
+```ts
 import { createCache, memory, redisLayer, storeLayer } from 'lazy-layers-cache'
 
 const cache = createCache({
@@ -113,11 +147,11 @@ console.log(cache.layers.describe()) // every layer, its policy, health and coun
 - **Leases.** The nearest layer that can lease (Redis) coordinates, so one server in the fleet loads a key. On a lease miss, farther layers are read before the origin is called.
 - **Configuration** that cannot work throws one `CacheConfigError` listing every problem with a code and path. Anything that can work but looks wrong becomes a diagnostic in `cache.layers.diagnostics()` and the cache's logger; `strict: true` makes error diagnostics fatal.
 
-Write your own layer with `defineStore({ name, get, set, delete })` over bytes; the cache handles expiry, encoding and the deadline signal. Layers can also carry namespaced extensions (`'acme.region': 'eu'`) that you define, validate and mount with `defineExtension`. An unknown or invalid extension is reported and ignored; it never breaks the cache. The [multi-tier guide](https://lazy-layers-cache.vercel.app/docs/concepts/multi-tier) has every option and edge case.
+Write your own layer with `defineStore({ name, get, set, delete })` over bytes; the cache handles expiry, encoding and the deadline signal. Layers can also carry namespaced extensions (`'acme.region': 'eu'`) that you define, validate and mount with `defineExtension`. An unknown or invalid extension is reported and ignored; it never breaks the cache. The [multi-tier guide](https://layerscache.com/docs/concepts/multi-tier) has every option and edge case.
 
 ## Cloudflare KV
 
-Use the [Workers Hono example](examples/cloudflare-kv-hono) with the Worker-safe `lazy-layers-cache/cloudflare` import and a KV binding. Use the [Node.js Hono example](examples/cloudflare-kv-node-hono) with `CloudflareKVRestNamespace` and `setupCache({ kv: { namespace } })`. Both support `getOrSet` and `invalidateByPattern` with the same key pattern syntax. An optional [Cloudflare Queue consumer](examples/cloudflare-kv-invalidation) retries application invalidations from either runtime. The [Cloudflare KV guide](https://lazy-layers-cache.vercel.app/docs/setups/cloudflare-kv) covers setup, TTLs, and KV limits.
+Use the [Workers Hono example](examples/cloudflare-kv-hono) with the Worker-safe `lazy-layers-cache/cloudflare` import and a KV binding. Use the [Node.js Hono example](examples/cloudflare-kv-node-hono) with `CloudflareKVRestNamespace` and `setupCache({ kv: { namespace } })`. Both support `getOrSet` and `invalidateByPattern` with the same key pattern syntax. An optional [Cloudflare Queue consumer](examples/cloudflare-kv-invalidation) retries application invalidations from either runtime. The [Cloudflare KV guide](https://layerscache.com/docs/setups/cloudflare-kv) covers setup, TTLs, and KV limits.
 
 KV writes call `serializeCacheValue` from `lazy-layers-cache` or `lazy-layers-cache/cloudflare`. That facade applies the shared HC1 MessagePack policy with adaptive gzip: payloads at least 1 KiB are compressed only when gzip saves at least 15% of the packed bytes. Set `compression: 'none'` in a KV store to skip the trial. Compression saves stored bytes, while per-key KV read/write/list/delete charges remain unchanged. Local L1 hits can avoid some KV reads. See the guide for the full cost model and consistency limits.
 
@@ -132,7 +166,7 @@ Cloudflare [Event Subscriptions](examples/cloudflare-event-subscriptions) report
 | Cloudflare Workers | Durable Objects (SQLite) | Durable Object cache tier | Durable Object RPC (`BroadcastEventBus`) |
 | Node.js with MongoDB | a MongoDB collection | — | change streams (`MongoChangeStreamEventBus`) |
 
-```js
+```ts
 import { durableObjectCoordination, consumeRateLimit } from 'lazy-layers-cache/coordination'
 
 const coordination = durableObjectCoordination({ namespace: env.COORDINATOR, shards: 4 })
@@ -140,13 +174,13 @@ await coordination.set('lock:job', workerId, { ifAbsent: true, ttlMs: 30_000 }) 
 const limit = await consumeRateLimit(coordination, `rl:login:${ip}`, { limit: 5, windowMs: 60_000 })
 ```
 
-Every operation is atomic. The entry point loads no Redis, NATS, RabbitMQ or native codec code and bundles for Workers. See [Without Redis](https://lazy-layers-cache.vercel.app/docs/setups/coordination), the [coordination reference](https://lazy-layers-cache.vercel.app/docs/reference/coordination), and the [Durable Object example](examples/cloudflare-durable-object-coordination), which `npm run cloudflare:coordination:verify` runs in the Workers runtime.
+Every operation is atomic. The entry point loads no Redis, NATS, RabbitMQ or native codec code and bundles for Workers. See [Without Redis](https://layerscache.com/docs/setups/coordination), the [coordination reference](https://layerscache.com/docs/reference/coordination), and the [Durable Object example](examples/cloudflare-durable-object-coordination), which `npm run cloudflare:coordination:verify` runs in the Workers runtime.
 
 ## Durable invalidation
 
 Redis Pub/Sub drops an invalidation published while a server is disconnected. Until 9.0 a server emptied its memory after every reconnect to stay correct. `RedisStreamEventBus` appends invalidations to a bounded Redis Stream instead. Each server replays the ones it missed, then trusts its memory again without reloading anything:
 
-```js
+```ts
 import { createCache, RedisStreamEventBus } from 'lazy-layers-cache'
 
 const cache = createCache({
@@ -161,7 +195,7 @@ A server that was away longer than the stream keeps (`maxLen`) cannot know what 
 
 `keepFresh(key, loader)` reloads a key in the background whenever something says it changed, while readers keep getting the current value. Signals come from a refresh source or from `cache.refresh(key)`, which you can call from a webhook, a queue or a database change stream. `redisExpirySource` turns Redis keyspace notifications into signals, so a hot key is reloaded the moment it expires in Redis:
 
-```js
+```ts
 import { createCache, redisExpirySource } from 'lazy-layers-cache'
 
 const cache = createCache({
@@ -178,10 +212,10 @@ Every server receives the signal, but the reload goes through the lease, so the 
 
 `adaptiveTtl` sizes each key's TTL to how often its value changes. A value that keeps coming back the same earns a longer TTL; one that changes often gets a shorter one, within `[minMs, maxMs]`:
 
-```js
+```ts
 const cache = createCache({
   l2: redisStore,
-  adaptiveTtl: { minMs: 5_000, maxMs: 3_600_000, fingerprint: (doc) => doc.version },
+  adaptiveTtl: { minMs: 5_000, maxMs: 3_600_000, fingerprint: (doc) => (doc as { version: number }).version },
 })
 ```
 
@@ -210,17 +244,17 @@ Each `define*` checks the shape when it is called, so a typo fails at startup in
 
 | Task | Method | Details |
 | --- | --- | --- |
-| Read a value, loading it on a miss | `getOrSet(key, loader)` | [Read API](https://lazy-layers-cache.vercel.app/docs/reference/api#getorset) |
-| Refresh after a committed database write | `invalidate(key)` | [Invalidation](https://lazy-layers-cache.vercel.app/docs/concepts/invalidation) |
-| Invalidate a key family | `invalidateByPattern('tenant:42:*')` | [Pattern API](https://lazy-layers-cache.vercel.app/docs/reference/api#invalidatebypattern) |
-| Warm a key before traffic needs it | `prewarm(key, loader)` | [Warm-up API](https://lazy-layers-cache.vercel.app/docs/reference/api#prewarm) |
+| Read a value, loading it on a miss | `getOrSet(key, loader)` | [Read API](https://layerscache.com/docs/reference/api#getorset) |
+| Refresh after a committed database write | `invalidate(key)` | [Invalidation](https://layerscache.com/docs/concepts/invalidation) |
+| Invalidate a key family | `invalidateByPattern('tenant:42:*')` | [Pattern API](https://layerscache.com/docs/reference/api#invalidatebypattern) |
+| Warm a key before traffic needs it | `prewarm(key, loader)` | [Warm-up API](https://layerscache.com/docs/reference/api#prewarm) |
 | Read or load many keys at once | `getMany(keys)`, `getOrSetMany(keys, loadMissing)` | One loader call for every miss |
 | Group keys you can clear together | `namespace('tenant:42')` | `clear()` invalidates only that namespace |
 | Read L1 without awaiting | `peekLocal(key)` | Synchronous; never touches L2 |
 | See every layer, its health and counters | `layers.describe()`, `layers.health()` | Plain JSON, for dashboards and agents |
 | Check memory against the shared layer | `sync()` | Keeps identical entries, removes the rest |
-| Reload a key when it expires or changes | `keepFresh(key, loader)`, `refresh(key)` | [Keeping keys fresh](https://lazy-layers-cache.vercel.app/docs/concepts/freshness) |
-| Release managed resources | `close()` | [Shutdown](https://lazy-layers-cache.vercel.app/docs/reference/api#lifecycle-methods) |
+| Reload a key when it expires or changes | `keepFresh(key, loader)`, `refresh(key)` | [Keeping keys fresh](https://layerscache.com/docs/concepts/freshness) |
+| Release managed resources | `close()` | [Shutdown](https://layerscache.com/docs/reference/api#lifecycle-methods) |
 
 Commit database writes before invalidating. Keep cache loaders read-only. A cache lease reduces duplicate loads but does not authorize a business operation or guarantee exactly-once execution.
 
@@ -233,7 +267,7 @@ Commit database writes before invalidating. Keep cache loaders read-only. A cach
 
 Built-in L1 keeps values in a typed-array slot table bounded by entry count and a shared memory budget. Eviction always removes the least valuable entries first and is pluggable: S3-FIFO by default, or LRU, LFU, SIEVE, FIFO or your own policy. Values are stored encoded (every read is a private copy) or, with `valueMode: 'reference'`, as the object itself (no decode on a hit). `setupCache` defaults to a 10 second L1 TTL and a 32 KiB peer-broadcast ceiling. Values above that ceiling skip peer priming. L1 admission can also decline a value under memory pressure.
 
-```js
+```ts
 const cache = await setupCache({
   namespace: 'users-api',
   redis: { required: true },
@@ -246,7 +280,7 @@ const cache = await setupCache({
 
 S3-FIFO is the default because it was the best all-round policy on the [policy matrix](benchmarks/results/8.0.0-dev/policies.md): the lowest average miss ratio, up to 14.2 percentage points fewer misses than LRU on skewed traffic, and never more than 4.5 points behind LRU, even when the popular set is replaced abruptly. Use `policy: 'lru'` if your popular set is replaced wholesale and fits in the cache, and `policy: 'lfu'` for stable, skewed popularity such as catalogues and configuration.
 
-Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/production) for deployment decisions and [configuration](https://lazy-layers-cache.vercel.app/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://lazy-layers-cache.vercel.app/docs/guides/event-buses).
+Use [production setup](https://layerscache.com/docs/setups/production) for deployment decisions and [configuration](https://layerscache.com/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://layerscache.com/docs/guides/event-buses).
 
 ## What's new in 9.0.0
 
@@ -292,14 +326,14 @@ Every library ran the loader once per key in the herd. Lazy Layers is fastest on
 
 | You want to… | Read |
 | --- | --- |
-| Add caching to an application | [Quickstart](https://lazy-layers-cache.vercel.app/docs/quickstart) |
-| Follow one key through the system | [Walkthrough](https://lazy-layers-cache.vercel.app/docs/walkthrough) |
-| Choose a deployment setup | [Production setup](https://lazy-layers-cache.vercel.app/docs/setups/production) |
-| Handle timeouts and outages | [Failure handling](https://lazy-layers-cache.vercel.app/docs/guides/failure-handling) |
-| Inspect cache behavior | [Observability](https://lazy-layers-cache.vercel.app/docs/guides/observability) |
-| Look up a method or option | [API](https://lazy-layers-cache.vercel.app/docs/reference/api) · [Configuration](https://lazy-layers-cache.vercel.app/docs/reference/configuration) |
-| Compare it with other caches | [Comparison](https://lazy-layers-cache.vercel.app/docs/comparison) · [BENCHMARKS.md](BENCHMARKS.md) |
-| Find a short answer | [FAQ](https://lazy-layers-cache.vercel.app/docs/faq) |
+| Add caching to an application | [Quickstart](https://layerscache.com/docs/quickstart) |
+| Follow one key through the system | [Walkthrough](https://layerscache.com/docs/walkthrough) |
+| Choose a deployment setup | [Production setup](https://layerscache.com/docs/setups/production) |
+| Handle timeouts and outages | [Failure handling](https://layerscache.com/docs/guides/failure-handling) |
+| Inspect cache behavior | [Observability](https://layerscache.com/docs/guides/observability) |
+| Look up a method or option | [API](https://layerscache.com/docs/reference/api) · [Configuration](https://layerscache.com/docs/reference/configuration) |
+| Compare it with other caches | [Comparison](https://layerscache.com/docs/comparison) · [BENCHMARKS.md](BENCHMARKS.md) |
+| Find a short answer | [FAQ](https://layerscache.com/docs/faq) |
 
 ## Development
 

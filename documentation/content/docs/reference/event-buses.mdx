@@ -111,20 +111,6 @@ Redis Pub/Sub. At-most-once delivery: a server that is disconnected when an even
   The default of `1` processes events strictly one at a time, which preserves arrival order. Raising it drains a burst faster and lets two events for the same key interleave. Values that are not finite, or are `0` or below, are treated as `1`, and a fractional value is floored.
 </ParamField>
 
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { RedisEventBus } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-// The bus duplicates this client internally for the subscriber.
-export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
-  retryQueue: { enabled: true, maxSize: 1000 },
-  handlerConcurrency: 16,
-})
-
-await bus.connect()
-```
-
 ```ts title="src/cache/bus.ts"
 import { RedisEventBus } from 'lazy-layers-cache'
 import { redis } from './redis.js'
@@ -137,7 +123,6 @@ export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
 
 await bus.connect()
 ```
-</CodeGroup>
 
 `connect()` pings both the publisher and the subscriber. `healthCheck()` calls `connect()` and reports `publisherStatus` and `subscriberStatus` from the two ioredis clients.
 
@@ -205,26 +190,6 @@ Durable delivery through a broker. Events can survive a server being down and be
   **`durableInvalidationMode` alone does not give you a durable queue.** The queue is asserted durable only when you also set `queueName`, because the assert reads `durable: queueName ? durable : false`. Leave `queueName` unset in durable mode and you get a non-exclusive, non-auto-delete queue with a broker-generated name that is still transient, and a fresh random queue on every reconnect. Set a stable, unique `queueName` per server whenever you turn durable mode on.
 </Warning>
 
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { RabbitMQEventBus } from 'lazy-layers-cache'
-
-export const bus = new RabbitMQEventBus('lazylayers.invalidate', {
-  url: process.env.RABBITMQ_URL,
-  exchangeType: 'fanout',
-  durable: true,
-  persistent: true,
-  durableInvalidationMode: true,
-  // Durable mode needs a stable per-server name, or the queue is transient.
-  queueName: `lazylayers.${process.env.INSTANCE_ID}`,
-  // No default. This is the only bound on handler concurrency.
-  prefetch: 32,
-  retryQueue: { enabled: true, maxSize: 1000 },
-})
-
-await bus.connect()
-```
-
 ```ts title="src/cache/bus.ts"
 import { RabbitMQEventBus } from 'lazy-layers-cache'
 
@@ -243,7 +208,6 @@ export const bus = new RabbitMQEventBus('lazylayers.invalidate', {
 
 await bus.connect()
 ```
-</CodeGroup>
 
 ### Sharp edge: the handler is not awaited
 
@@ -323,30 +287,6 @@ Everything under `jetstream` is read only in `mode: 'jetstream'`.
   Create the durable consumer when it is missing. Also `!== false`.
 </ParamField>
 
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { NatsEventBus } from 'lazy-layers-cache'
-
-export const bus = new NatsEventBus({
-  mode: 'jetstream',
-  connectionOptions: { servers: process.env.NATS_URL },
-  subject: 'lazylayers.invalidate',
-  jetstream: {
-    stream: 'LAZYLAYERS',
-    // Unique per server. Two servers sharing this split the stream.
-    durableName: process.env.INSTANCE_ID,
-    storage: 'file',
-    maxAgeMs: 60 * 60 * 1000,
-    ackWaitMs: 5000,
-    maxDeliver: 3,
-    ensureStream: true,
-    ensureConsumer: true,
-  },
-})
-
-await bus.connect()
-```
-
 ```ts title="src/cache/bus.ts"
 import { NatsEventBus } from 'lazy-layers-cache'
 
@@ -369,7 +309,6 @@ export const bus = new NatsEventBus({
 
 await bus.connect()
 ```
-</CodeGroup>
 
 <Note>
   `storage`, `maxAgeMs` and `maxMsgs` are creation-time settings. If the stream already exists, the bus reads its info and leaves it alone, so changing these values in your configuration will not reshape a stream that is already there. The same applies to `ackWaitMs` and `maxDeliver` on an existing consumer.
@@ -383,17 +322,6 @@ Both NATS modes **await** your handler before moving to the next message, so a s
 
 All three buses implement `healthCheck()`. Each one calls `connect()` internally and reports `ok: false` with the thrown error rather than throwing, so it is safe in a readiness probe.
 
-<CodeGroup>
-```js title="src/health.js"
-import { bus } from './cache/bus.js'
-
-export async function busHealth() {
-  const health = await bus.healthCheck()
-
-  return { ok: health.ok, transport: health.transport }
-}
-```
-
 ```ts title="src/health.ts"
 import type { EventBusHealth } from 'lazy-layers-cache'
 import { bus } from './cache/bus.js'
@@ -404,47 +332,12 @@ export async function busHealth(): Promise<{ ok: boolean; transport: string }> {
   return { ok: health.ok, transport: health.transport }
 }
 ```
-</CodeGroup>
 
 Each transport widens the result with its own fields: Redis adds `channel`, `publisherStatus` and `subscriberStatus`, RabbitMQ adds `exchange`, `queueName`, `durable` and `initialized`, and NATS adds `mode`, `subject`, `server`, `stream` and `durableName`.
 
 ## Writing your own bus
 
 Implement `publish` and `subscribe`, add the optional methods you can support, and pass the instance as `eventBus`. Nothing else in the cache changes.
-
-<CodeGroup>
-```js title="src/cache/localBus.js"
-import { EventEmitter } from 'node:events'
-
-// A single-process bus, useful in tests where you want the fan-out path
-// exercised without a broker.
-export class LocalEventBus {
-  constructor() {
-    this.emitter = new EventEmitter()
-  }
-
-  async connect() {}
-
-  async healthCheck() {
-    return { ok: true, transport: 'local' }
-  }
-
-  async publish(event) {
-    // Structured clone so a subscriber cannot mutate the publisher's object.
-    this.emitter.emit('event', structuredClone(event))
-  }
-
-  async subscribe(handler) {
-    this.emitter.on('event', (event) => {
-      void handler(event)
-    })
-  }
-
-  async disconnect() {
-    this.emitter.removeAllListeners()
-  }
-}
-```
 
 ```ts title="src/cache/localBus.ts"
 import { EventEmitter } from 'node:events'
@@ -477,7 +370,6 @@ export class LocalEventBus implements EventBus {
   }
 }
 ```
-</CodeGroup>
 
 Four rules your transport has to respect:
 

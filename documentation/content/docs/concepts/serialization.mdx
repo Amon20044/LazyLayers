@@ -25,20 +25,6 @@ Compression is lossless. Selecting JSON changes value semantics: use JSON-compat
 
 L1 and L2 can use different write policies. For example, you can avoid compression CPU for L1 writes while retaining the default size tiers for Redis:
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { setupCache } from 'lazy-layers-cache'
-
-export const cache = await setupCache({
-  namespace: 'catalog-api',
-  redis: { required: true },
-  levels: {
-    L1: { codec: { format: 'msgpack', compression: 'none' } },
-    L2: { codec: { format: 'msgpack', compression: 'auto' } },
-  },
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { setupCache } from 'lazy-layers-cache'
 
@@ -51,7 +37,6 @@ export const cache = await setupCache({
   },
 })
 ```
-</CodeGroup>
 
 Measure before choosing this override. Uncompressed L1 uses more of the byte budget. Matching L1 and L2 policies let the cache reuse encoded bytes during promotion, while differing policies require re-encoding.
 
@@ -63,7 +48,7 @@ Compressing a 1 MiB value takes milliseconds, and on the event loop every other 
 
 In a recorded run of four servers writing 256 KiB to 1 MiB values ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)), moving compression off the main thread cut the worst event-loop stall from 461 ms to 169 ms, and p99 from 97 ms to 66 ms.
 
-```js
+```ts
 const cache = createCache({
   offThread: { minBytes: 64 * 1024, maxInFlight: 8 }, // the defaults; false turns it off
 })
@@ -95,7 +80,7 @@ Cloudflare KV uses one runtime-safe facade, `serializeCacheValue` / `deserialize
 
 Use a representative application value and an explicit policy when comparing encodings:
 
-```js title="inspect-codec.mjs"
+```ts title="inspect-codec.ts"
 import { serializeWithStats } from 'lazy-layers-cache'
 
 const value = { id: '42', name: 'Ada', plan: 'pro' }

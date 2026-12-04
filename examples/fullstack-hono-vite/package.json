@@ -8,7 +8,9 @@
     "dev:client": "vite --port 5175",
     "dev": "concurrently \"npm run start:server\" \"npm run start:client\"",
     "start:server": "node --import tsx server/index.ts",
-    "start:client": "vite --port 5175"
+    "start:client": "vite --port 5175",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",

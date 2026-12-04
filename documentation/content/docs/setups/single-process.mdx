@@ -27,36 +27,6 @@ You are not switching any of this on. It is already running.
 
 There is no `src/cache/redis.js` and no `src/cache/bus.js` here. Those two files exist only once you have infrastructure to talk to. You write one file.
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache } from 'lazy-layers-cache'
-
-export const cache = new LazyLayersCache({
-  // Explicit, so the next reader knows the shared tier is off on purpose
-  // rather than forgotten.
-  l2: false,
-
-  // Fallback lifetime for anything that does not set its own.
-  ttlMs: 60 * 1000,
-
-  levels: {
-    // The only two dials L1 has. How many entries it holds, and how long
-    // each one lives.
-    L1: { maxEntries: 10_000, ttlMs: 30 * 1000 },
-  },
-
-  // Remember "this does not exist" briefly, so a missing row is not a free
-  // pass to hammer the database.
-  negativeCache: { ttlMs: 10 * 1000, maxEntries: 5_000 },
-
-  // Give up on a loader that has stopped making progress.
-  timeouts: { softMs: 800, hardMs: 5000 },
-
-  // Serve the last known value while the origin is down.
-  failSafe: { staleTtlMs: 30 * 1000 },
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, type LazyLayersCacheOptions } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -90,7 +60,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 TypeScript users also want the value type in its own file, exactly as the quickstart lays it out.
 
@@ -106,29 +75,6 @@ export interface User {
 ## Reading through it
 
 `getOrSet` is the whole API surface you need. It checks L1 and then runs your loader.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined   // undefined records a negative entry
-  })
-}
-
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-
-  // After the write commits, never before. Until it commits the cached
-  // value is still the truth.
-  await cache.delete(`user:${id}`)
-
-  return updated
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -152,7 +98,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 The loader receives an `AbortSignal` that your `timeouts` actually fire. Pass it to your I/O or the timeout only stops the waiting, not the work.
 
@@ -209,28 +154,6 @@ Plan for encoded payload bytes plus estimated key and metadata overhead and boun
 
 A cache you cannot measure is a cache you cannot tune.
 
-<CodeGroup>
-```js title="src/cache/metrics.js"
-import { cache } from './index.js'
-
-let hits = 0
-let misses = 0
-
-cache.on((event) => {
-  if (event.type === 'hit') hits++
-  if (event.type === 'miss') misses++
-})
-
-setInterval(() => {
-  const total = hits + misses
-  if (total > 0) {
-    console.log(`hit rate ${((hits / total) * 100).toFixed(1)}%`)
-  }
-  hits = 0
-  misses = 0
-}, 60_000)
-```
-
 ```ts title="src/cache/metrics.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -252,7 +175,6 @@ setInterval(() => {
   misses = 0
 }, 60_000)
 ```
-</CodeGroup>
 
 A hit rate below roughly 50% usually means one of three things. `maxEntries` is too small and you are evicting hot keys, the TTL is shorter than your traffic pattern, or the keyspace is genuinely too wide to cache.
 

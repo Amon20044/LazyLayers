@@ -54,21 +54,6 @@ RABBITMQ_URL="amqp://guest:guest@localhost:5672"
 
 RabbitMQ carries the events. Redis still holds the shared values.
 
-<CodeGroup>
-```js title="src/cache/redis.js"
-import Redis from 'ioredis'
-
-export const redis = new Redis(process.env.REDIS_URL, {
-  maxRetriesPerRequest: 2,
-  enableReadyCheck: true,
-  enableOfflineQueue: true,
-})
-
-redis.on('error', (err) => {
-  console.error('[redis]', err.message)
-})
-```
-
 ```ts title="src/cache/redis.ts"
 import Redis from 'ioredis'
 
@@ -82,37 +67,10 @@ redis.on('error', (err: Error) => {
   console.error('[redis]', err.message)
 })
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="The bus">
-
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { RabbitMQEventBus } from 'lazy-layers-cache'
-
-export const bus = new RabbitMQEventBus('lazylayers.invalidate', {
-  url: process.env.RABBITMQ_URL,
-  exchangeType: 'fanout',
-  durable: true,
-  persistent: true,
-  durableInvalidationMode: true,
-  // Required. The queue is asserted durable only when it is named,
-  // so without this you get a transient, broker-named queue.
-  queueName: `lazylayers.${process.env.INSTANCE_ID}`,
-  // Stable per server. An unnamed queue is never durable.
-  queueName: `${process.env.INSTANCE_ID}-cache`,
-  exclusiveQueue: false,
-  autoDeleteQueue: false,
-  // No default. Without it, handlers run as fast as the broker delivers.
-  prefetch: 32,
-  retryQueue: { maxSize: 1000 },
-  logging: { env: 'production' },
-})
-
-await bus.connect()
-```
 
 ```ts title="src/cache/bus.ts"
 import { RabbitMQEventBus } from 'lazy-layers-cache'
@@ -138,34 +96,12 @@ export const bus = new RabbitMQEventBus('lazylayers.invalidate', {
 
 await bus.connect()
 ```
-</CodeGroup>
 
 `connect()` opens the connection, creates a consumer channel and a separate confirm channel for publishing, and asserts the exchange on both. Without `url` it throws, so a missing environment variable fails at startup.
 
 </Step>
 
 <Step title="The cache">
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  levels: {
-    L1: { maxEntries: 10_000, ttlMs: 60 * 1000 },
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-  l2: new RedisStore(redis, { prefix: 'app:cache:', deleteStrategy: 'unlink' }),
-
-  eventBus: bus,
-  // The same identity that names the queue above.
-  source: process.env.INSTANCE_ID,
-  broadcastSetMaxBytes: 32 * 1024,
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -189,30 +125,10 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="Read and invalidate">
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-}
-
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-  await cache.delete(`user:${id}`)
-  return updated
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -232,7 +148,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 </Step>
 
@@ -339,17 +254,6 @@ One queue exists per server, forever, unless something removes it. If your serve
 
 In the management UI, open **Queues**. You should see one queue per server, each bound to your exchange. Stop a server and delete a key elsewhere, and its queue depth rises. Start it again and the depth falls to zero as it drains. Watch the same thing from the application side:
 
-<CodeGroup>
-```js title="src/cache/watch.js"
-import { cache } from './index.js'
-
-cache.on((event) => {
-  if (event.type === 'invalidation:received') {
-    console.log('received', event.eventType, event.eventId)
-  }
-})
-```
-
 ```ts title="src/cache/watch.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -360,7 +264,6 @@ cache.on((event: CacheEvent) => {
   }
 })
 ```
-</CodeGroup>
 
 Queue depth is the metric worth alerting on. A depth that grows and never returns to zero means a server is gone and its queue is not being reaped, or `prefetch` is far lower than your invalidation rate.
 

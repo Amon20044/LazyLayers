@@ -57,24 +57,6 @@ Managed providers usually issue a `rediss://` URL. The extra `s` means TLS, and 
 
 The bus reuses this client, so keep it in its own file.
 
-<CodeGroup>
-```js title="src/cache/redis.js"
-import Redis from 'ioredis'
-
-export const redis = new Redis(process.env.REDIS_URL, {
-  // Fail a command rather than queueing it forever when Redis is unreachable.
-  maxRetriesPerRequest: 2,
-  enableReadyCheck: true,
-  // Commands issued before the socket is ready wait instead of throwing.
-  enableOfflineQueue: true,
-})
-
-redis.on('error', (err) => {
-  // Never rethrow here. LazyLayers already degrades to L1 on its own.
-  console.error('[redis]', err.message)
-})
-```
-
 ```ts title="src/cache/redis.ts"
 import Redis from 'ioredis'
 
@@ -91,27 +73,10 @@ redis.on('error', (err: Error) => {
   console.error('[redis]', err.message)
 })
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="The bus">
-
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { RedisEventBus } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-// The bus duplicates this client internally, because a Redis connection in
-// subscriber mode cannot run normal commands.
-export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
-  retryQueue: { maxSize: 1000 },
-  handlerConcurrency: 16,
-  logging: { env: 'production' },
-})
-
-await bus.connect()
-```
 
 ```ts title="src/cache/bus.ts"
 import { RedisEventBus } from 'lazy-layers-cache'
@@ -127,33 +92,12 @@ export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
 
 await bus.connect()
 ```
-</CodeGroup>
 
 `connect()` pings both the publisher and the duplicated subscriber, so a bad URL or a Redis that is not up yet fails here rather than on your first invalidation.
 
 </Step>
 
 <Step title="The cache">
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  levels: {
-    L1: { maxEntries: 10_000, ttlMs: 60 * 1000 },
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-  l2: new RedisStore(redis, { prefix: 'app:cache:', deleteStrategy: 'unlink' }),
-
-  eventBus: bus,
-  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
-  broadcastSetMaxBytes: 32 * 1024,
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -176,30 +120,10 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="Read and invalidate">
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-}
-
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-  await cache.delete(`user:${id}`)
-  return updated
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -219,7 +143,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 </Step>
 
@@ -283,20 +206,6 @@ redis-cli subscribe lazylayers.invalidate
 
 Or from the cache's own event stream, which is where you find out whether a peer's event actually landed:
 
-<CodeGroup>
-```js title="src/cache/watch.js"
-import { cache } from './index.js'
-
-cache.on((event) => {
-  if (event.type === 'invalidation:received') {
-    console.log('received', event.eventType, event.eventId)
-  }
-  if (event.type === 'event-bus:publish-skipped') {
-    console.warn('breaker open, invalidation dropped', event.eventType, event.state)
-  }
-})
-```
-
 ```ts title="src/cache/watch.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -310,7 +219,6 @@ cache.on((event: CacheEvent) => {
   }
 })
 ```
-</CodeGroup>
 
 Delete a key on one server and the other should log `invalidation:received` within milliseconds. If it does not, check that both use the same channel and that their `source` values differ.
 

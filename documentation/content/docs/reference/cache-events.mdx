@@ -9,18 +9,6 @@ The cache emits a typed event for every decision it makes: which layer served a 
 
 `on` registers a handler and returns a function that removes it.
 
-<CodeGroup>
-```js title="src/cache/metrics.js"
-import { cache } from './index.js'
-
-const off = cache.on((event) => {
-  metrics.increment(`cache.${event.type}`)
-})
-
-// Later, during shutdown.
-off()
-```
-
 ```ts title="src/cache/metrics.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -32,7 +20,6 @@ const off = cache.on((event: CacheEvent) => {
 // Later, during shutdown.
 off()
 ```
-</CodeGroup>
 
 You can also pass handlers at construction with the `events` option, which is the only way to catch events emitted during startup before you would have had a chance to call `on`.
 
@@ -151,25 +138,6 @@ That ordering matters for `invalidation:duplicate`, which is checked before the 
 
 `CacheEvent` is a discriminated union on `type`, so a `switch` gives you the exact payload in each branch and a field that does not exist on that member is a compile error.
 
-<CodeGroup>
-```js title="src/cache/handlers.js"
-export function handle(event) {
-  switch (event.type) {
-    case 'hit':
-      return metrics.increment('cache.hit', { level: event.level })
-    case 'stale:hit':
-      return metrics.increment('cache.stale', { reason: event.reason })
-    case 'loader:timeout':
-      return metrics.increment('cache.loader_timeout', { limit_ms: event.timeoutMs })
-    case 'l2:error':
-      // The key belongs in the log line, never in a metric label.
-      return logger.warn({ operation: event.operation, err: event.error }, 'l2 failed')
-    default:
-      return undefined
-  }
-}
-```
-
 ```ts title="src/cache/handlers.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 
@@ -189,53 +157,10 @@ export function handle(event: CacheEvent): void {
   }
 }
 ```
-</CodeGroup>
 
 ## A hit rate you can trust
 
 Because one read can emit two events, a per-request rate has to count the last layer's miss rather than every miss. With both layers configured, a read that reaches your loader is exactly one `miss` with `level: 'L2'`, and a read that was served is exactly one `hit` at either level.
-
-<CodeGroup>
-```js title="src/cache/hitRate.js"
-import { cache } from './index.js'
-
-// Fixed label sets only. No keys, ever.
-let servedL1 = 0
-let servedL2 = 0
-let reachedLoader = 0
-let shortCircuited = 0
-
-cache.on((event) => {
-  if (event.type === 'hit') {
-    if (event.level === 'L1') servedL1 += 1
-    else servedL2 += 1
-    return
-  }
-
-  if (event.type !== 'miss') return
-
-  // L1 misses are not requests, they are layer transitions. Only the
-  // last layer's miss means the read actually fell through to the loader.
-  if (event.level === 'L2') reachedLoader += 1
-  if (event.level === 'negative') shortCircuited += 1
-})
-
-setInterval(() => {
-  const served = servedL1 + servedL2
-  const reads = served + reachedLoader + shortCircuited
-
-  if (reads > 0) {
-    metrics.gauge('cache.hit_rate', served / reads)
-    metrics.gauge('cache.l1_share', servedL1 / reads)
-    metrics.gauge('cache.negative_share', shortCircuited / reads)
-  }
-
-  servedL1 = 0
-  servedL2 = 0
-  reachedLoader = 0
-  shortCircuited = 0
-}, 60_000)
-```
 
 ```ts title="src/cache/hitRate.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
@@ -278,7 +203,6 @@ setInterval(() => {
   shortCircuited = 0
 }, 60_000)
 ```
-</CodeGroup>
 
 Reading the result: `cache.hit_rate` is what fraction of reads never touched your origin. `cache.l1_share` is what fraction were answered without a network round trip, which is the number that tracks your L1 sizing. A falling `l1_share` with a steady `hit_rate` means `levels.L1.maxEntries` is too small for your working set.
 

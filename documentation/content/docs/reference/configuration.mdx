@@ -6,16 +6,6 @@ seoTitle: "Configuration reference: every option and its default"
 
 `setupCache` is the production entry point for Node.js. It accepts the full `LazyLayersCache` option surface, resolves L1, a configured Redis or Cloudflare KV L2, and an optional event bus, then applies the bounded setup defaults called out below. The subset that also exists on `CacheOptions` can be overridden per call on `getOrSet` or `prewarm`.
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { setupCache } from 'lazy-layers-cache'
-
-export const cache = await setupCache({
-  namespace: 'billing-api',
-  redis: { required: true },
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { setupCache, type SetupCacheOptions } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -27,7 +17,6 @@ const options: SetupCacheOptions<string, User> = {
 
 export const cache = await setupCache<string, User>(options)
 ```
-</CodeGroup>
 
 `new LazyLayersCache(options)` remains the low-level constructor. It never creates external infrastructure. Where its defaults differ from `setupCache`, this page names both.
 
@@ -427,17 +416,6 @@ getCompressionTiers(): readonly CompressionTier[]
 
 `configureCompression` changes the process-wide default for subsequent writes that omit a layer-specific compression policy. `CACHE_COMPRESSION` initializes that default when the serializer is imported. The last `configureCompression` call wins. `getCompressionTiers` reports this process default, not per-layer overrides.
 
-<CodeGroup>
-```js title="src/cache/compression.js"
-import { configureCompression } from 'lazy-layers-cache'
-
-configureCompression([
-  { maxBytes: 256, codec: 'none' },
-  { maxBytes: 4096, codec: 'lz4' },
-  { codec: 'zstd' },
-])
-```
-
 ```ts title="src/cache/compression.ts"
 import { configureCompression } from 'lazy-layers-cache'
 
@@ -447,7 +425,6 @@ configureCompression([
   { codec: 'zstd' },
 ])
 ```
-</CodeGroup>
 
 <ParamField path="CompressionTier.maxBytes" type="number">
   Exclusive upper bound in packed bytes. Bounds must ascend. Only the last tier may omit this field, meaning all remaining sizes. If every tier has a bound, larger payloads remain uncompressed.
@@ -559,19 +536,6 @@ Read [transaction coordination](/docs/reference/transactions) before using the A
 
 `getOrSet` takes a third argument of the same `CacheOptions` shape, so one call can differ from the cache-wide policy.
 
-<CodeGroup>
-```js title="src/reports/annual.js"
-import { cache } from '../cache/index.js'
-import { buildReport } from './build.js'
-
-export function getAnnualReport() {
-  return cache.getOrSet('report:annual', buildReport, {
-    ttlMs: 24 * 60 * 60 * 1000,
-    timeouts: { hardMs: 30_000 },
-  })
-}
-```
-
 ```ts title="src/reports/annual.ts"
 import { cache } from '../cache/index.js'
 import { buildReport } from './build.js'
@@ -584,7 +548,6 @@ export function getAnnualReport(): Promise<Report | undefined> {
   })
 }
 ```
-</CodeGroup>
 
 Overridable per call: `ttlMs`, `levels`, `inflight`, `negativeCache`, `failSafe`, `timeouts` and `distributedLock`.
 

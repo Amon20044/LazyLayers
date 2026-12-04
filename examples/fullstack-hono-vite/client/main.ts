@@ -4,14 +4,52 @@
  * ============================================================================
  */
 
+// Shapes of the JSON the Hono server returns
+interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'developer' | 'designer' | 'analyst';
+  tier: 'starter' | 'pro' | 'enterprise';
+  avatar: string;
+  bio: string;
+}
+
+interface UsersResponse {
+  users: User[];
+  dbQueries: number;
+}
+
+interface UserResponse {
+  user: User;
+  cacheStatus?: string;
+  latencyMs?: number;
+  dbQueries: number;
+}
+
+interface HerdResponse {
+  totalRequests: number;
+  dbQueriesExecuted: number;
+  callersCollapsed: number;
+  averageLatencyMs: number;
+  totalDurationMs: number;
+}
+
+interface StatsResponse {
+  totalDbQueries?: number;
+  overview?: { counters?: { inflightReuse?: number } } | null;
+}
+
+type LogType = 'info' | 'hit' | 'miss' | 'invalidate' | 'herd';
+
 // API Base URL (connects directly to Hono backend on port 3000 with CORS support)
 const API_BASE = (window.location.port === '3000')
   ? ''
   : `${window.location.protocol}//${window.location.hostname || 'localhost'}:3000`;
 
 // State
-let selectedUserId = null;
-let usersList = [];
+let selectedUserId: string | null = null;
+let usersList: User[] = [];
 let localStats = {
   l1Hits: 0,
   misses: 0,
@@ -20,38 +58,48 @@ let localStats = {
 };
 
 // DOM Elements
-const userCardsContainer = document.getElementById('userCardsContainer');
-const inspectorUserName = document.getElementById('inspectorUserName');
-const cacheStatusBadge = document.getElementById('cacheStatusBadge');
-const latencyPill = document.getElementById('latencyPill');
-const speedupLabel = document.getElementById('speedupLabel');
-const latencyBarFill = document.getElementById('latencyBarFill');
-const fetchUserBtn = document.getElementById('fetchUserBtn');
-const updateUserBtn = document.getElementById('updateUserBtn');
-const evictUserBtn = document.getElementById('evictUserBtn');
-const purgeAllCacheBtn = document.getElementById('purgeAllCacheBtn');
-const jsonResponsePreview = document.getElementById('jsonResponsePreview');
+function byId<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing element #${id}`);
+  return el as T;
+}
 
-const statL1Hits = document.getElementById('statL1Hits');
-const statHitRatio = document.getElementById('statHitRatio');
-const hitRatioBadge = document.getElementById('hitRatioBadge');
-const statHerdCollapses = document.getElementById('statHerdCollapses');
-const statDbQueries = document.getElementById('statDbQueries');
+const userCardsContainer = byId('userCardsContainer');
+const inspectorUserName = byId('inspectorUserName');
+const cacheStatusBadge = byId('cacheStatusBadge');
+const latencyPill = byId('latencyPill');
+const speedupLabel = byId('speedupLabel');
+const latencyBarFill = byId('latencyBarFill');
+const fetchUserBtn = byId<HTMLButtonElement>('fetchUserBtn');
+const updateUserBtn = byId<HTMLButtonElement>('updateUserBtn');
+const evictUserBtn = byId<HTMLButtonElement>('evictUserBtn');
+const purgeAllCacheBtn = byId<HTMLButtonElement>('purgeAllCacheBtn');
+const jsonResponsePreview = byId('jsonResponsePreview');
 
-const launchHerdBtn = document.getElementById('launchHerdBtn');
-const herdTargetUser = document.getElementById('herdTargetUser');
-const herdResultsPanel = document.getElementById('herdResultsPanel');
-const herdTotal = document.getElementById('herdTotal');
-const herdDbQueries = document.getElementById('herdDbQueries');
-const herdCollapsed = document.getElementById('herdCollapsed');
-const herdAvgLatency = document.getElementById('herdAvgLatency');
-const herdVerdict = document.getElementById('herdVerdict');
+const statL1Hits = byId('statL1Hits');
+const statHitRatio = byId('statHitRatio');
+const hitRatioBadge = byId('hitRatioBadge');
+const statHerdCollapses = byId('statHerdCollapses');
+const statDbQueries = byId('statDbQueries');
 
-const terminalLogBody = document.getElementById('terminalLogBody');
-const clearLogBtn = document.getElementById('clearLogBtn');
+const launchHerdBtn = byId<HTMLButtonElement>('launchHerdBtn');
+const herdTargetUser = byId<HTMLSelectElement>('herdTargetUser');
+const herdResultsPanel = byId('herdResultsPanel');
+const herdTotal = byId('herdTotal');
+const herdDbQueries = byId('herdDbQueries');
+const herdCollapsed = byId('herdCollapsed');
+const herdAvgLatency = byId('herdAvgLatency');
+const herdVerdict = byId('herdVerdict');
+
+const terminalLogBody = byId('terminalLogBody');
+const clearLogBtn = byId<HTMLButtonElement>('clearLogBtn');
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 // Helper: Append formatted log line to in-browser terminal
-function log(msg, type = 'info') {
+function log(msg: string, type: LogType = 'info'): void {
   const time = new Date().toISOString().split('T')[1].slice(0, 8);
   const el = document.createElement('div');
   el.className = `log-line ${type}`;
@@ -61,11 +109,11 @@ function log(msg, type = 'info') {
 }
 
 // 1. Fetch Users List on Mount
-async function loadUsers() {
+async function loadUsers(): Promise<void> {
   try {
     const res = await fetch(`${API_BASE}/api/users`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data: UsersResponse = await res.json();
     usersList = data.users;
     localStats.dbQueries = data.dbQueries;
 
@@ -74,12 +122,12 @@ async function loadUsers() {
       selectUser(usersList[0].id);
     }
   } catch (err) {
-    log(`Failed to connect to backend: ${err.message}`, 'invalidate');
+    log(`Failed to connect to backend: ${errorMessage(err)}`, 'invalidate');
   }
 }
 
 // 2. Render User Selection Cards
-function renderUserCards() {
+function renderUserCards(): void {
   userCardsContainer.innerHTML = '';
   usersList.forEach((user) => {
     const card = document.createElement('div');
@@ -98,13 +146,13 @@ function renderUserCards() {
 }
 
 // 3. Select a User
-function selectUser(id) {
+function selectUser(id: string): void {
   selectedUserId = id;
   const user = usersList.find((u) => u.id === id);
   if (!user) return;
 
   document.querySelectorAll('.user-select-card').forEach((c) => {
-    c.classList.toggle('active', c.dataset.id === id);
+    c.classList.toggle('active', (c as HTMLElement).dataset.id === id);
   });
 
   inspectorUserName.textContent = `${user.name} (${user.id})`;
@@ -118,7 +166,7 @@ function selectUser(id) {
 }
 
 // 4. Fetch User with Cache-Aside
-async function fetchUser() {
+async function fetchUser(): Promise<void> {
   if (!selectedUserId) return;
 
   fetchUserBtn.disabled = true;
@@ -127,7 +175,7 @@ async function fetchUser() {
   try {
     const res = await fetch(`${API_BASE}/api/users/${selectedUserId}`);
     const clientLatency = (performance.now() - t0).toFixed(2);
-    const data = await res.json();
+    const data: UserResponse = await res.json();
 
     const cacheStatus = data.cacheStatus || res.headers.get('X-Cache-Status') || 'MISS-DB';
     const serverLatency = data.latencyMs || clientLatency;
@@ -167,19 +215,19 @@ async function fetchUser() {
     // Render JSON Preview
     jsonResponsePreview.textContent = JSON.stringify(data.user, null, 2);
   } catch (err) {
-    log(`Fetch error: ${err.message}`, 'invalidate');
+    log(`Fetch error: ${errorMessage(err)}`, 'invalidate');
   } finally {
     fetchUserBtn.disabled = false;
   }
 }
 
 // 5. Mutate & Invalidate User
-async function updateUser() {
+async function updateUser(): Promise<void> {
   if (!selectedUserId) return;
   const user = usersList.find((u) => u.id === selectedUserId);
   if (!user) return;
 
-  const tiers = ['starter', 'pro', 'enterprise'];
+  const tiers: User['tier'][] = ['starter', 'pro', 'enterprise'];
   const nextTier = tiers[(tiers.indexOf(user.tier) + 1) % tiers.length];
 
   updateUserBtn.disabled = true;
@@ -193,7 +241,7 @@ async function updateUser() {
       }),
     });
 
-    const data = await res.json();
+    const data: UserResponse = await res.json();
     user.tier = nextTier;
     user.bio = data.user.bio;
     renderUserCards();
@@ -205,14 +253,14 @@ async function updateUser() {
     log(`[INVALIDATION] Mutated ${selectedUserId} tier to '${nextTier}' & purged cache`, 'invalidate');
     jsonResponsePreview.textContent = JSON.stringify(data.user, null, 2);
   } catch (err) {
-    log(`Update error: ${err.message}`, 'invalidate');
+    log(`Update error: ${errorMessage(err)}`, 'invalidate');
   } finally {
     updateUserBtn.disabled = false;
   }
 }
 
 // 6. Evict Key
-async function evictUser() {
+async function evictUser(): Promise<void> {
   if (!selectedUserId) return;
   evictUserBtn.disabled = true;
 
@@ -225,14 +273,14 @@ async function evictUser() {
     log(`[EVICTED] Purged key for ${selectedUserId}`, 'invalidate');
     jsonResponsePreview.textContent = `// Key '${selectedUserId}' evicted from L1 & L2 cache`;
   } catch (err) {
-    log(`Evict error: ${err.message}`, 'invalidate');
+    log(`Evict error: ${errorMessage(err)}`, 'invalidate');
   } finally {
     evictUserBtn.disabled = false;
   }
 }
 
 // 7. Purge All Cache
-async function purgeAll() {
+async function purgeAll(): Promise<void> {
   purgeAllCacheBtn.disabled = true;
   try {
     await fetch(`${API_BASE}/api/cache/purge`, { method: 'POST' });
@@ -243,14 +291,14 @@ async function purgeAll() {
     log(`[PURGE] Wiped all keys across L1 in-memory and L2 Redis`, 'invalidate');
     jsonResponsePreview.textContent = `// All keys wiped across L1 & L2. Next reads will hit DB.`;
   } catch (err) {
-    log(`Purge error: ${err.message}`, 'invalidate');
+    log(`Purge error: ${errorMessage(err)}`, 'invalidate');
   } finally {
     purgeAllCacheBtn.disabled = false;
   }
 }
 
 // 8. Launch 50-Request Stampede Simulation
-async function launchHerd() {
+async function launchHerd(): Promise<void> {
   launchHerdBtn.disabled = true;
   const targetId = herdTargetUser.value;
 
@@ -263,12 +311,12 @@ async function launchHerd() {
       body: JSON.stringify({ userId: targetId }),
     });
 
-    const data = await res.json();
+    const data: HerdResponse = await res.json();
 
     herdResultsPanel.style.display = 'block';
-    herdTotal.textContent = data.totalRequests;
-    herdDbQueries.textContent = data.dbQueriesExecuted;
-    herdCollapsed.textContent = data.callersCollapsed;
+    herdTotal.textContent = String(data.totalRequests);
+    herdDbQueries.textContent = String(data.dbQueriesExecuted);
+    herdCollapsed.textContent = String(data.callersCollapsed);
     herdAvgLatency.textContent = `${data.averageLatencyMs}ms`;
 
     herdVerdict.innerHTML = `
@@ -283,14 +331,14 @@ async function launchHerd() {
     log(`[HERD SUCCESS] 50 callers resolved in ${data.totalDurationMs}ms (${data.callersCollapsed} coalesced!)`, 'hit');
     updateStatsDisplay();
   } catch (err) {
-    log(`Herd simulator error: ${err.message}`, 'invalidate');
+    log(`Herd simulator error: ${errorMessage(err)}`, 'invalidate');
   } finally {
     launchHerdBtn.disabled = false;
   }
 }
 
 // 9. Update Metrics Display
-function updateStatsDisplay() {
+function updateStatsDisplay(): void {
   statL1Hits.textContent = localStats.l1Hits.toLocaleString();
   statHerdCollapses.textContent = localStats.herdCollapses.toLocaleString();
   statDbQueries.textContent = localStats.dbQueries.toLocaleString();
@@ -306,17 +354,17 @@ function updateStatsDisplay() {
 }
 
 // 10. Poll Backend Overview Stats periodically
-async function pollBackendStats() {
+async function pollBackendStats(): Promise<void> {
   try {
     const res = await fetch(`${API_BASE}/api/cache/stats`);
     if (!res.ok) return;
-    const data = await res.json();
+    const data: StatsResponse = await res.json();
 
     if (data.totalDbQueries !== undefined) {
       localStats.dbQueries = data.totalDbQueries;
     }
 
-    if (data.overview && data.overview.counters) {
+    if (data.overview?.counters) {
       localStats.herdCollapses = Math.max(localStats.herdCollapses, data.overview.counters.inflightReuse || 0);
     }
 

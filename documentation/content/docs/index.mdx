@@ -15,21 +15,31 @@ faq:
     a: "It has more than 950 automated tests, including tests against a real Redis, and BENCHMARKS.md records a fleet of six servers under real faults: a 4 s Redis freeze, Sentinel and Cluster failovers and a crashed lease holder, with no errors except 13 lock timeouts during the Cluster failover. Known limits, such as the stale-read window while a failover is in progress, are written down there too."
 ---
 
-**lazy-layers-cache** (LazyLayers) is an open-source multi-layer cache for Node.js and Cloudflare Workers. You stack cache layers nearest first (process memory, a larger memory tier, Redis, Cloudflare KV, a Durable Object tier or a store you write), read through all of them with one `getOrSet` call, and the cache keeps every server's copy correct after a write. It is MIT-licensed, written in TypeScript, and has one runtime dependency.
+With lazy-layers-cache you only need `getOrSet(key, () => load())`. Behind that one call the cache reads through your layers nearest first, batches Redis work, shares one load between concurrent callers and, with Redis, between servers, keeps answering when a layer fails, evicts by byte budget, and invalidates by key, pattern or tag across the fleet. **lazy-layers-cache** (LazyLayers) is an open-source multi-layer cache for Node.js and Cloudflare Workers: MIT-licensed, written in TypeScript, with one runtime dependency.
 
-```js
+```ts
+import { Redis } from 'ioredis'
 import { createCache, memory, redisLayer } from 'lazy-layers-cache'
 
-const cache = createCache({
+interface User {
+  id: string
+  name: string
+}
+
+const redis = new Redis(process.env.REDIS_URL!)
+
+const cache = createCache<string, User>({
   layers: [
-    memory({ maxEntries: 10_000 }),                      // this process, no decode
-    memory({ name: 'warm', maxMemory: '256MB' }),        // larger, compact bytes
+    memory({ maxEntries: 10_000 }),                              // this process, no decode
+    memory({ name: 'warm', maxMemory: '256MB' }),                // larger, compact bytes
     redisLayer({ client: redis, limits: { deadline: '50ms' } }), // shared by every server
   ],
 })
 
 const user = await cache.getOrSet(`user:${id}`, () => db.users.find(id))
 ```
+
+After a write, `cache.invalidateByPattern('tenant:42:*')` drops every matching key from every layer and, with an event bus, from every server's memory. In a recorded run on 500 keys it took 8 Redis script calls instead of 500, and 1.9 ms instead of 36.3 ms ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md)).
 
 <Note>
   These docs describe **lazy-layers-cache 9.0.0**. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy. Read the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md) and the [migration guide](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md) before upgrading.

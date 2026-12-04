@@ -35,42 +35,6 @@ npm install @nats-io/transport-node @nats-io/jetstream
 
 ## Set it up
 
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { NatsEventBus } from 'lazy-layers-cache'
-
-export const bus = new NatsEventBus({
-  mode: 'jetstream',
-  connectionOptions: { servers: process.env.NATS_URL },
-  subject: 'lazylayers.invalidate',
-
-  jetstream: {
-    stream: 'LAZYLAYERS',
-
-    // Unique per server. See the warning below, this one matters.
-    durableName: process.env.INSTANCE_ID,
-
-    // 'file' survives a broker restart. 'memory' does not.
-    storage: 'file',
-
-    // An invalidation older than this is not worth replaying, because the
-    // value it refers to has already expired everywhere.
-    maxAgeMs: 60 * 60 * 1000,
-    maxMsgs: 100_000,
-
-    // How long the broker waits for an ack before redelivering.
-    ackWaitMs: 5000,
-    maxDeliver: 3,
-
-    // Create the stream and consumer at startup if they do not exist.
-    ensureStream: true,
-    ensureConsumer: true,
-  },
-})
-
-await bus.connect()
-```
-
 ```ts title="src/cache/bus.ts"
 import { NatsEventBus } from 'lazy-layers-cache'
 
@@ -105,7 +69,6 @@ export const bus = new NatsEventBus({
 
 await bus.connect()
 ```
-</CodeGroup>
 
 <Warning>
   **`durableName` must be unique per server.** A durable consumer is a queue group. Two servers sharing one name split the stream between them, so each invalidation is delivered to exactly one of them and the other keeps serving a stale value.
@@ -120,25 +83,6 @@ await bus.connect()
 ## Wire it into the cache
 
 Identical to every other transport, which is the point of the interface.
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  levels: {
-    L1: { maxEntries: 10_000, ttlMs: 60 * 1000 },
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-  l2: new RedisStore(redis, { prefix: 'app:cache:', deleteStrategy: 'unlink' }),
-  eventBus: bus,
-  source: process.env.INSTANCE_ID,
-  broadcastSetMaxBytes: 32 * 1024,
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -160,11 +104,10 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 Reads and invalidations look the same as everywhere else:
 
-```js
+```ts
 const user = await cache.getOrSet(`user:${id}`, () => db.users.findById(id))
 await cache.delete(`user:${id}`)
 ```
@@ -173,7 +116,7 @@ await cache.delete(`user:${id}`)
 
 If NATS is already in your process, hand the connection over instead of opening a second one. LazyLayers will not close a connection it did not create.
 
-```js
+```ts
 import { connect } from '@nats-io/transport-node'
 import { NatsEventBus } from 'lazy-layers-cache'
 

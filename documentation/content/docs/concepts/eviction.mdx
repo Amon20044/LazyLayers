@@ -20,7 +20,7 @@ The built-in L1 has two independent choices: which entry leaves when it needs ro
 
 ## Eviction policies
 
-```js
+```ts
 const cache = createCache({
   levels: { L1: { maxEntries: 50_000 } }, // S3-FIFO by default
 })
@@ -84,7 +84,7 @@ registerEvictionPolicy('my-policy', myPolicy)
 
 Check it with the conformance kit:
 
-```js
+```ts
 import { test } from 'node:test'
 import { evictionPolicyConformance } from 'lazy-layers-cache/testing'
 
@@ -101,7 +101,7 @@ for (const check of evictionPolicyConformance(myPolicy)) test(check.name, check.
 | Callers can affect each other | no | yes, if they modify the value |
 | Byte accounting | exact | the object's heap size, from a model of V8's layout (`sizeOf: 'encoded'` for the exact encoded size) |
 
-```js
+```ts
 const cache = createCache({
   levels: { L1: { valueMode: 'reference' } },
 })
@@ -141,7 +141,7 @@ Some mistakes are caught for you:
 
 Two limits, two jobs. `maxMemory` is what the cache may hold. `maxProcessMemory` is what the whole process should stay under, whatever is using the memory: as RSS nears it, the cache gives memory back. It defaults to effective memory, so a process nearing its container limit always makes the cache shrink, with nothing configured. Set it lower to leave headroom:
 
-```js
+```ts
 const cache = createCache({
   levels: {
     L1: {

@@ -72,16 +72,6 @@ Every event also carries `id`, `source` and `ts`. The `id` is what event dedupe 
 
 Read it from the environment and include the worker identity.
 
-<CodeGroup>
-```js title="src/cache/source.js"
-import cluster from 'node:cluster'
-
-const host = process.env.INSTANCE_ID ?? process.env.HOSTNAME ?? 'local'
-const worker = cluster.worker?.id ?? process.pid
-
-export const source = `${host}-w${worker}`
-```
-
 ```ts title="src/cache/source.ts"
 import cluster from 'node:cluster'
 
@@ -90,7 +80,6 @@ const worker = cluster.worker?.id ?? process.pid
 
 export const source: string = `${host}-w${worker}`
 ```
-</CodeGroup>
 
 Leave `source` unset and the cache generates a random identifier for the process. Self-filtering still works, but the value changes on every restart, which makes it useless for naming a durable queue or a JetStream consumer and hard to follow in logs.
 
@@ -298,31 +287,6 @@ Every bus needs `await bus.connect()` before use.
 
 The bus and the identity go in as two options. Nothing else about the configuration depends on which transport you picked.
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-import { source } from './source.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  levels: {
-    L1: { maxEntries: 10_000, ttlMs: 60 * 1000 },
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-  l2: new RedisStore(redis, { prefix: 'app:cache:', deleteStrategy: 'unlink' }),
-
-  eventBus: bus,
-  // Identifies this server so it can ignore its own broadcasts.
-  source,
-
-  // A value larger than this invalidates peers instead of priming them. There
-  // is no default, so without this a 5 MB value goes to every server.
-  broadcastSetMaxBytes: 32 * 1024,
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -349,33 +313,8 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 From here the bus is invisible. `getOrSet` primes your peers, and `delete` invalidates them.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-  // The resolved value is published as a `set` event. Every peer writes it into
-  // its own L1, so nobody else pays for this query.
-}
-
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-
-  // Publishes a `del` event after the write commits, not before.
-  await cache.delete(`user:${id}`)
-
-  return updated
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -400,26 +339,10 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 ## Check the bus before you serve traffic
 
 A bus that never connected fails quietly. The cache keeps answering from its own L1 and simply never hears about anyone else's writes, so you get stale data rather than an error. Every bus exposes `healthCheck()`, which returns a result object instead of throwing.
-
-<CodeGroup>
-```js title="src/server.js"
-import { bus } from './cache/bus.js'
-import { app } from './app.js'
-
-const health = await bus.healthCheck()
-
-if (!health.ok) {
-  console.error('[cache] event bus unhealthy', health)
-  process.exit(1)
-}
-
-app.listen(3000)
-```
 
 ```ts title="src/server.ts"
 import { bus } from './cache/bus.js'
@@ -434,7 +357,6 @@ if (!health.ok) {
 
 app.listen(3000)
 ```
-</CodeGroup>
 
 The check connects, and on the transports that need it asserts the exchange or creates the stream and consumer. A wrong URL, missing credentials, a JetStream mode with no `durableName`, or a broker that is not up yet all surface here. Exiting before `listen` turns a configuration mistake into a failed startup your orchestrator can retry or roll back.
 

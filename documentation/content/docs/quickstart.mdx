@@ -10,7 +10,7 @@ howto:
     - name: "Install the package"
       text: "Run npm install lazy-layers-cache. Add ioredis when you connect Redis."
     - name: "Run your first cached read"
-      text: "Create a cache with setupCache({ namespace: 'demo', redis: false }) and call getOrSet twice with the same key: the loader runs once."
+      text: "Create a cache with setupCache<string, User>({ redis: false }) and call getOrSet twice with the same key: the loader runs once."
     - name: "Share values across instances"
       text: "Set REDIS_URL and create one cache per process with setupCache({ namespace: 'users-api', redis: { required: true } }), which adds Redis L2 and Redis Pub/Sub."
     - name: "Connect your database reads and writes"
@@ -24,7 +24,7 @@ faq:
     a: "Yes. `setupCache({ namespace, redis: false })` runs an in-memory L1 only. Switching to `redis: { required: true }` adds Redis L2 and Redis Pub/Sub without changing the code that calls `getOrSet` and `invalidate`."
 ---
 
-To cache with Redis and an in-memory L1 in Node.js, install `lazy-layers-cache`, create one cache per process with `setupCache({ namespace, redis: { required: true } })`, read through it with `getOrSet(key, loader)`, and call `invalidate(key)` after each committed database write. This page builds that up in five steps, starting from an in-memory example that needs no database or Redis. You need Node.js 22 or later.
+You only need `getOrSet(key, () => load())`: the cache calls your loader on a miss and answers every later read from memory. To cache with Redis and an in-memory L1 in Node.js, install `lazy-layers-cache`, create one cache per process with `setupCache({ namespace, redis: { required: true } })`, read through it with `getOrSet(key, loader)`, and call `invalidate(key)` after each committed database write. This page builds that up in five steps, starting from an in-memory example that needs no database or Redis. You need Node.js 22 or later, and 22.18 or later to run a `.ts` file with `node` directly.
 
 <Steps>
 <Step title="Install the package">
@@ -36,23 +36,28 @@ npm install lazy-layers-cache
 </Step>
 <Step title="Run your first cached read">
 
-Save this file and run `node cache-demo.mjs`.
+Save this file and run `node cache-demo.ts` (Node.js 22.18 or later runs TypeScript directly) or `npx tsx cache-demo.ts`.
 
-```js title="cache-demo.mjs"
+```ts title="cache-demo.ts"
 import { setupCache } from 'lazy-layers-cache'
 
-const cache = await setupCache({ namespace: 'demo', redis: false })
+interface User {
+  id: string
+  name: string
+}
+
+const cache = await setupCache<string, User>({ redis: false })
 let loaderCalls = 0
 
 try {
-  const loadUser = async () => {
+  const loadUser = async (): Promise<User> => {
     loaderCalls++
     return { id: '42', name: 'Ada' }
   }
 
   await cache.getOrSet('user:42', loadUser)
   const user = await cache.getOrSet('user:42', loadUser)
-  console.log(user.name, loaderCalls) // Ada 1
+  console.log(user?.name, loaderCalls) // Ada 1
 
   await cache.invalidate('user:42')
   await cache.getOrSet('user:42', loadUser)
@@ -75,16 +80,6 @@ npm install ioredis
 
 Set `REDIS_URL` to your Redis 6+ service. Create one cache per application process:
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { setupCache } from 'lazy-layers-cache'
-
-export const cache = await setupCache({
-  namespace: 'users-api',
-  redis: { required: true },
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { setupCache } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -94,9 +89,8 @@ export const cache = await setupCache<string, User>({
   redis: { required: true },
 })
 ```
-</CodeGroup>
 
-For the TypeScript example, define the value your application reads:
+Define the value your application reads:
 
 ```ts title="src/types/user.ts"
 export interface User {
@@ -110,26 +104,7 @@ Use the same namespace and Redis service for instances that share values. Setup 
 </Step>
 <Step title="Connect your database reads and writes">
 
-The following repository assumes you provide `src/db.js`. Adapt the database calls to your client. Return `undefined` for a missing record, and pass the abort signal when your client supports cancellation.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const user = await db.users.findById(id, { signal })
-    return user ?? undefined
-  })
-}
-
-export async function updateUser(id, patch) {
-  const user = await db.users.update(id, patch)
-  await cache.invalidate(`user:${id}`)
-  return user
-}
-```
+The following repository assumes you provide `src/db.ts`. Adapt the database calls to your client. Return `undefined` for a missing record, and pass the abort signal when your client supports cancellation.
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -149,7 +124,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return user
 }
 ```
-</CodeGroup>
 
 Commit the database write before invalidating. Invalidation clears cached state and publishes a delete event to peers. Event delivery is asynchronous, so it does not make the database write and every cached read atomic.
 
@@ -158,7 +132,7 @@ Commit the database write before invalidating. Invalidation clears cached state 
 
 After your server stops accepting requests and drains active work, call:
 
-```js title="Application shutdown"
+```ts title="Application shutdown"
 await cache.close()
 ```
 

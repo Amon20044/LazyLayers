@@ -93,16 +93,6 @@ class LazyLayersCache<K extends CacheKey = string, V = unknown> extends HybridCa
 
 `K` is the key type and must extend `CacheKey`, which is `string | number`. `V` is the value type. Both default to `string` and `unknown`, so an unparameterised cache hands you `unknown` back and you cast at every call site. Name the types once at construction and every method is typed from there.
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, createCache } from 'lazy-layers-cache'
-
-export const cache = new LazyLayersCache({ ttlMs: 5 * 60 * 1000 })
-
-// Identical object, built by the factory helper.
-export const same = createCache({ ttlMs: 5 * 60 * 1000 })
-```
-
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, createCache } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -112,7 +102,6 @@ export const cache = new LazyLayersCache<string, User>({ ttlMs: 5 * 60 * 1000 })
 // Identical object, built by the factory helper.
 export const same = createCache<string, User>({ ttlMs: 5 * 60 * 1000 })
 ```
-</CodeGroup>
 
 ### createCache
 
@@ -130,72 +119,70 @@ function createCache<K extends CacheKey = string, V = unknown>(
 
 ### getOrSet
 
+`getOrSet` returns the cached value for a key, or runs your loader once to produce it, stores the result in every layer, and tells your other servers. Most application code needs only this method.
+
 ```ts
 getOrSet(key: K, loader: CacheLoader<V>, options?: CacheOptions): Promise<V | undefined>
 ```
 
-The read-through path, and the method to reach for in almost all code. It checks L1, then L2, then runs your loader, then writes the result everywhere it belongs and broadcasts it to your other servers.
+`V` is fixed when you create the cache (`setupCache<string, User>()`), so `getOrSet` has no per-call generic.
 
 <ParamField path="key" type="K" required>
   The cache key. A `string` or `number`.
 </ParamField>
 
-<ParamField path="loader" type="(context?: { signal: AbortSignal }) => Promise<V | undefined>" required>
-  Runs only on a miss. Receives an `AbortSignal` that fires on loader timeout or detected distributed lock loss, so pass it into your I/O. Returning `undefined` records a negative entry instead of caching a value.
+<ParamField path="loader" type="CacheLoader<V>" required>
+  `(context?: { signal: AbortSignal }) => Promise<V | undefined>`. Runs only on a miss. The `signal` aborts on loader timeout or detected lease loss, so pass it into your I/O. `getOrSet` always supplies the context, but the type marks it optional, so read it as `context?.signal`. Returning `undefined` records a negative entry (10 seconds by default) instead of caching a value, unless the call carries `tags`.
 </ParamField>
 
 <ParamField path="options" type="CacheOptions">
-  Per-call overrides for `ttlMs`, `levels`, `inflight`, `originLoad`, `negativeCache`, `failSafe`, `timeouts`, `distributedLock`, `ttlJitter`, `staleWhileRevalidate` and `earlyRefresh`, plus `tags`, the tags to store the value under for [`invalidateTags`](#invalidatetags). Falls back to the constructor options for anything you leave out.
+  Per-call overrides for `ttlMs`, `levels`, `inflight`, `originLoad`, `negativeCache`, `failSafe`, `timeouts`, `distributedLock`, `ttlJitter`, `staleWhileRevalidate` and `earlyRefresh`, plus `tags`, the tags to store the value under for [`invalidateTags`](#invalidatetags). Anything you leave out falls back to the constructor options.
 </ParamField>
 
-Returns the cached or freshly loaded value. It returns `undefined` when the loader resolves `undefined` and no stale copy is available, and short-circuits to `undefined` without calling the loader at all while a negative entry for that key is live.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-}
-```
+Returns the cached or freshly loaded value. It returns `undefined` when the loader resolves `undefined` and no stale copy is available. While a negative entry for the key is live, it returns `undefined` without calling the loader.
 
 ```ts title="src/users/repository.ts"
-import { cache } from '../cache/index.js'
+import { cache } from '../cache/index.js' // LazyLayersCache<string, User>
 import type { User } from '../types/user.js'
 import { db } from '../db.js'
 
-export async function getUser(id: string): Promise<User | undefined> {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
+export async function getUser(id: number): Promise<User | undefined> {
+  return cache.getOrSet(
+    `user:${id}`,
+    async (context) => {
+      const row = await db.users.findById(id, { signal: context?.signal })
+      return row ?? undefined
+    },
+    { ttlMs: 60_000 },
+  )
 }
 ```
-</CodeGroup>
 
-What happens on a miss, in order:
+#### What happens inside getOrSet
+
+On a miss, in order:
 
 <Steps>
   <Step title="Dedupe">
-    A built-in L1 hit returns without awaiting. On a miss, concurrent callers for the same key join the in-flight promise, which is registered before the L2 read, so the L2 read and the loader body run once per process. If `inflight.maxEntries` is already full the call runs unregistered and emits `inflight:bypass`.
+    A built-in L1 hit returns without awaiting. On a miss, concurrent callers for the same key join the in-flight promise, which is registered before the L2 read, so the L2 read and the loader body run once per process. If `inflight.maxEntries` is already full, the call runs unregistered and emits `inflight:bypass`.
   </Step>
-  <Step title="Coordinate across instances">
-    Redis L2 automatically locks cold and expired keys and renews active leases. With RedisStore's v2 key layout, the L2 read takes the lease in the same script when the key is empty, so a miss costs two Redis round trips: that read, and one that publishes the value and releases the lease. Waiters are woken by the event bus when the load finishes, or poll without one, and return the shared value or take over a released lease.
+  <Step title="Coordinate across servers">
+    Redis L2 locks cold and expired keys with a lease and renews active leases. With RedisStore's v2 key layout, the L2 read takes the lease in the same script when the key is empty, so a miss costs two Redis round trips: that read, and one that publishes the value and releases the lease. Waiters are woken by the event bus when the load finishes, or poll without one, and return the shared value or take over a released lease. Without a Redis L2, this step is skipped.
   </Step>
-  <Step title="Load">
-    The loader runs under your `timeouts` with an `AbortSignal`. A failure serves the stale copy when fail-safe is on and one exists, and rethrows otherwise.
+  <Step title="Load with a timeout and a signal">
+    The loader waits for an origin-load slot (32 concurrent loads and 1,024 queued by default), then runs under your `timeouts` with an `AbortSignal`. The hard timeout is 10 seconds. A soft timeout applies only when you set `softMs` and a stale copy exists.
   </Step>
-  <Step title="Store">
-    The value is written to L1 and L2, and any negative entry for the key is cleared. The built-in L1 keeps a fail-safe snapshot when the value later expires or is evicted by the entry limit.
+  <Step title="Store in every layer">
+    The value is written to L1 and L2, and any negative entry for the key is cleared. The built-in L1 keeps a fail-safe snapshot for when the value later expires or is evicted by the entry limit.
   </Step>
-  <Step title="Broadcast">
+  <Step title="Broadcast to peers">
     With an event bus configured, an untagged value is published as a `set` event. Every peer writes it into its own L1, so their first read of that key is already a local hit. One server pays for the query. Tagged values are not broadcast; peers read them from L2.
   </Step>
 </Steps>
+
+**Batching.** The lease read and the publish are single-key scripts, because each carries its own lease token. The Redis work around them is batched: on `RedisStore` with the v2 layout on standalone Redis or Sentinel, calls issued in the same tick go out as one Lua script per 64 keys. That covers concurrent `get` reads, `getMany`, `setMany`, `deleteMany`, the reads and writes of `getOrSetMany`, and pattern invalidation. On Redis Cluster each call runs its own script. See [batch scripts](/docs/guides/redis-lua-scripts).
+
+**Fail-safe.** If the loader throws or times out, `getOrSet` returns the stale copy when fail-safe is on (the default) and one exists, and rethrows otherwise. L2 failures degrade instead of throwing: a failing or breaker-open L2 reads as a miss, and a Redis failure before any contention is seen falls through to the loader.
 
 <Note>
   The broadcast is the reason `getOrSet` earns its place over a manual read-then-write. Only a `getOrSet` loader result is published. See [the difference between getOrSet, get and set](#choosing-between-getorset-get-and-set).
@@ -205,7 +192,7 @@ What happens on a miss, in order:
   `setupCache` sets `broadcastSetMaxBytes` to 32 KB. The low-level constructor has no ceiling. Values over the ceiling are still stored locally and in L2, and the skip emits `set:broadcast-skipped` with `reason: 'max-bytes'`.
 </Warning>
 
-With Redis L2, a contention deadline returns eligible stale data or throws the exported `DistributedLockTimeoutError` (`code: 'DISTRIBUTED_LOCK_TIMEOUT'`, `key`, `waitTimeoutMs`). Detected lease loss aborts the loader signal and throws `DistributedLockLostError` (`code: 'DISTRIBUTED_LOCK_LOST'`, `key`) unless eligible stale data can be served. No lock settings are required. See [stampede protection](/docs/guides/stampede-protection) for the automatic wait budget and failure limits.
+With Redis L2, a contention deadline returns eligible stale data or throws the exported `DistributedLockTimeoutError` (`code: 'DISTRIBUTED_LOCK_TIMEOUT'`, `key`, `waitTimeoutMs`). Detected lease loss aborts the loader signal and throws `DistributedLockLostError` (`code: 'DISTRIBUTED_LOCK_LOST'`, `key`) unless eligible stale data can be served. When the origin-load queue is full or a wait in it times out, the call throws `OriginLoadOverloadError` unless eligible stale data can be served. No lock settings are required. See [stampede protection](/docs/guides/stampede-protection) for the automatic wait budget and failure limits.
 
 ### prewarm
 
@@ -215,10 +202,11 @@ prewarm(key: K, loader: CacheLoader<V>, options?: CacheOptions): Promise<V | und
 
 The explicit warm-up name for the full `getOrSet` path. It checks existing layers first, runs one protected loader on a miss, stores the result, and primes peer L1 caches. Use it from deploy hooks, schedulers, or background jobs.
 
-```js title="src/jobs/prewarm.js"
-await cache.prewarm('plans:active', ({ signal }) =>
-  db.plans.findActive({ signal }),
-)
+```ts title="src/jobs/prewarm.ts"
+import { cache } from '../cache/index.js'
+import { db } from '../db.js'
+
+await cache.prewarm('plans:active', ({ signal }) => db.plans.findActive({ signal }))
 ```
 
 ### get
@@ -237,17 +225,6 @@ Checks the negative cache, then L1, then L2. A value found in L2 is written into
 
 `get` never runs a loader, never dedupes, and never publishes anything.
 
-<CodeGroup>
-```js title="src/users/warm-path.js"
-import { cache } from '../cache/index.js'
-
-const cached = await cache.get(`user:${id}`)
-
-if (cached === undefined) {
-  // Nothing was loaded. You now own the miss.
-}
-```
-
 ```ts title="src/users/warm-path.ts"
 import { cache } from '../cache/index.js'
 
@@ -257,7 +234,6 @@ if (cached === undefined) {
   // Nothing was loaded. You now own the miss.
 }
 ```
-</CodeGroup>
 
 ### set
 
@@ -285,14 +261,6 @@ Writes to L1 and to L2, remembers the value as the stale copy when fail-safe is 
   `set` writes to L1 and L2 but does **not** publish to the event bus. Only a `getOrSet` loader result is broadcast. Every peer keeps whatever its own L1 already holds until that entry expires or you `delete` the key, so a plain `set` will not prime peers and can leave them serving the old value for a full L1 TTL.
 </Warning>
 
-<CodeGroup>
-```js title="src/users/import.js"
-import { cache } from '../cache/index.js'
-
-// Seeding a value you computed elsewhere. Local layers only.
-await cache.set(`user:${user.id}`, user, { ttlMs: 30 * 1000 })
-```
-
 ```ts title="src/users/import.ts"
 import { cache } from '../cache/index.js'
 import type { User } from '../types/user.js'
@@ -300,7 +268,6 @@ import type { User } from '../types/user.js'
 // Seeding a value you computed elsewhere. Local layers only.
 await cache.set(`user:${user.id}`, user, { ttlMs: 30 * 1000 })
 ```
-</CodeGroup>
 
 ### Choosing between getOrSet, get and set
 
@@ -324,7 +291,7 @@ peekLocal(key: K): V | undefined
 
 Reads the built-in L1 synchronously: no promise, no L2, no network. Returns `undefined` on a miss, while invalidation is not trusted, for a remembered miss, and when L1 is a custom store (only the built-in one can be read synchronously). A hit is counted and reported like a `get()` hit.
 
-```js
+```ts
 const flags = cache.peekLocal('feature-flags') ?? (await cache.getOrSet('feature-flags', loadFlags))
 ```
 
@@ -351,12 +318,30 @@ Runs a Lua script registered in the L2 store's `scripts` option on the Redis key
 ```ts
 getOrSetMany(
   keys: readonly K[],
-  loader: (missing: K[], context: { signal: AbortSignal }) => Promise<Map<K, V | undefined> | (V | undefined)[]>,
+  loader: BatchLoader<K, V>,
   options?: CacheOptions,
 ): Promise<(V | undefined)[]>
 ```
 
-Reads every key and loads all misses with one `loader` call. The loader returns a Map, or an array in the order of `missing`. Keys it leaves out are misses and are remembered by the negative cache. Keys already loading in this process are joined; concurrent `getOrSet` calls for keys in the batch join it. A batch never overwrites a write or delete that happened while it loaded. It takes one origin slot and no cross-process lease. See [batches](/docs/guides/batches-and-freshness#batch-reads-and-loads).
+`getOrSetMany` reads every key and loads all the misses with one `loader` call. `BatchLoader<K, V>` is `(missing: K[], context: { signal: AbortSignal }) => Promise<Map<K, V | undefined> | (V | undefined)[]>`. The loader returns a Map, or an array in the order of `missing`. Keys it leaves out are misses and are remembered by the negative cache. Results follow the order of `keys`.
+
+```ts title="src/users/batch.ts"
+import { cache } from '../cache/index.js' // LazyLayersCache<string, User>
+import type { User } from '../types/user.js'
+import { db } from '../db.js'
+
+export async function getUsers(ids: string[]): Promise<(User | undefined)[]> {
+  return cache.getOrSetMany(ids.map((id) => `user:${id}`), async (missing, { signal }) => {
+    const rows = await db.users.findMany(
+      missing.map((key) => key.slice('user:'.length)),
+      { signal },
+    )
+    return new Map(rows.map((row) => [`user:${row.id}`, row]))
+  })
+}
+```
+
+The reads go through `getMany`, so with `RedisStore` they run as one Lua script per 64 keys. Each loaded value is stored in every layer and broadcast like a `getOrSet` result. Keys already loading in this process are joined, and concurrent `getOrSet` calls for keys in the batch join the batch. A batch never overwrites a write or delete that happened while it loaded. It takes one origin slot and no cross-process lease, so two servers can load the same missing key at the same time. See [batches](/docs/guides/batches-and-freshness#batch-reads-and-loads).
 
 ### namespace
 
@@ -380,8 +365,8 @@ Returns `false` immediately for a negative-cached key, without consulting either
 
 `has` does not decode the value, which makes it cheap on L2 but leaves you open to the usual race: the key can expire between your `has` and your read. Prefer `getOrSet` and check the result for `undefined`.
 
-```js title="src/cache/probe.js"
-const warm = await cache.has(`user:${id}`)
+```ts title="src/cache/probe.ts"
+const warm: boolean = await cache.has(`user:${id}`)
 ```
 
 ### delete
@@ -396,15 +381,6 @@ delete(key: K): Promise<void>
 
 Drops the key from L1, L2, the negative cache, the stale copy and any in-flight promise, advances that key's generation counter, then publishes a `del` event so every peer does the same. Call it after your write commits, not before.
 
-<CodeGroup>
-```js title="src/users/repository.js"
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-  await cache.delete(`user:${id}`)
-  return updated
-}
-```
-
 ```ts title="src/users/repository.ts"
 export async function updateUser(id: string, patch: Partial<User>): Promise<User> {
   const updated = await db.users.update(id, patch)
@@ -412,7 +388,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 ### invalidate
 
@@ -422,38 +397,10 @@ invalidate(key: K): Promise<void>
 
 The application-facing name for `delete`. It has identical behaviour and is the preferred name after a source-of-truth write.
 
-```js title="src/users/repository.js"
-const user = await db.users.update(id, patch)
+```ts title="src/users/repository.ts"
+const user: User = await db.users.update(id, patch)
 await cache.invalidate(`user:${id}`)
 ```
-
-### deleteByPattern
-
-```ts
-deleteByPattern(pattern: string): Promise<void>
-```
-
-<ParamField path="pattern" type="string" required>
-  A glob pattern such as `user:42:sessions:*`.
-</ParamField>
-
-Removes every matching entry from L1, L2, and the in-flight, negative and stale maps, then publishes a `pattern` event so every peer repeats the scan locally.
-
-<Warning>
-  This walks the keyspace. L1 iterates every key it holds, and L2 scans Redis. `deleteByPattern('*')` does that on every server at once. Keep patterns tightly prefixed, and never build one from user input.
-</Warning>
-
-Unlike `delete`, a `pattern` event carries no generation counter, so the ordering guard that protects single keys does not apply to pattern invalidations.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-await cache.deleteByPattern(`user:${id}:sessions:*`)
-```
-
-```ts title="src/users/repository.ts"
-await cache.deleteByPattern(`user:${id}:sessions:*`)
-```
-</CodeGroup>
 
 ### invalidateByPattern
 
@@ -461,7 +408,50 @@ await cache.deleteByPattern(`user:${id}:sessions:*`)
 invalidateByPattern(pattern: string): Promise<void>
 ```
 
-The application-facing name for `deleteByPattern`. It performs the same namespace scan and publishes the same pattern event.
+`invalidateByPattern` deletes every key that matches a wildcard pattern from L1, L2 and the in-flight, negative and stale maps, then tells every other server to do the same. It is the call for dropping a key family, such as everything cached for one tenant.
+
+<ParamField path="pattern" type="string" required>
+  A pattern such as `tenant:42:*`. `*` is the only wildcard, and it matches any run of characters except line breaks. `?`, `[` and `]` are literal characters. A pattern with no `*` matches exactly one key. `*` alone matches every key.
+</ParamField>
+
+```ts title="src/tenants/service.ts"
+import { cache } from '../cache/index.js'
+import { db } from '../db.js'
+
+export async function removeTenant(tenantId: number): Promise<void> {
+  await db.tenants.delete(tenantId)
+  await cache.invalidateByPattern(`tenant:${tenantId}:*`)
+}
+```
+
+How it runs:
+
+- **It scans.** L1 walks every key it holds. L2 walks the whole Redis keyspace with `SCAN ... MATCH` in pages of `scanCount` (1,000 by default), or the key index with `ZSCAN` when `useIndex` is on (it is on when you set an L2 `maxEntries`). It never uses `KEYS`, but the cost follows the number of keys stored, not the number matched.
+- **Deletes are batched.** Each match is a fenced delete: it removes the value and the lease, so a load that started before the call cannot write the old value back. With `RedisStore` on the v2 layout (standalone Redis or Sentinel), those deletes go out as one Lua script per 64 keys. On 500 keys that is 8 script calls instead of 500, and 36.3 ms becomes 1.9 ms ([benchmark](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#batch-scripts)). On Redis Cluster each delete is its own script.
+- **Cold fills are fenced too.** On the v2 layout, leases for keys that match but hold no value yet are fenced in the same call, so a load in flight when you invalidate does not publish afterward.
+- **Peers get one `pattern` event.** Each server clears its own L1, in-flight, negative and stale entries for the pattern. Peers do not touch L2, which you already cleared. Without an event bus nothing reaches other servers, and their L1 entries live until they expire.
+
+<Warning>
+  Keep patterns prefixed, and never build one from user input. `invalidateByPattern('*')` scans every layer on every server at once. A `pattern` event also carries no generation counter, so the ordering guard that protects single keys does not apply to it.
+</Warning>
+
+On a `CacheNamespace`, the pattern is prefixed with `name:` for you, so `orders.invalidateByPattern('42:*')` cannot reach another namespace.
+
+### deleteByPattern
+
+```ts
+deleteByPattern(pattern: string): Promise<void>
+```
+
+`deleteByPattern` and `invalidateByPattern` are the same method. `invalidateByPattern` calls `deleteByPattern`, with the same scan, the same batching and the same `pattern` event. Pick one name for your codebase; these docs use `invalidateByPattern`. Do not confuse either with the `deleteByPattern` on a store such as `MemoryStore` or `RedisStore`, which clears only that store and tells nobody.
+
+```ts title="src/users/sessions.ts"
+import { cache } from '../cache/index.js'
+
+export async function endSessions(id: string): Promise<void> {
+  await cache.deleteByPattern(`user:${id}:sessions:*`)
+}
+```
 
 ### invalidateTags
 
@@ -469,17 +459,26 @@ The application-facing name for `deleteByPattern`. It performs the same namespac
 invalidateTags(tags: readonly string[]): Promise<void>
 ```
 
-Invalidates every value stored with any of `tags`, in every layer and on every instance, without scanning keys. Store values with tags through the `tags` option of `set`, `getOrSet`, `setMany` or `getOrSetMany`.
+`invalidateTags` invalidates every value stored with any of `tags`, in every layer and on every instance, without scanning keys. Store values with tags through the `tags` option of `set`, `getOrSet`, `setMany` or `getOrSetMany`.
 
-```js title="src/products/repository.js"
-await cache.getOrSet(`product:${id}`, () => db.products.find(id), {
-  tags: ['products', `store:${storeId}`],
-})
+```ts title="src/products/repository.ts"
+import { cache } from '../cache/index.js' // LazyLayersCache<string, Product>
+import type { Product } from '../types/product.js'
+import { db } from '../db.js'
 
-await cache.invalidateTags([`store:${storeId}`])
+export async function getProduct(id: string, storeId: string): Promise<Product | undefined> {
+  return cache.getOrSet(`product:${id}`, () => db.products.find(id), {
+    tags: ['products', `store:${storeId}`],
+  })
+}
+
+export async function repriceStore(storeId: string): Promise<void> {
+  await db.products.repriceAll(storeId)
+  await cache.invalidateTags([`store:${storeId}`])
+}
 ```
 
-Each tag has a token; invalidating gives it a new one, and an entry loaded under an older token reads as a miss. A load that started before the call cannot bring its value back. Without an event bus, other instances notice within `tagCheckMs` (1 second by default). Emits a `delete-tags` event and is counted in `lazycache_deletes_total{kind="tags"}`. See [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag) for limits and rolling-upgrade behaviour.
+Each tag has a token. Invalidating gives it a new one, and an entry loaded under an older token reads as a miss. A load that started before the call cannot bring its value back. Without an event bus, other instances notice within `tagCheckMs` (1 second by default). Emits a `delete-tags` event and is counted in `lazycache_deletes_total{kind="tags"}`. Choose tags over patterns when the keys to drop share no common prefix. See [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag) for limits and rolling-upgrade behavior.
 
 ### clear
 
@@ -503,8 +502,8 @@ Returns the L1 entry count when L1 exists. It only reports L2 when L1 is disable
 
 L2 sizing is approximate. `RedisStore` returns the cardinality of its index when `useIndex` is on, and otherwise counts keys with a full scan, which is expensive on a large keyspace.
 
-```js title="src/cache/metrics.js"
-const l1Entries = await cache.size()
+```ts title="src/cache/metrics.ts"
+const l1Entries: number = await cache.size()
 ```
 
 ### on
@@ -519,20 +518,6 @@ on(handler: CacheEventHandler): () => void
 
 Returns an unsubscribe function. Passing handlers to the `events` constructor option is equivalent to calling `on` for each of them at startup.
 
-<CodeGroup>
-```js title="src/cache/metrics.js"
-import { cache } from './index.js'
-
-const off = cache.on((event) => {
-  if (event.type === 'set:broadcast-skipped') {
-    console.warn('value too large to broadcast', event.bytes, event.maxBytes)
-  }
-})
-
-// Later, during shutdown.
-off()
-```
-
 ```ts title="src/cache/metrics.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -546,7 +531,6 @@ const off = cache.on((event: CacheEvent) => {
 // Later, during shutdown.
 off()
 ```
-</CodeGroup>
 
 The full event union is in the [cache events reference](/docs/reference/cache-events).
 
