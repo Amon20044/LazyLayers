@@ -949,6 +949,25 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     return this.publishIfOwner(key, token, payload, ttlOrOptions);
   }
 
+  /**
+   * The Redis glob matching this store's keys for a cache `pattern` (default:
+   * all of them), for keyspace notifications or SCAN outside the store.
+   */
+  redisKeyPattern(pattern = '*'): string {
+    return this.toRedisPattern(pattern);
+  }
+
+  /**
+   * The cache key a Redis key holds, or undefined when the Redis key is not
+   * one of this store's values (a lease, a waiter list, the index, or another
+   * store's key).
+   */
+  cacheKeyOf(redisKey: string): string | undefined {
+    const parsed = this.parseRedisKey(redisKey);
+    if (parsed?.kind !== 'data' || parsed.logicalKey.startsWith('__waiters:')) return undefined;
+    return parsed.logicalKey;
+  }
+
   private toRedisKey(key: CacheKey): string {
     if (this.useVersionedKeys) {
       const logicalKey = String(key);

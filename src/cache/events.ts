@@ -57,6 +57,8 @@ export type CacheEvent =
   | { type: 'inflight:bypass'; key: CacheKey; reason: string }
   /** A `getOrSet` hit passed the key's `earlyRefresh` time and started a background reload. */
   | { type: 'refresh:early'; key: CacheKey }
+  /** A refresh source or `refresh(key)` started a background reload of a key kept fresh. */
+  | { type: 'refresh:signal'; key: CacheKey }
   | {
       type: 'stale:hit';
       key: CacheKey;

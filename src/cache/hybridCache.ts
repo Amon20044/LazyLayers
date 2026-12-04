@@ -27,7 +27,14 @@ import {
   FailSafeStore,
   type SnapshotLimits,
 } from './failSafeStore.js';
+import {
+  AdaptiveTtl,
+  type AdaptiveTtlOptions,
+  type Fingerprint,
+  fingerprintBytes,
+} from './adaptiveTtl.js';
 import { CacheNamespace } from './namespace.js';
+import { type RefreshOptions, startRefreshSources } from './refreshSources.js';
 import { NegativeCache } from './negativeCache.js';
 import { CircuitBreaker, type CircuitBreakerOptions } from './circuitBreaker.js';
 import {
@@ -220,6 +227,24 @@ const NO_OPTIONS: CacheOptions = Object.freeze({});
 const L2_FAILED: unique symbol = Symbol('lazy-layers.l2Failed');
 
 /** The tags requested by `options`, checked; undefined when there are none. */
+/** Default for `refresh.maxKeys`. */
+const DEFAULT_MAX_KEPT_FRESH = 10_000;
+
+interface KeptFresh<K extends CacheKey, V> {
+  key: K;
+  loader: CacheLoader<V>;
+  options: CacheOptions;
+}
+
+/** True when a call sets its own TTL, which adaptive TTL then leaves alone. */
+function hasExplicitTtl(options: CacheOptions): boolean {
+  return (
+    options.ttlMs !== undefined ||
+    options.levels?.L1?.ttlMs !== undefined ||
+    options.levels?.L2?.ttlMs !== undefined
+  );
+}
+
 function requestedTags(options: CacheOptions): string[] | undefined {
   if (options.tags === undefined) return undefined;
   const tags = validateTags(options.tags);
@@ -299,6 +324,20 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
    * `RedisStreamEventBus`, kept and brought up to date by the replayed events.
    */
   sync?: SyncOptions;
+  /**
+   * Size each key's TTL to how often its value changes, learned from what
+   * this cache writes: a value that keeps coming back the same earns a longer
+   * TTL, one that changes often a shorter one, within `[minMs, maxMs]`.
+   * Applies to writes without their own TTL; `ttlJitter` still applies on
+   * top. A per-level L1 TTL set on the cache caps the memory TTL. Default off.
+   */
+  adaptiveTtl?: AdaptiveTtlOptions;
+  /**
+   * Reload keys registered with `keepFresh` when a source says so, for
+   * example `redisExpirySource` when the key expires in Redis. Default: no
+   * sources; `cache.refresh(key)` still works.
+   */
+  refresh?: RefreshOptions;
   broadcastSet?: boolean;
   broadcastSetMaxBytes?: number;
   /**
@@ -394,6 +433,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private observabilityHandler?: ObservabilityRequestHandler;
   private observabilityServer?: ObservabilityServerHandle;
   private readonly originGate: OriginLoadGate<K>;
+  private readonly adaptiveTtl: AdaptiveTtl | undefined;
+  /** Keys `keepFresh` registered, by their string form. */
+  private readonly keptFresh = new Map<string, KeptFresh<K, V>>();
+  private readonly maxKeptFresh: number;
+  private readonly stopRefreshSources: (() => Promise<void>) | undefined;
   private readonly log: CacheLog;
   private readonly l2Gate: L2OperationGate;
 
@@ -448,6 +492,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     );
     this.eventBusCircuitBreaker = new CircuitBreaker(options.resilience?.eventBusCircuitBreaker);
     this.originGate = new OriginLoadGate(options.originLoad, this.memoryBudget);
+    this.adaptiveTtl =
+      options.adaptiveTtl === undefined ? undefined : new AdaptiveTtl(options.adaptiveTtl);
     this.maxActiveLeaders =
       (options.originLoad?.maxConcurrent ?? DEFAULT_ORIGIN_MAX_CONCURRENT) +
       (options.originLoad?.maxQueued ?? DEFAULT_ORIGIN_MAX_QUEUED);
@@ -462,6 +508,18 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     this.startPeriodicSync(options.sync);
+    this.maxKeptFresh = options.refresh?.maxKeys ?? DEFAULT_MAX_KEPT_FRESH;
+    if (!Number.isSafeInteger(this.maxKeptFresh) || this.maxKeptFresh < 1) {
+      throw new RangeError('refresh.maxKeys must be a whole number of at least 1');
+    }
+    this.stopRefreshSources =
+      options.refresh?.sources === undefined
+        ? undefined
+        : startRefreshSources(
+            options.refresh.sources,
+            (key) => this.onRefreshSignal(key),
+            (message, fields) => this.log.warn(message, fields),
+          );
 
     if (options.eventBus && options.subscribeToEvents !== false) {
       this.invalidationTrusted = false;
@@ -775,6 +833,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.originGate.close();
     clearInterval(this.syncTimer);
     this.syncTimer = undefined;
+    this.keptFresh.clear();
     for (const controller of this.activeLeaders) controller.abort(new CacheClosedError());
     this.activeLeaders.clear();
     this.clearInflight();
@@ -799,6 +858,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     if (this.ownsL1 && this.l1 instanceof MemoryStore) this.l1.close();
     const results = await Promise.allSettled([
       this.closeObservability(),
+      this.stopRefreshSources?.(),
       Promise.resolve().then(() => this.options.eventBus?.disconnect?.()),
       // Bounded and never rejecting: telemetry cannot hold up or fail a close.
       ...this.telemetryShutdowns.map((shutdown) => shutdown()),
@@ -836,7 +896,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
     await this.writeValue(key, value, this.withTtlJitter(options), guard, stamp);
     // Peers drop their in-process copy; they read the new value from L2.
-    await this.publishKeyInvalidation(key);
+    // Checked here so a cache without a bus does not pay for an extra await.
+    if (this.options.eventBus !== undefined) await this.publishKeyInvalidation(key);
   }
 
   /**
@@ -886,6 +947,11 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       }
     }
 
+    if (this.adaptiveTtl !== undefined && !hasExplicitTtl(options)) {
+      options = this.withTtlJitter(
+        this.withAdaptiveTtl(key, value, options, sharedEncoded ?? encodedL2 ?? encodedL1),
+      );
+    }
     if (stamp !== undefined && encodedL2 !== undefined)
       encodedL2 = wrapTaggedRecord(stamp, encodedL2);
     const l1Write = this.writeL1Tagged(storageKey, value, options, encodedL1, stamp);
@@ -1537,7 +1603,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
    * loader failed or found nothing, the next attempt waits until halfway to
    * expiry instead of the next hit.
    */
-  private refreshEarly(key: K, loader: CacheLoader<V>, options: CacheOptions): void {
+  private refreshEarly(
+    key: K,
+    loader: CacheLoader<V>,
+    options: CacheOptions,
+    trigger: 'refresh:early' | 'refresh:signal' = 'refresh:early',
+  ): void {
     if (this.closed || this.inflight.has(key)) return;
     const bytes = this.reserveInflight(key);
     if (bytes === undefined) return;
@@ -1560,11 +1631,73 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       });
     entry.promise = promise;
     this.inflight.set(key, entry);
-    if (this.hasEventListeners()) this.emit({ type: 'refresh:early', key });
+    if (this.hasEventListeners()) this.emit({ type: trigger, key });
     promise.catch((error: unknown) => {
       // Callers already have the current value; loader events report the failure.
       this.log.debug('early refresh failed', { key, error });
     });
+  }
+
+  /**
+   * Keep `key` fresh: whenever a refresh source names it (for example, it
+   * expired in Redis) or `refresh(key)` is called, reload it with `loader` in
+   * the background and store the result, while readers keep getting the
+   * current value. Reloads go through the usual deduplication, origin gate
+   * and lease, so a fleet reloads a key once. Registering a key again
+   * replaces its loader. Returns a function that stops keeping it fresh.
+   *
+   * @throws RangeError when `refresh.maxKeys` keys are already registered.
+   */
+  keepFresh(key: K, loader: CacheLoader<V>, options: CacheOptions = NO_OPTIONS): () => void {
+    this.ensureOpen();
+    if (typeof loader !== 'function') throw new TypeError('keepFresh needs a loader function');
+    if (options !== NO_OPTIONS) validateCacheBudgets(options);
+    const name = String(key);
+    if (!this.keptFresh.has(name) && this.keptFresh.size >= this.maxKeptFresh) {
+      throw new RangeError(
+        `keepFresh already holds refresh.maxKeys (${this.maxKeptFresh}) keys; raise it or stop some`,
+      );
+    }
+    const registration: KeptFresh<K, V> = { key, loader, options };
+    this.keptFresh.set(name, registration);
+    return () => {
+      if (this.keptFresh.get(name) === registration) this.keptFresh.delete(name);
+    };
+  }
+
+  /**
+   * Reload a key registered with `keepFresh` now, in the background. Use it
+   * from any signal of your own: a webhook, a queue, a database change
+   * stream. Returns false when the key is not kept fresh or the cache is
+   * closed. A reload already running for the key is not started twice.
+   */
+  refresh(key: K): boolean {
+    if (this.closed) return false;
+    const registration = this.keptFresh.get(String(key));
+    if (registration === undefined) return false;
+    this.refreshEarly(
+      registration.key,
+      registration.loader,
+      registration.options,
+      'refresh:signal',
+    );
+    return true;
+  }
+
+  /**
+   * A refresh source named `storageKey`. With versioning, a key that expired
+   * under an earlier generation is not the current value, so it is ignored.
+   */
+  private onRefreshSignal(storageKey: string): void {
+    let name = storageKey;
+    if (this.options.versioning?.enabled === true) {
+      const match = /^(.*)::v(\d+)$/s.exec(storageKey);
+      if (match === null) return;
+      name = match[1] as string;
+      if (Number(match[2]) !== this.getGeneration(name)) return;
+    }
+    const registration = this.keptFresh.get(name);
+    if (registration !== undefined) this.refresh(registration.key);
   }
 
   /**
@@ -1830,6 +1963,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private withTtlJitter(options: CacheOptions): CacheOptions {
     const jitter = options.ttlJitter ?? this.options.ttlJitter;
     if (jitter === undefined || jitter === 0) return options;
+    // Adaptive TTL picks the TTL when the value is written; jitter follows it there.
+    if (this.adaptiveTtl !== undefined && !hasExplicitTtl(options)) return options;
     const factor = 1 + (Math.random() * 2 - 1) * jitter;
     const scale = (ttlMs: number): number => Math.max(1, Math.round(ttlMs * factor));
     const l1 = this.resolveTtlMs(options, 'L1');
@@ -1841,6 +1976,52 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         ...options.levels,
         L1: { ...options.levels?.L1, ttlMs: scale(l1) },
         L2: { ...options.levels?.L2, ttlMs: scale(l2) },
+      },
+    };
+  }
+
+  /**
+   * `options` with the TTLs adaptive TTL picks for this write of `key`. The
+   * fingerprint is the caller's, or a hash of the bytes about to be stored
+   * (encoded once more only when no layer stores bytes). A fingerprint that
+   * fails leaves the configured TTL in place.
+   */
+  private withAdaptiveTtl(
+    key: K,
+    value: V,
+    options: CacheOptions,
+    encoded: Uint8Array | undefined,
+  ): CacheOptions {
+    const adaptive = this.adaptiveTtl as AdaptiveTtl;
+    let fingerprint: Fingerprint;
+    try {
+      fingerprint =
+        adaptive.fingerprint !== undefined
+          ? adaptive.fingerprint(value)
+          : fingerprintBytes(
+              encoded ?? encodeWithStats(value, this.layerCodecOptions(options, 'L1')).buffer,
+            );
+    } catch (error) {
+      this.log.warn('adaptive TTL could not fingerprint a value; using the configured TTL', {
+        key,
+        error,
+      });
+      return options;
+    }
+    const ttlMs = adaptive.next(
+      String(key),
+      fingerprint,
+      this.resolveTtlMs(options, this.l2 ? 'L2' : 'L1'),
+    );
+    // Memory follows the adaptive TTL unless the cache caps memory on its own.
+    const l1CapMs = this.options.levels?.L1?.ttlMs;
+    const l1Ms = this.l2 !== undefined && l1CapMs !== undefined ? Math.min(l1CapMs, ttlMs) : ttlMs;
+    return {
+      ...options,
+      levels: {
+        ...options.levels,
+        L1: { ...options.levels?.L1, ttlMs: l1Ms },
+        L2: { ...options.levels?.L2, ttlMs },
       },
     };
   }
@@ -2343,7 +2524,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         type: 'set',
         keys: [String(key)],
         value,
-        ttlMs: options.ttlMs ?? this.options.ttlMs,
+        ttlMs: options.ttlMs ?? this.adaptiveTtl?.lastTtl(String(key)) ?? this.options.ttlMs,
         source: this.source,
         ts: Date.now(),
         ...(this.generationForEvent(String(key)) === undefined

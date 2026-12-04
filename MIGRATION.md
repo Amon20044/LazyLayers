@@ -35,6 +35,7 @@ counted it.
 | `OriginLoadGate.stats()` has `tenants` | Update assertions that compare the whole object. |
 | `CloudflareWorkerMemoryStore` holds at most 32 MiB | Pass `{ maxEntries, maxBytes }` if an isolate needs more, or fewer. Values over an eighth of `maxBytes` are not stored. |
 | `LogMethod` returns `unknown` | No change needed; a logger may now return a promise. |
+| `setupCache({ ttlMs })` sets the shared-layer TTL | Before, the shared layer kept values for one hour whatever `ttlMs` said. Set `levels: { L2: { ttlMs: 3_600_000 } }` to keep that. |
 
 ## Opt-in features
 
@@ -60,6 +61,10 @@ counted it.
 - **Fair loading.** Add `originLoad.tenant` (and optionally `perTenant`) when many tenants share
   one origin.
 - **LFU.** `policy: 'lfu'` on a memory layer whose traffic has a stable popular set.
+- **Keep keys fresh.** `cache.keepFresh(key, loader)` with `refresh: { sources:
+  redisExpirySource(redis, { store }) }` reloads a key when it expires in Redis. Requires
+  `notify-keyspace-events` to include `Kx`.
+- **Adaptive TTL.** `adaptiveTtl: { minMs, maxMs }` learns each key's TTL from how often it changes.
 
 # Migrating from 0.7 to 8.0
 

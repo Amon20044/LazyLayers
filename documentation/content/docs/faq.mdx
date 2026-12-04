@@ -22,7 +22,7 @@ faq:
   - q: "How fast is it?"
     a: "In BENCHMARKS.md a warm read-through hit costs 180 ns in reference mode and 1,610 ns in encoded mode, the default, against 6,490 ns in 0.7.0, and a miss costs 2 Redis round trips. Inserting into a full in-memory cache is slower than in lru-cache or quick-lru, because every write measures the value and charges a memory budget."
   - q: "Which Node.js versions and module formats are supported?"
-    a: "Node.js 20 or 22+; use 22+ with NATS, because its current transitive dependency declares that minimum. The package ships ESM, CommonJS and TypeScript declarations."
+    a: "Node.js 22 or later. The package ships ESM, CommonJS and TypeScript declarations."
   - q: "Does it expose metrics?"
     a: "Yes. With the `observability` option it serves Prometheus metrics under the `lazycache` prefix and a live dashboard protected by a generated token. Every cache operation is also an event you can subscribe to with `cache.on()`."
   - q: "How do I upgrade from 0.7 to 8.0?"

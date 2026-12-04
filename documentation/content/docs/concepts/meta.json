@@ -5,6 +5,7 @@
     "multi-tier",
     "eviction",
     "lazy-loading",
+    "freshness",
     "invalidation",
     "serialization",
     "resilience"

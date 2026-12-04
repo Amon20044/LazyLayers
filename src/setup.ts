@@ -235,11 +235,13 @@ export async function setupCache<K extends CacheKey = string, V = unknown>(
     levels: {
       L1: {
         maxEntries: DEFAULT_L1_MAX_ENTRIES,
-        ttlMs: PRODUCTION_L1_TTL_MS,
+        // Memory never outlives the shared copy it was read from.
+        ttlMs: Math.min(PRODUCTION_L1_TTL_MS, cacheOverrides.ttlMs ?? PRODUCTION_L1_TTL_MS),
         ...cacheOverrides.levels?.L1,
       },
       L2: {
-        ttlMs: DEFAULT_CACHE_TTL_MS,
+        // The cache-wide TTL, as documented; one hour without one.
+        ttlMs: cacheOverrides.ttlMs ?? DEFAULT_CACHE_TTL_MS,
         ...(kvOptions
           ? {
               codec:

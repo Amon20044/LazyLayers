@@ -142,6 +142,36 @@ const cache = createCache({
 
 A server that was away longer than the stream keeps (`maxLen`) cannot know what it missed, so it empties its memory as before. `cache.sync()`, and the optional `sync: { onRecovery, intervalMs }` setting, compare memory with the shared layer and remove what differs, for a bus that cannot replay.
 
+## Keeping keys fresh
+
+`keepFresh(key, loader)` reloads a key in the background whenever something says it changed, while readers keep getting the current value. Signals come from a refresh source or from `cache.refresh(key)`, which you can call from a webhook, a queue or a database change stream. `redisExpirySource` turns Redis keyspace notifications into signals, so a hot key is reloaded the moment it expires in Redis:
+
+```js
+import { createCache, redisExpirySource } from 'lazy-layers-cache'
+
+const cache = createCache({
+  l2: redisStore,
+  refresh: { sources: redisExpirySource(redis, { store: redisStore }) },
+})
+
+cache.keepFresh('rates:usd', () => fetchRates('usd'))
+```
+
+Every server receives the signal, but the reload goes through the lease, so the origin is called once per fleet. Redis must have `notify-keyspace-events` set to include `Kx`; the source warns when it is not, and `configure: true` sets it where `CONFIG` is allowed.
+
+## Adaptive TTL
+
+`adaptiveTtl` sizes each key's TTL to how often its value changes. A value that keeps coming back the same earns a longer TTL; one that changes often gets a shorter one, within `[minMs, maxMs]`:
+
+```js
+const cache = createCache({
+  l2: redisStore,
+  adaptiveTtl: { minMs: 5_000, maxMs: 3_600_000, fingerprint: (doc) => doc.version },
+})
+```
+
+Without `fingerprint`, a hash of the stored bytes decides whether the value changed. A TTL passed to a call is kept as given.
+
 ## Custom adapters
 
 Loggers, telemetry, event buses, eviction policies, stores and extensions are all yours to replace, and none of them can break a cache operation. A throw, a rejected promise or a hang is contained, reported once and, where it keeps happening, suspended:
@@ -170,6 +200,7 @@ Each `define*` checks the shape when it is called, so a typo fails at startup in
 | Read L1 without awaiting | `peekLocal(key)` | Synchronous; never touches L2 |
 | See every layer, its health and counters | `layers.describe()`, `layers.health()` | Plain JSON, for dashboards and agents |
 | Check memory against the shared layer | `sync()` | Keeps identical entries, removes the rest |
+| Reload a key when it expires or changes | `keepFresh(key, loader)`, `refresh(key)` | [Keeping keys fresh](https://lazy-layers-cache.vercel.app/docs/concepts/freshness) |
 | Release managed resources | `close()` | [Shutdown](https://lazy-layers-cache.vercel.app/docs/reference/api#lifecycle-methods) |
 
 Commit database writes before invalidating. Keep cache loaders read-only. A cache lease reduces duplicate loads but does not authorize a business operation or guarantee exactly-once execution.
@@ -200,7 +231,7 @@ Use [production setup](https://lazy-layers-cache.vercel.app/docs/setups/producti
 
 ## What's new in 9.0.0
 
-9.0 turns L1/L2 into any number of layers, adds an LFU policy and a Redis Stream outbox that replays missed invalidations, shares origin load fairly across tenants, bounds the Worker memory in bytes, and makes every custom adapter fail open. `set()` now tells other servers to drop their copy of the key. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy.
+9.0 turns L1/L2 into any number of layers, adds an LFU policy and a Redis Stream outbox that replays missed invalidations, reloads keys when they expire in Redis, learns each key's TTL from how often it changes, shares origin load fairly across tenants, bounds the Worker memory in bytes, and makes every custom adapter fail open. `set()` now tells other servers to drop their copy of the key. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy.
 
 Measured against 8.0.0 built from the release commit, side by side in one process on one machine:
 
