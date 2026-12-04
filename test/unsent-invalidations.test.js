@@ -129,7 +129,7 @@ test('when the bus reports it is back, what it missed is sent at once', async ()
   }
 });
 
-test('unsent keys batch into deletes, generations go one by one', () => {
+test('unsent keys batch into deletes, grouped by generation', () => {
   const unsent = new UnsentInvalidations();
   assert.equal(unsent.empty, true);
   unsent.add({ type: 'del', keys: [], leases: ['x'] }); // a lease announcement: nothing to resend

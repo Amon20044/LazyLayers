@@ -21,6 +21,11 @@ export const UNSENT_RETRY_MS = 250;
 const KEYS_PER_EVENT = 256;
 
 type KeyType = 'string' | 'number';
+/** What a delete event says about one key. */
+export interface DeletedKey {
+  keyType: KeyType;
+  generation?: number;
+}
 /** An invalidation to send again; the caller adds the id, source and time. */
 export type Resend =
   | { type: 'del'; keys: string[]; keyTypes: KeyType[]; generation?: number }
@@ -38,7 +43,7 @@ type Invalidated =
 
 export class UnsentInvalidations {
   /** Each key's type and generation, least recently invalidated first. */
-  private readonly keys = new Map<string, { keyType: KeyType; generation?: number }>();
+  private readonly keys = new Map<string, DeletedKey>();
   private readonly patterns = new Set<string>();
   private everything = false;
 
@@ -78,21 +83,7 @@ export class UnsentInvalidations {
       return [{ type: 'pattern', pattern: '*' }];
     }
     const events: Resend[] = [...this.patterns].map((pattern) => ({ type: 'pattern', pattern }));
-    let batch: { keys: string[]; keyTypes: KeyType[] } = { keys: [], keyTypes: [] };
-    for (const [name, { keyType, generation }] of this.keys) {
-      // A generation applies to the whole event, so those keys go one by one.
-      if (generation !== undefined) {
-        events.push({ type: 'del', keys: [name], keyTypes: [keyType], generation });
-        continue;
-      }
-      batch.keys.push(name);
-      batch.keyTypes.push(keyType);
-      if (batch.keys.length === KEYS_PER_EVENT) {
-        events.push({ type: 'del', ...batch });
-        batch = { keys: [], keyTypes: [] };
-      }
-    }
-    if (batch.keys.length > 0) events.push({ type: 'del', ...batch });
+    events.push(...deleteEvents(this.keys));
     this.keys.clear();
     this.patterns.clear();
     return events;
@@ -109,4 +100,32 @@ export class UnsentInvalidations {
     this.patterns.clear();
     this.everything = true;
   }
+}
+
+/**
+ * Delete events for `keys`, up to 256 keys each. A generation applies to every
+ * key of an event, so keys are grouped by generation.
+ */
+export function deleteEvents(keys: Iterable<readonly [string, DeletedKey]>): Resend[] {
+  const events: Resend[] = [];
+  const open = new Map<number | undefined, { keys: string[]; keyTypes: KeyType[] }>();
+  const close = (generation: number | undefined, batch: { keys: string[]; keyTypes: KeyType[] }) =>
+    events.push(
+      generation === undefined ? { type: 'del', ...batch } : { type: 'del', ...batch, generation },
+    );
+  for (const [name, { keyType, generation }] of keys) {
+    let batch = open.get(generation);
+    if (batch === undefined) {
+      batch = { keys: [], keyTypes: [] };
+      open.set(generation, batch);
+    }
+    batch.keys.push(name);
+    batch.keyTypes.push(keyType);
+    if (batch.keys.length === KEYS_PER_EVENT) {
+      close(generation, batch);
+      open.delete(generation);
+    }
+  }
+  for (const [generation, batch] of open) close(generation, batch);
+  return events;
 }

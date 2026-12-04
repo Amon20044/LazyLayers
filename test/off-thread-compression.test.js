@@ -154,6 +154,12 @@ test('through the cache: offThread false keeps compression inline', async () => 
   }
 });
 
+const mainThreadMs = () => {
+  if (typeof process.threadCpuUsage !== 'function') return performance.now();
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1_000;
+};
+
 test('the event loop stays free while a large value is compressed', async () => {
   const value = document(4_000_000);
   const codec = {
@@ -163,17 +169,22 @@ test('the event loop stays free while a large value is compressed', async () => 
     const { cache } = cacheWith(offThread, codec);
     try {
       await cache.set('warm', document(1_000)); // load codecs and code paths first
-      const started = performance.now();
+      // Main-thread CPU time where the runtime has it: unlike wall time, it does
+      // not grow while a busy machine keeps this process waiting for a core.
+      const started = mainThreadMs();
       const pending = cache.set('big', value);
-      const synchronousMs = performance.now() - started;
+      const synchronousMs = mainThreadMs() - started;
       await pending;
       return synchronousMs;
     } finally {
       await cache.close();
     }
   };
-  const inline = await blockedMs(false);
-  const offloaded = await blockedMs({});
+  // The best of three, so a busy machine pausing one sample does not decide it.
+  const best = async (offThread) =>
+    Math.min(await blockedMs(offThread), await blockedMs(offThread), await blockedMs(offThread));
+  const inline = await best(false);
+  const offloaded = await best({});
   assert.ok(
     offloaded < inline / 2,
     `set() held the event loop ${offloaded.toFixed(1)} ms off-thread vs ${inline.toFixed(1)} ms inline`,
