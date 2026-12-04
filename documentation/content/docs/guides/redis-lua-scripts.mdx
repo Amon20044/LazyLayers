@@ -7,18 +7,39 @@ faq:
   - q: "Why does a cache use Lua scripts at all?"
     a: "Some steps must happen together on the Redis server. Reading a value with its remaining TTL, writing a value while fencing a load still in flight, and taking or releasing a lease are each one Lua script, so no other client can run a command between their parts. lazy-layers-cache calls every script by its hash (EVALSHA) and sends the source only when Redis has not seen it yet."
   - q: "What are batch scripts?"
-    a: "Calls made in the same tick, such as the 500 reads of a `getMany` or a burst of requests, are handed to one Lua script per 64 keys instead of one script each. In a recorded run, 500 reads, writes or deletes made 8 script calls instead of 500 and used up to 2.6 times less Redis CPU, and a 500-key pattern delete went from 36 ms to 1.9 ms."
+    a: "Calls made in the same tick, such as the 500 reads of a `getMany`, the writes of a `setMany`, the deletes of `deleteMany` or `invalidateByPattern`, or a burst of single-key calls, are handed to one Lua script per 64 keys instead of one script each. In a recorded run, 500 reads, writes or deletes made 8 script calls instead of 500 and used up to 2.6 times less Redis CPU, and a 500-key pattern delete went from 36 ms to 1.9 ms."
+  - q: "Does a single getOrSet use a batch script?"
+    a: "Not by default. With the Redis lease on, a `getOrSet` miss runs two scripts of its own: one reads the key and takes its lease, one publishes the value and releases it. With `distributedLock: { enabled: false }` its Redis read and write join the batches. To load many keys, use `getOrSetMany`, whose reads are batched."
   - q: "Can I run my own Lua script on cached keys?"
     a: "Yes. Give it a name in RedisStore's `scripts` option and call `cache.runScript(name, keys, args)`. The script receives the Redis keys of the cache keys you pass, then their lease keys. Mark it `writes: true` if it changes those keys, and the cache fences loads in flight and drops the keys from every server's memory afterwards."
   - q: "Do batch scripts work with Redis Cluster?"
     a: "Batching is off on Redis Cluster, because every cache key has its own hash slot and a script can only touch keys in one slot. Each call there runs its own script, as before. On standalone Redis and Sentinel, batching is on by default."
 ---
 
-lazy-layers-cache talks to Redis through Lua scripts. A script runs on the Redis server as one step, so a read and its TTL, or a write and the fence that stops an older load from overwriting it, cannot be split by another client. Since 9.0, calls made together share one script, and you can run Lua scripts of your own on cache keys.
+With Redis as L2, `getMany`, `setMany`, `deleteMany`, `invalidateByPattern` and the read half of `getOrSetMany` run as one Lua script per 64 keys (or 1 MiB of payload) instead of one script per key. 500 keys take 8 script calls instead of 500. You write the same calls as before; `RedisStore` queues the reads, writes and deletes made in the same tick and sends them together.
 
-## Batch scripts: one script per 64 keys
+A script runs on the Redis server as one step, so a read and its TTL, or a write and the fence that stops an older load from overwriting it, cannot be split by another client. Since 9.0 you can also run Lua scripts of your own on cache keys.
 
-When many reads, writes or deletes are issued in the same tick (the keys of a `getMany`, a `setMany`, or a burst of requests for different keys), `RedisStore` queues them and sends one Lua script per 64 keys or 1 MiB of payload, instead of one script per key. A lone call still runs its own single-key script, so nothing changes for a quiet server.
+## What batches
+
+| Call | Redis scripts |
+| --- | --- |
+| `getMany(keys)` | One per 64 keys |
+| `setMany(entries)` | One per 64 entries |
+| `deleteMany(keys)` | One per 64 keys |
+| `invalidateByPattern(pattern)`, `deleteByPattern(pattern)`, `clear()` | The deletes of the matching keys, one per 64 keys |
+| `getOrSetMany(keys, loader)` | The read of all keys is one per 64 keys; each value the loader returns is written with its own script |
+| `getOrSet(key, loader)` | Its own two scripts per miss with the Redis lease on (the default); see below |
+| Single-key `get`, `set` and `delete` called in the same tick | Share scripts like the batch calls |
+
+A `getOrSet` that finds the value in L1 does not touch Redis. One that misses L1 with the lease on runs two scripts of its own: one reads the key and takes its lease, one publishes the value and releases the lease. Both act on that key's lease, so they are not batched. Set `distributedLock: { enabled: false }` and the same call reads and writes through the batched queues instead, at the price of losing the cross-server lease described in [Prevent stampedes](/docs/guides/stampede-protection). To load many keys at once, use `getOrSetMany`.
+
+Batching is off, and every call runs its own script, in these cases:
+
+- On Redis Cluster, because each cache key has its own hash slot and a script can only touch one slot.
+- With the legacy key layout (`keyLayout: 'legacy'`, or `'auto'` with a client that cannot define commands). Batching needs the v2 layout.
+- With `batchScripts: false`.
+- With an L2 other than `RedisStore`, such as Cloudflare KV.
 
 Measured with `benchmarks/redis-batch.mjs` against a local Redis ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#batch-scripts)), median of five rounds:
 
@@ -26,6 +47,7 @@ Measured with `benchmarks/redis-batch.mjs` against a local Redis ([BENCHMARKS.md
 | --- | ---: | ---: | ---: |
 | `setMany` | 500 → 8 | 1.0 → 0.8 | 6.5 → 4.0 |
 | `getMany`, values in Redis | 500 → 8 | 0.9 → 0.6 | 4.9 → 3.0 |
+| 500 concurrent `get`, values in Redis | 500 → 8 | 0.9 → 0.6 | 4.7 → 3.1 |
 | `deleteMany` | 500 → 8 | 0.6 → 0.4 | 4.0 → 3.0 |
 | `invalidateByPattern` | 500 → 8 | 1.3 → 0.5 | 36.3 → 1.9 |
 
@@ -33,23 +55,25 @@ The call count is what Redis saw and does not depend on the machine. Batched cal
 
 What stays the same:
 
-- **Order.** Writes and deletes of one key land in the order they were made, and writes queued in a tick are sent before reads queued in it.
-- **Fencing.** A batched write deletes the key's lease, exactly as a single write does, so a load still in flight cannot overwrite it.
-- **Reply size.** One batched read returns at most about 8 MiB; keys past that are read on their own.
-- **Blocking.** Redis runs one script at a time, so `maxKeys` also bounds how long one script holds Redis. 64 small keys take well under a millisecond.
+- Writes and deletes of one key land in the order they were made, and writes queued in a tick are sent before reads queued in it.
+- A batched write deletes the key's lease, exactly as a single write does, so a load still in flight cannot overwrite it.
+- One batched read returns at most about 8 MiB; keys past that are read on their own.
+- Redis runs one script at a time, so `maxKeys` also bounds how long one script holds Redis. 64 small keys take well under a millisecond.
 
-```js
-const cache = await setupCache({
+Tune it, or turn it off, in the RedisStore options:
+
+```ts title="src/cache/index.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export const cache = await setupCache({
   redis: {
     store: {
       batchScripts: { maxKeys: 64, maxBytes: 1024 * 1024 }, // the defaults
-      // batchScripts: false,                               // one script per call
+      // batchScripts: false, // one script per call
     },
   },
 })
 ```
-
-Batching applies to the v2 key layout on standalone Redis and Sentinel. On Redis Cluster each cache key has its own hash slot and a script can only touch one slot, so every call runs its own script there.
 
 ## Run Lua scripts of your own
 
@@ -67,8 +91,10 @@ Values are stored in the cache's own encoding (MessagePack, possibly compressed)
 
 ### Extend the TTL of keys that exist
 
-```js
-const cache = await setupCache({
+```ts title="src/cache/scripts.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export const cache = await setupCache({
   namespace: 'shop',
   redis: {
     store: {
@@ -101,21 +127,29 @@ A script that changes the cache's keys must say so with `writes: true`. The cach
 2. drops the keys from this server's memory once the script returns, even if it failed;
 3. tells peers over the event bus to drop their copies, so their next read sees what the script left in Redis.
 
-```js
-scripts: {
-  // Remove a key only if it expires within ARGV[1] ms.
-  dropIfExpiring: {
-    writes: true,
-    lua: `
-      local ttl = redis.call("pttl", KEYS[1])
-      if ttl >= 0 and ttl < tonumber(ARGV[1]) then
-        redis.call("del", KEYS[1])
-        return 1
-      end
-      return 0
-    `,
+```ts title="src/cache/drop-if-expiring.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export const cache = await setupCache({
+  redis: {
+    store: {
+      scripts: {
+        // Remove a key only if it expires within ARGV[1] ms.
+        dropIfExpiring: {
+          writes: true,
+          lua: `
+            local ttl = redis.call("pttl", KEYS[1])
+            if ttl >= 0 and ttl < tonumber(ARGV[1]) then
+              redis.call("del", KEYS[1])
+              return 1
+            end
+            return 0
+          `,
+        },
+      },
+    },
   },
-}
+})
 
 await cache.runScript('dropIfExpiring', ['report:daily'], [5_000])
 ```

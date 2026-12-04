@@ -57,7 +57,7 @@ counted it.
   ```
 
   `l1`/`l2` keep working; the two forms cannot be mixed in one cache. See the
-  [multi-tier guide](https://lazy-layers-cache.vercel.app/docs/concepts/multi-tier).
+  [multi-tier guide](https://layerscache.com/docs/concepts/multi-tier).
 - **Outbox invalidation.** Swap `RedisEventBus` (pub/sub) for `RedisStreamEventBus` so a server
   that loses its connection replays the invalidations it missed instead of emptying its memory.
   Run every server on the same bus type: a pub/sub publisher and a Stream subscriber do not hear

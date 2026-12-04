@@ -67,19 +67,6 @@ sequenceDiagram
     Cache-->>C2: value
 ```
 
-<CodeGroup>
-```js title="src/reports/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getDailyReport(day) {
-  return cache.getOrSet(`report:${day}`, async ({ signal } = {}) => {
-    // One caller runs this. The other 9,999 wait on the promise it created.
-    return db.reports.build(day, { signal })
-  })
-}
-```
-
 ```ts title="src/reports/repository.ts"
 import { cache } from '../cache/index.js'
 import { db } from '../db.js'
@@ -92,7 +79,6 @@ export async function getDailyReport(day: string): Promise<Report | undefined> {
   })
 }
 ```
-</CodeGroup>
 
 `benchmarks/herd.mjs` fires 10,000 concurrent `getOrSet` calls at a single cold key and counts the loader calls.
 
@@ -168,24 +154,6 @@ One server pays for the query. The whole fleet gets warm. The first request for 
   **`setupCache` sets `broadcastSetMaxBytes` to 32 KiB.** The low-level constructor has no ceiling unless you set one. Without a ceiling, a 5 MB value is encoded and sent in full to every server on the bus. Set a ceiling. Above it the broadcast is skipped and `set:broadcast-skipped` is emitted with `reason: 'max-bytes'`, the value is still written to L1 and L2 normally, and peers load it from L2 when they need it.
 </Warning>
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  l2: new RedisStore(redis, { prefix: 'app:cache:' }),
-  eventBus: bus,
-
-  // Identifies this server so it ignores its own broadcasts. Must be unique.
-  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
-
-  // Above this encoded size, peers get nothing and read L2 instead.
-  broadcastSetMaxBytes: 32 * 1024,
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -205,7 +173,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 Pick the ceiling from what your bus and your servers can absorb, not from what your largest value happens to be. A broadcast is sent once and received by every server, so the cost scales with fleet size.
 

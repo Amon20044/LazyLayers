@@ -278,23 +278,6 @@ A remote `set` never writes L2. The shared copy comes from the publishing server
 
 The event stream is emitted in execution order, so subscribing to it is the cheapest way to confirm any of the above against your own configuration.
 
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-// hit L1, or miss L1 then hit L2, or miss both then loader:start,
-// loader:success, set, set:broadcast, in that order.
-cache.on((event) => console.log(event.type, 'key' in event ? event.key : ''))
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined   // undefined records a negative entry, writes nothing
-  })
-}
-```
-
 ```ts title="src/users/repository.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from '../cache/index.js'
@@ -312,7 +295,6 @@ export async function getUser(id: string): Promise<User | undefined> {
   })
 }
 ```
-</CodeGroup>
 
 ## Three orderings worth memorising
 

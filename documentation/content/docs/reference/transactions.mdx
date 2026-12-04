@@ -25,7 +25,7 @@ All instances handling the same operation must use the same authoritative Redis 
 
 ## Build a primary-only coordinator
 
-```js title="src/operations/coordinator.js"
+```ts title="src/operations/coordinator.ts"
 import Redis from 'ioredis'
 import {
   RedisOperationStore,

@@ -138,26 +138,6 @@ If a key must never be served stale, do not cache it. If it can tolerate a bound
 
 Every drop emits an event, so the ordering machinery is something you can graph rather than trust.
 
-<CodeGroup>
-```js title="src/cache/metrics.js"
-import { cache } from './index.js'
-
-cache.on((event) => {
-  if (event.type === 'invalidation:duplicate') {
-    metrics.increment('cache.invalidation.duplicate')
-  }
-  if (event.type === 'invalidation:stale') {
-    // Carries both numbers, so you can see how far behind the event was.
-    logger.debug({
-      key: event.key,
-      incoming: event.generation,
-      local: event.localGeneration,
-    }, 'discarded stale invalidation')
-    metrics.increment('cache.invalidation.stale')
-  }
-})
-```
-
 ```ts title="src/cache/metrics.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -177,7 +157,6 @@ cache.on((event: CacheEvent) => {
   }
 })
 ```
-</CodeGroup>
 
 How to read the two counters:
 

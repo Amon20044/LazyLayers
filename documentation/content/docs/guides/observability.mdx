@@ -21,36 +21,6 @@ Everything the cache does emits an event, and `cache.on()` is how you receive th
 
 `on` returns an unsubscribe function. Call it on shutdown, or in tests, so handlers do not accumulate.
 
-<CodeGroup>
-```js title="src/cache/metrics.js"
-import { cache } from './index.js'
-
-const off = cache.on((event) => {
-  switch (event.type) {
-    case 'hit':
-      // level is 'L1' or 'L2'. That distinction is the whole point of two layers.
-      metrics.increment('cache.hit', { level: event.level })
-      break
-    case 'miss':
-      // level is 'L1', 'L2' or 'negative'.
-      metrics.increment('cache.miss', { level: event.level })
-      break
-    case 'loader:success':
-      metrics.timing('cache.loader.duration', event.durationMs)
-      break
-    case 'inflight:reuse':
-      metrics.increment('cache.inflight.reuse')
-      break
-    case 'set:received':
-      // A peer's broadcast warmed this server's L1 for free.
-      metrics.increment('cache.set.received')
-      break
-  }
-})
-
-process.on('SIGTERM', () => off())
-```
-
 ```ts title="src/cache/metrics.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -80,7 +50,6 @@ const off = cache.on((event: CacheEvent) => {
 
 process.on('SIGTERM', () => off())
 ```
-</CodeGroup>
 
 <Warning>
   **Never use a cache key as a metric label.** Events carry `event.key`, and forwarding it to a metrics backend creates one time series per distinct key. Your keyspace is unbounded by design, so that label is unbounded too, and a cardinality explosion will take down your metrics backend long before it takes down your cache. Label with `level`, `kind`, `result`, or `reason`. Put the key in a log line if you need it, never in a label.
@@ -91,19 +60,6 @@ The four numbers worth deriving from this stream first are your hit ratio, your 
 ## The dashboard
 
 A live view of counters, an L1 and L2 key explorer with per-key serialized versus decoded sizes, an event feed over server sent events, and the resolved configuration.
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  l2: new RedisStore(redis, { prefix: 'app:cache:' }),
-
-  observability: true,
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -119,7 +75,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 That starts a standalone server bound to `127.0.0.1` on port `7077` and serves the dashboard at `/__lazylayers`. There are no built-in credentials: with none configured, a random token is generated and the URL to open is printed once at startup:
 
@@ -137,30 +92,6 @@ Turning it on prints a one time warning to `console.warn`, deliberately outside 
 
 ### Configuring it
 
-<CodeGroup>
-```js title="src/cache/index.js"
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  l2: new RedisStore(redis, { prefix: 'app:cache:' }),
-
-  observability: {
-    enabled: true,
-    route: '/internal/cache',
-    // Ring buffer for the live feed. Held in memory, never written to Redis or disk.
-    maxEvents: 5_000,
-    // Decoded values larger than this are truncated in the UI.
-    maxValueBytes: 64 * 1024,
-    auth: {
-      username: 'ops',
-      password: process.env.CACHE_DASH_PASSWORD,
-    },
-    server: { host: '127.0.0.1', port: 7077 },
-    // Silence the one-time startup notice once you have read it.
-    quiet: true,
-  },
-})
-```
-
 ```ts title="src/cache/index.ts"
 const options: LazyLayersCacheOptions<string, User> = {
   ttlMs: 5 * 60 * 1000,
@@ -185,7 +116,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 ### Credentials from the environment
 
@@ -212,25 +142,6 @@ The rest of the surface, including `LAZY_OBS_TOKEN`, `LAZY_OBS_NO_SERVER`, and `
 
 Set `server: false` and mount the handler on a route your own middleware already protects. This is the only shape worth considering outside development, because it inherits your real authentication rather than adding a second, weaker one.
 
-<CodeGroup>
-```js title="src/server.js"
-import express from 'express'
-import { cache } from './cache/index.js'
-import { requireAdmin } from './auth.js'
-
-const app = express()
-const handler = cache.getObservabilityHandler()
-
-app.use('/internal/cache', requireAdmin, (req, res, next) => {
-  // The handler returns true when it answered the request.
-  if (!handler?.(req, res)) next()
-})
-
-process.on('SIGTERM', async () => {
-  await cache.closeObservability()
-})
-```
-
 ```ts title="src/server.ts"
 import express from 'express'
 import { cache } from './cache/index.js'
@@ -248,31 +159,12 @@ process.on('SIGTERM', async () => {
   await cache.closeObservability()
 })
 ```
-</CodeGroup>
 
 `getObservabilityHandler` returns `undefined` when observability is off, which is why the call is optional chained.
 
 ## Prometheus
 
 The dashboard is for a human looking at one process. Prometheus is for the fleet.
-
-<CodeGroup>
-```js title="src/cache/index.js"
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  l2: new RedisStore(redis, { prefix: 'app:cache:' }),
-
-  observability: {
-    enabled: true,
-    route: '/internal/cache',
-    auth: { username: 'ops', password: process.env.CACHE_DASH_PASSWORD },
-    prometheus: {
-      enabled: true,
-      prefix: 'lazycache',
-    },
-  },
-})
-```
 
 ```ts title="src/cache/index.ts"
 const options: LazyLayersCacheOptions<string, User> = {
@@ -292,7 +184,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 Metrics are exposed at `{route}/metrics`, so with the route above that is `/internal/cache/metrics`. The prefix defaults to `lazycache`.
 
@@ -318,16 +209,6 @@ If your scraper cannot present basic auth, `prometheus: { public: true }` leaves
 
 Raw events are published to a `node:diagnostics_channel` named `lazycache:cache:event`, which is the seam to attach a tracer to.
 
-<CodeGroup>
-```js title="src/cache/telemetry.js"
-import { subscribeTelemetry } from 'lazy-layers-cache'
-
-const unsubscribe = subscribeTelemetry((event) => {
-  // Span attributes, not metric labels. A span attribute may carry the key.
-  span.addEvent(event.type, { 'cache.level': String(event.level ?? '') })
-})
-```
-
 ```ts title="src/cache/telemetry.ts"
 import { subscribeTelemetry, type CacheEvent } from 'lazy-layers-cache'
 
@@ -336,7 +217,6 @@ const unsubscribe = subscribeTelemetry((event: CacheEvent) => {
   span.addEvent(event.type, { 'cache.level': String(event.level ?? '') })
 })
 ```
-</CodeGroup>
 
 The publish path is guarded by a `hasSubscribers` check, so with nothing attached it costs one boolean test on the hot path.
 

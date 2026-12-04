@@ -35,21 +35,6 @@ You write two files, not four. There is no `src/cache/bus.js` unless you need cr
 
 One connection, one file. The same Redis client that backs L2 also backs the event bus if you use one.
 
-<CodeGroup>
-```js title="src/cache/redis.js"
-import Redis from 'ioredis'
-
-export const redis = new Redis(process.env.REDIS_URL, {
-  maxRetriesPerRequest: 2,
-  enableReadyCheck: true,
-  enableOfflineQueue: true,
-})
-
-redis.on('error', (err) => {
-  console.error('[redis]', err.message)
-})
-```
-
 ```ts title="src/cache/redis.ts"
 import Redis from 'ioredis'
 
@@ -63,45 +48,12 @@ redis.on('error', (err: Error) => {
   console.error('[redis]', err.message)
 })
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="Build the cache">
 
 L1 is off. L2 is the only persistent layer. The TTLs are longer because L2 is invalidated directly rather than by expiry.
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-export const cache = new LazyLayersCache({
-  // No L1. Every read goes to L2 or the origin.
-  l1: false,
-
-  // Fallback lifetime for anything that does not set its own.
-  ttlMs: 5 * 60 * 1000,
-
-  levels: {
-    // Long, because L2 is the only tier and is invalidated directly.
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-
-  l2: new RedisStore(redis, {
-    prefix: 'app:cache:',
-    deleteStrategy: 'unlink',
-    scanCount: 500,
-  }),
-
-  // Optional. A bus is useful if other instances keep local L1 copies.
-  // eventBus: bus,
-
-  timeouts: { softMs: 800, hardMs: 5000 },
-  failSafe: { staleTtlMs: 30 * 1000 },
-  negativeCache: { ttlMs: 10 * 1000, maxEntries: 5_000 },
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -133,34 +85,12 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="Read and invalidate">
 
 The same `getOrSet` and `delete` API. A Redis L2 deletion is visible to other Redis clients because they share the same server. If other instances also keep local L1 copies, those copies need an event bus or a short TTL.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-}
-
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-
-  await cache.delete(`user:${id}`)
-
-  return updated
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -182,7 +112,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 </Step>
 
@@ -191,19 +120,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
 ## Adding cross-instance invalidation
 
 When serverless instances keep local L1 copies, a Redis L2 deletion does not immediately clear those in-process copies. Add a bus if those copies need prompt peer invalidation. With L1 disabled as above, deleting the shared Redis key is sufficient for the next read from Redis.
-
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { RedisEventBus } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
-  retryQueue: { maxSize: 1000 },
-  handlerConcurrency: 16,
-})
-
-await bus.connect()
-```
 
 ```ts title="src/cache/bus.ts"
 import { RedisEventBus } from 'lazy-layers-cache'
@@ -216,39 +132,8 @@ export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
 
 await bus.connect()
 ```
-</CodeGroup>
 
 Then wire it into the cache:
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  l1: false,
-
-  ttlMs: 5 * 60 * 1000,
-
-  levels: {
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-
-  l2: new RedisStore(redis, {
-    prefix: 'app:cache:',
-    deleteStrategy: 'unlink',
-    scanCount: 500,
-  }),
-
-  eventBus: bus,
-  source: process.env.FUNCTION_NAME ?? `fn-${process.pid}`,
-
-  timeouts: { softMs: 800, hardMs: 5000 },
-  failSafe: { staleTtlMs: 30 * 1000 },
-  negativeCache: { ttlMs: 10 * 1000, maxEntries: 5_000 },
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -281,7 +166,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 ## Platform notes
 

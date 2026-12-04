@@ -37,23 +37,6 @@ Same four-file layout as the quickstart. You are adding `src/cache/redis.js` and
 
 One connection, one file, imported by everything else. Keeping it separate matters because the event bus duplicates this client rather than opening a second one from scratch.
 
-<CodeGroup>
-```js title="src/cache/redis.js"
-import Redis from 'ioredis'
-
-export const redis = new Redis(process.env.REDIS_URL, {
-  // Fail a command rather than queueing it forever when Redis is unreachable.
-  maxRetriesPerRequest: 2,
-  enableReadyCheck: true,
-  enableOfflineQueue: true,
-})
-
-redis.on('error', (err) => {
-  // Never rethrow here. LazyLayers already degrades to L1 on its own.
-  console.error('[redis]', err.message)
-})
-```
-
 ```ts title="src/cache/redis.ts"
 import Redis from 'ioredis'
 
@@ -69,28 +52,12 @@ redis.on('error', (err: Error) => {
   console.error('[redis]', err.message)
 })
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="Create the event bus">
 
 Redis Pub/Sub is the default because you already have Redis for L2. It is at-most-once, so a server that is offline misses the event and reloads on its next request.
-
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { RedisEventBus } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-// The bus duplicates this client internally, because a Redis connection in
-// subscriber mode cannot run normal commands.
-export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
-  retryQueue: { maxSize: 1000 },
-  handlerConcurrency: 16,
-})
-
-await bus.connect()
-```
 
 ```ts title="src/cache/bus.ts"
 import { RedisEventBus } from 'lazy-layers-cache'
@@ -105,7 +72,6 @@ export const bus = new RedisEventBus(redis, 'lazylayers.invalidate', {
 
 await bus.connect()
 ```
-</CodeGroup>
 
 If you cannot tolerate a missed event, the durable transports are laid out tab by tab on the [production checklist](/docs/guides/event-buses).
 
@@ -127,44 +93,6 @@ export interface User {
 </Step>
 
 <Step title="Build the cache">
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-
-  levels: {
-    // Short, because this is your staleness window if an event is missed.
-    L1: { maxEntries: 10_000, ttlMs: 10 * 1000 },
-    // Long, because L2 is invalidated directly rather than by expiry.
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-
-  l2: new RedisStore(redis, {
-    prefix: 'app:cache:',
-    // UNLINK frees memory on a background thread, so a large delete does not
-    // block the Redis event loop.
-    deleteStrategy: 'unlink',
-    scanCount: 500,
-  }),
-
-  eventBus: bus,
-  // Identifies this server so it can ignore its own broadcasts. Must be unique.
-  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
-
-  // A value larger than this invalidates peers instead of priming them. There
-  // is no default, so without this a 5 MB value goes to every server.
-  broadcastSetMaxBytes: 32 * 1024,
-
-  timeouts: { softMs: 800, hardMs: 5000 },
-  failSafe: { staleTtlMs: 30 * 1000 },
-  negativeCache: { ttlMs: 10 * 1000, maxEntries: 5_000 },
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -205,39 +133,12 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="Read and invalidate">
 
 Nothing about your call sites changes. The same `getOrSet` now fans out, and the same `delete` now travels.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-  // On resolve: written to L1 and L2 here, then published as a `set` event.
-  // Every peer writes it into its own L1 on arrival, so their first read of
-  // this key is already a local hit.
-}
-
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-
-  // Drops the key from L1, L2, the negative cache, the stale copy and any
-  // in-flight promise, on this server and every peer.
-  await cache.delete(`user:${id}`)
-
-  return updated
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -264,7 +165,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 </Step>
 
@@ -310,21 +210,6 @@ That pairing, short L1 and long L2, is what makes a two tier cache worth having.
 
 `healthCheck()` connects, creates streams and consumers where the transport needs them, and returns `{ ok: false, error }` rather than throwing. Running it before you accept traffic turns a configuration mistake into a failed startup instead of a slow leak of stale reads.
 
-<CodeGroup>
-```js title="src/server.js"
-import { bus } from './cache/bus.js'
-import { app } from './app.js'
-
-const health = await bus.healthCheck()
-
-if (!health.ok) {
-  console.error('[cache] bus unavailable', health)
-  process.exit(1)
-}
-
-app.listen(3000)
-```
-
 ```ts title="src/server.ts"
 import { bus } from './cache/bus.js'
 import { app } from './app.js'
@@ -338,7 +223,6 @@ if (!health.ok) {
 
 app.listen(3000)
 ```
-</CodeGroup>
 
 ## Cap the fan-out
 

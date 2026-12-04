@@ -13,9 +13,38 @@ faq:
     a: "No. It is stampede protection. Redis failover, process pauses and loaders that ignore their abort signal can still allow overlapping origin work, so keep loaders read-only and pass the supplied `AbortSignal` to your database client."
 ---
 
-To prevent a cache stampede in Node.js, read through `getOrSet(key, loader)`. Concurrent callers for the same missing key share one loader call in the process, and with Redis L2 a per-key lease lets one instance load the key while the others wait to be woken. Both are on by default. In the herd benchmark in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#800-against-070), 10,000 concurrent callers on one cold key with a 20 ms loader ran it once, and all had the value within 30.8 ms.
+To prevent a cache stampede in Node.js, read through `getOrSet(key, loader)`. Concurrent callers for the same missing key share one loader call in the process, and with Redis L2 a per-key lease lets one instance load the key while the others wait to be woken. Both are on by default. In the fleet benchmark ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)), 1,200 concurrent callers on 6 servers asked for 20 cold keys and the origin ran 20 loads, one per key. In the single-process herd benchmark, 10,000 callers on one cold key with a 20 ms loader ran it once, and all had the value within 30.8 ms.
 
-A cache is a load absorber, and a stampede is the moment it stops absorbing. This page covers the concept, the mechanism that already handles it, and the automatic Redis coordination that applies when one process is not the whole picture.
+## The call you write
+
+You write the same call whether you run one server or twenty. The loader receives an `AbortSignal`, and you pass it to your database client so a timeout or a lost lease can cancel the query.
+
+```ts title="src/reports/repository.ts"
+import { cache } from '../cache/index.js'
+import type { Report } from '../types/report.js'
+import { db } from '../db.js'
+
+export async function getReport(id: string): Promise<Report | undefined> {
+  return cache.getOrSet(
+    `report:${id}`,
+    async ({ signal } = {}) => db.reports.findById(id, { signal }),
+    {
+      // Per-call tuning of the Redis lease taken by the first server to miss.
+      distributedLock: { ttlMs: 30_000, waitTimeoutMs: 45_000, onTimeout: 'throw' },
+    },
+  )
+}
+```
+
+These options tune stampede protection per call. The sizes of the tracking map and the origin gate are cache-wide, set where you build the cache.
+
+| Where | Option | What it controls |
+| --- | --- | --- |
+| Per call | `inflight.enabled`, `inflight.ttlMs` | Share one loader call among callers in this process, and for how long |
+| Per call | `originLoad.enabled` | Whether this load takes a slot in the origin gate |
+| Per call | `distributedLock` | The Redis lease: `enabled`, `ttlMs`, `waitTimeoutMs`, `pollMs`, `reconcileMs`, `onTimeout` |
+| Cache-wide | `inflight.maxEntries` | How many distinct keys are tracked at once |
+| Cache-wide | `originLoad` limits and `tenant` | How many loaders run and queue at once, and how they are shared among tenants |
 
 ## The thundering herd
 
@@ -35,19 +64,6 @@ This is on by default. You are not switching it on, and you should not switch it
 
 The first caller for a key stores its promise. Every caller that arrives while that promise is unsettled receives the same promise instead of starting a second load. When it settles, all of them resolve from one result and the entry is removed.
 
-<CodeGroup>
-```js title="src/products/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getProduct(id) {
-  return cache.getOrSet(`product:${id}`, async ({ signal } = {}) => {
-    // Runs once per cold key, no matter how many callers are waiting.
-    return db.products.findById(id, { signal })
-  })
-}
-```
-
 ```ts title="src/products/repository.ts"
 import { cache } from '../cache/index.js'
 import type { Product } from '../types/product.js'
@@ -60,7 +76,6 @@ export async function getProduct(id: string): Promise<Product | undefined> {
   })
 }
 ```
-</CodeGroup>
 
 Nothing in that code asks for dedupe. The collapse is a property of `getOrSet`.
 
@@ -86,20 +101,6 @@ The second row is there as a control, not as a configuration you should copy. It
 
 Tuning here means numbers. The two that matter are how long an in-flight entry stays reusable, and how many distinct keys can be tracked at once.
 
-<CodeGroup>
-```js title="src/cache/index.js"
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-
-  inflight: {
-    // The dedupe lifetime adapts to the wait and loader budgets automatically.
-    // How many distinct keys can be tracked at once. Size it to your concurrent
-    // cold key count, not to your total keyspace.
-    maxEntries: 10_000,
-  },
-})
-```
-
 ```ts title="src/cache/index.ts"
 const options: LazyLayersCacheOptions<string, Product> = {
   ttlMs: 5 * 60 * 1000,
@@ -114,7 +115,6 @@ const options: LazyLayersCacheOptions<string, Product> = {
 
 export const cache = new LazyLayersCache<string, Product>(options)
 ```
-</CodeGroup>
 
 `inflight.ttlMs` is derived automatically from the loader hard timeout, the distributed wait budget when locking is active, and a 50 ms margin, with a 5,000 ms minimum. Default settings produce 10,050 ms without locking and 20,100 ms with Redis locking. An explicit value still overrides this. Setting it below the time a healthy load needs can allow duplicate work. Settled promises are removed immediately.
 
@@ -125,21 +125,6 @@ export const cache = new LazyLayersCache<string, Product>(options)
 In-flight dedupe is per process. Four servers each collapse their own callers to one loader call, which is four queries rather than one. Usually that is fine. It stops being fine when the loader is genuinely expensive, when it hits a rate limited third party, or when you have twenty servers rather than four.
 
 With Redis L2, `getOrSet` automatically coordinates concurrent misses across instances, including misses after cache expiry. No lock configuration is required. If only L1 expires, a live L2 value refills it without invoking the loader.
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  l2: new RedisStore(redis, { prefix: 'app:cache:' }),
-  eventBus: bus,
-  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
-
-  // Locking and renewal are automatic with Redis L2.
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -157,7 +142,6 @@ const options: LazyLayersCacheOptions<string, Product> = {
 
 export const cache = new LazyLayersCache<string, Product>(options)
 ```
-</CodeGroup>
 
 ### What happens on a cold or expired key
 
@@ -209,10 +193,13 @@ Announcing costs nothing when nobody waits. A reader that finds the lease held l
 
 The origin gate caps how many loaders reach your database at once: 32 running and 1,024 queued keys by default, with a 1 s queue deadline. Without more, a burst of misses from one tenant fills that queue and every other tenant waits behind it. Give the gate a `tenant` function and waiting loads are served round-robin across tenants, in order within each one:
 
-```js
-const cache = createCache({
+```ts
+import { createCache } from 'lazy-layers-cache'
+import type { User } from '../types/user.js'
+
+const cache = createCache<string, User>({
   originLoad: {
-    tenant: (key) => key.split(':')[0],          // 'acme:user:7' → 'acme'
+    tenant: (key) => String(key).split(':', 1)[0], // 'acme:user:7' becomes 'acme'
     perTenant: { maxConcurrent: 8, maxQueued: 200 },
   },
 })
@@ -225,29 +212,16 @@ const cache = createCache({
 | Situation | Use |
 | --- | --- |
 | One server | In-flight dedupe alone |
-| Several servers, cheap loader | In-flight dedupe alone |
-| Several servers, expensive loader | Add the distributed lock |
-| Loader hits a rate limited third party | Add the distributed lock |
-| Many servers, hot shared keys | Add the lock, and keep `broadcastSetMaxBytes` set |
+| Several servers, cheap loader | In-flight dedupe alone, or leave the lease on |
+| Several servers, expensive loader | Keep the Redis lease on, which is the default with Redis L2 |
+| Loader hits a rate limited third party | Keep the Redis lease on |
+| Many servers, hot shared keys | Keep the lease on, and keep `broadcastSetMaxBytes` set |
 
 There is a third mechanism working alongside these, and it is easy to miss. When a `getOrSet` loader resolves with an event bus configured, the value itself is published, and every peer writes it straight into its own L1. One server pays for the query and the rest are warm before they ever ask, which flattens the herd before it forms.
 
 ## Watching the collapse
 
 Every reuse emits an event, so the collapse is measurable rather than assumed.
-
-<CodeGroup>
-```js title="src/cache/metrics.js"
-import { cache } from './index.js'
-
-cache.on((event) => {
-  // The herd collapsing. High counts next to low loader:start counts is health.
-  if (event.type === 'inflight:reuse') metrics.increment('cache.inflight.reuse')
-  // Tracking capacity exceeded. A steady stream means raise inflight.maxEntries.
-  if (event.type === 'inflight:bypass') metrics.increment('cache.inflight.bypass')
-  if (event.type === 'loader:start') metrics.increment('cache.loader.start')
-})
-```
 
 ```ts title="src/cache/metrics.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
@@ -261,7 +235,6 @@ cache.on((event: CacheEvent) => {
   if (event.type === 'loader:start') metrics.increment('cache.loader.start')
 })
 ```
-</CodeGroup>
 
 <Warning>
   Never use a cache key as a metric label. Keys are unbounded, and one high cardinality label will take down your metrics backend before it takes down your cache.

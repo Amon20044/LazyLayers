@@ -18,7 +18,7 @@ Request → Server C: L1 ─┘
 
 Server A receives a request for `user:42`. Its repository calls:
 
-```js title="Read through the cache"
+```ts title="Read through the cache"
 const user = await cache.getOrSet('user:42', async ({ signal } = {}) => {
   const row = await db.users.findById('42', { signal })
   return row ?? undefined
@@ -55,7 +55,7 @@ By default L1 retains encoded bytes, and a later L1 hit decodes a private copy r
 
 Someone updates user 42. Commit the change before invalidating:
 
-```js title="Invalidate after the commit"
+```ts title="Invalidate after the commit"
 const updated = await db.users.update('42', { name: 'Ada Lovelace' })
 await cache.invalidate('user:42')
 ```

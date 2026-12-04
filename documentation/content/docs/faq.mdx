@@ -33,4 +33,4 @@ faq:
     a: "Most applications need no code changes. Run Node.js 22 or later, remove any invalidation you published yourself after `set()` (it now does that), and stop catching `DistributedLockLostError` around loads. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy. MIGRATION.md lists every smaller change."
 ---
 
-Short answers to the questions people ask most about lazy-layers-cache 9.0.0. Every number comes from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which says how each was measured. For a side-by-side look at other libraries, see the [comparison](/docs/comparison).
+You only need `getOrSet(key, () => load())`; the cache handles layers, batching, stampedes, failures, eviction and invalidation. Short answers to the questions people ask most about lazy-layers-cache 9.0.0. Every number comes from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which says how each was measured. For a side-by-side look at other libraries, see the [comparison](/docs/comparison).
