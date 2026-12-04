@@ -2,6 +2,7 @@
   "title": "Concepts",
   "pages": [
     "layers",
+    "multi-tier",
     "eviction",
     "lazy-loading",
     "invalidation",

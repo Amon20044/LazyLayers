@@ -1,3 +1,66 @@
+# Migrating from 8.0 to 9.0
+
+Most applications upgrade without code changes. Check the four items below; everything else in 9.0
+is opt-in.
+
+The wire format is unchanged: 8.0 and 9.0 servers can share one Redis and one event bus during a
+rolling deploy, and each reads what the other writes.
+
+## 1. Node.js 22
+
+9.0 requires Node.js 22 or later. Node 20 reached end of life in April 2026.
+
+## 2. `set()` now invalidates other servers
+
+With an event bus, `set()` publishes a `del` for the key, so other servers drop their in-process
+copy instead of serving it until it expires. This fixes stale reads after a write, at the cost of one
+publish per write. If you published your own invalidation after `set()`, you can remove it.
+
+During a rolling deploy, an 8.0 server that receives this `del` drops its copy too: the event is the
+same one `delete()` sends.
+
+## 3. A load that loses its lease returns its value
+
+When another server takes over a key's lease while a load runs, 8.0 threw
+`DistributedLockLostError`. 9.0 returns the loaded value to its caller, stores nothing and emits
+`load:fenced`. Remove `catch` blocks that retried on that error; listen for `load:fenced` if you
+counted it.
+
+## 4. Smaller API changes
+
+| Change | What to do |
+| --- | --- |
+| `'lfu'` is a built-in policy | Rename a custom policy registered as `'lfu'`. |
+| `EventBusStatus` has `'gap'` | Add a case to exhaustive switches over bus statuses. Treat it like a reconnect after missed events. |
+| `OriginLoadGate.stats()` has `tenants` | Update assertions that compare the whole object. |
+| `CloudflareWorkerMemoryStore` holds at most 32 MiB | Pass `{ maxEntries, maxBytes }` if an isolate needs more, or fewer. Values over an eighth of `maxBytes` are not stored. |
+| `LogMethod` returns `unknown` | No change needed; a logger may now return a promise. |
+
+## Opt-in features
+
+- **More layers.** Replace `{ l1, l2 }` with `layers` when you want a second memory tier, another
+  shared store or per-layer limits:
+
+  ```ts
+  // 8.0
+  createCache({ levels: { L1: { maxEntries: 10_000 } }, l2: new RedisStore(redis) })
+
+  // 9.0, same behaviour
+  createCache({ layers: [memory({ maxEntries: 10_000 }), redisLayer({ client: redis })] })
+  ```
+
+  `l1`/`l2` keep working; the two forms cannot be mixed in one cache. See the
+  [multi-tier guide](https://lazy-layers-cache.vercel.app/docs/concepts/multi-tier).
+- **Outbox invalidation.** Swap `RedisEventBus` (pub/sub) for `RedisStreamEventBus` so a server
+  that loses its connection replays the invalidations it missed instead of emptying its memory.
+  Run every server on the same bus type: a pub/sub publisher and a Stream subscriber do not hear
+  each other, so switch the whole fleet in one deploy, or publish to both during the switch.
+- **Sync.** `cache.sync()` checks memory against the shared layer. Turn on
+  `sync: { onRecovery: true }` for a pub/sub bus, or `sync: { intervalMs }` as a safety net.
+- **Fair loading.** Add `originLoad.tenant` (and optionally `perTenant`) when many tenants share
+  one origin.
+- **LFU.** `policy: 'lfu'` on a memory layer whose traffic has a stable popular set.
+
 # Migrating from 0.7 to 8.0
 
 8.0 is a major release. Most applications upgrade by installing the optional packages they use

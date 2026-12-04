@@ -1,5 +1,92 @@
 # Changelog
 
+## 9.0.0 (unreleased)
+
+Multi-tier caching. A cache can now be built from any number of layers, each with its own eviction
+policy, limits and failure handling. Invalidation can survive an outage through a Redis Stream
+outbox, origin load is shared fairly across tenants, and every custom adapter fails open. The wire
+format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling
+deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
+
+### Breaking
+
+- Node.js 22 or later. Node 20 reached end of life in April 2026; CI runs on 22 and 24.
+- `lfu` is a built-in eviction policy name, so `registerEvictionPolicy('lfu', ...)` now throws.
+  Register a custom LFU under another name.
+- `EventBusStatus` gains `'gap'`. A custom bus or status listener that switches over the statuses
+  exhaustively needs a case for it.
+- `OriginLoadGate.stats()` gains a `tenants` field. Code that compares the whole object with
+  `deepEqual` needs updating.
+
+### Changed
+
+- `set()` publishes a `del` invalidation for the key, as `delete()` already did. Before, another
+  server kept serving its in-process copy until that copy expired. With an event bus this is one
+  extra publish per write; without one, nothing changes.
+- A load whose lease another server took over while it ran now returns its value to its caller,
+  stores nothing and emits `load:fenced`. Before, it threw `DistributedLockLostError`, which is
+  still exported for calls that have no stale value to fall back on.
+- `has()` answers from memory without a round trip when invalidation is trusted.
+- `CloudflareWorkerMemoryStore` is bounded in bytes as well as entries: 32 MiB per isolate by
+  default, and a value larger than an eighth of the limit is not stored. Pass
+  `{ maxEntries, maxBytes }` to change it. The 8.x form, `new CloudflareWorkerMemoryStore(1000)`,
+  still works.
+- A logger method may return anything (`LogMethod` returns `unknown`); a returned promise that
+  rejects is contained like a throw.
+
+### Added
+
+- **Layers.** `createCache({ layers: [...] })` with `memory()`, `redisLayer()`, `kvLayer()`,
+  `storeLayer()` and `{ use: 'name' }` entries for JSON configuration. Layer 0 keeps the
+  synchronous memory fast path. Further `memory()` entries are extra in-process tiers with their own
+  size and policy. Reads go nearest first and promote hits (`promote`: `'always'`, `'never'`,
+  `'adaptive'` or `{ minHits }`); writes and deletes go farthest first. Each layer has a deadline,
+  a concurrency limit with a bounded queue, a circuit breaker, `admit` size bounds, `maxTtl`,
+  `readOnly` and `write: 'background'`. A key whose write or delete failed is not read from that
+  layer until a retry succeeds. `cache.layers.describe()` and `cache.layers.health()` report each
+  layer. `l1`/`l2` work as before.
+- `defineStore({ name, get, set, delete })` to write a layer over any byte store, with `mapError`
+  to classify backend errors as `AdapterUnavailableError` or `AdapterRejectedError`.
+  `storeConformance` in `lazy-layers-cache/testing` runs the built-in stores' checks against it.
+- **Extensions.** Namespaced custom properties on any layer (`'acme.region': 'eu'`), typed by
+  augmenting `LayerExtensions` and given behaviour with `defineExtension` (validate, required
+  capabilities, wrap the store, default options). An unknown or invalid extension becomes a
+  diagnostic and is skipped; `strict: true` turns error diagnostics into a `CacheConfigError`.
+- **Diagnostics.** Each has a stable `code`, `severity`, `layer`, `path`, `message` and `hint`, is
+  written to the logger, emitted as a `diagnostic` event and passed to `onDiagnostic`.
+  Configuration errors are collected and thrown together as one `CacheConfigError`.
+- **LFU eviction.** `policy: 'lfu'` or `lfuPolicy({ maxFrequency, agingPeriod })`. O(1) per
+  operation, with aging so keys that were popular once do not stay forever.
+- **Guarded custom policies.** A custom eviction policy is checked when the store is built and
+  runs behind a guard: if a hook throws or picks a slot that is not resident, the store evicts in
+  insertion order from then on and reports `POLICY_FAILED`. Built-in policies are not wrapped.
+  `defineEvictionPolicy` checks a factory up front.
+- **Redis Stream outbox.** `RedisStreamEventBus` appends each invalidation to a Stream trimmed to
+  about `maxLen` entries (100,000). A cache that loses its connection keeps its memory, stops
+  reading it, and on reconnect replays what it missed before trusting it again. A gap longer than
+  the Stream's retention is reported as `gap`, and the cache empties its memory, or checks it with
+  `sync`. A handler that keeps failing on one event is skipped after `maxHandlerAttempts` and
+  reported the same way, so one bad event cannot stall the stream.
+- **Sync.** `cache.sync()` compares each in-process entry with the shared layer, keeps identical
+  ones and removes the rest; it never writes memory. `sync: { onRecovery: true }` runs it when a
+  bus without replay reconnects, and `sync: { intervalMs }` runs it periodically in bounded,
+  resumable batches. Both are off by default. Each run emits `sync:completed` with a `SyncReport`.
+- **Fair loading.** `originLoad.tenant(key)` serves waiting loads round-robin across tenants, FIFO
+  within one. `originLoad.perTenant: { maxConcurrent, maxQueued }` caps what one tenant may hold.
+- **Logger adapters.** `logger` takes one logger or a list. Each may implement any of `debug`,
+  `info`, `warn` and `error`, plus `name`, `minLevel`, `context` and `flush`; methods are called on
+  the logger itself. `defineLogger` types one. A logger that throws, rejects or hangs never affects
+  the cache; the first failure is reported once, and `flush` on close is bounded to one second.
+- `defineEventBus` types a custom bus and its optional `replaysMissedEvents`.
+
+### Fixed
+
+- A layer wrapped by an extension that copied the store with object spread lost its wrapped
+  methods on the signalled path.
+- A bus whose `subscribe` threw no longer leaves an unhandled rejection.
+- Loggers, telemetry adapters, event listeners and bus status listeners can no longer throw into a
+  cache operation.
+
 ## 8.0.0 (unreleased)
 
 A major release: a faster L1 engine with pluggable eviction, a light install, read-through features
