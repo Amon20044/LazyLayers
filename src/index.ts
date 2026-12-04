@@ -296,12 +296,15 @@ export type {
   RabbitMQEventBusOptions,
   RedisEventBusHealth,
   RedisEventBusOptions,
+  RedisStreamEventBusHealth,
+  RedisStreamEventBusOptions,
 } from './event-bus/index.js';
 export {
   defineEventBus,
   NatsEventBus,
   RabbitMQEventBus,
   RedisEventBus,
+  RedisStreamEventBus,
 } from './event-bus/index.js';
 
 export type {

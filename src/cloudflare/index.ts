@@ -1,6 +1,7 @@
 import type { CacheKey, CacheOptions, CacheStore } from '../types/index.js';
 import type { CloudflareKVNamespace } from '../cache/cloudflareKvStore.js';
 import { matchesPattern } from '../cache/pattern.js';
+import { estimateHeapBytes } from '../memory/sizeEstimate.js';
 import { decodeKVRecord, encodeKVRecord } from './kvWire.js';
 import { decodePortableCacheRecord, serializeCacheValue } from '../utils/cacheSerializer.js';
 import {
@@ -201,43 +202,118 @@ export interface CloudflareWorkerCacheOptions<V> extends CloudflareWorkerKVStore
   invalidationPublisher?: CloudflareInvalidationPublisher;
 }
 
-/** In-memory L1 values only. Safe to reuse across Worker requests. */
+/** Limits of a {@link CloudflareWorkerMemoryStore}. */
+export interface CloudflareWorkerMemoryOptions {
+  /** Most entries kept. Default 1,000. */
+  maxEntries?: number;
+  /**
+   * Most bytes kept, estimated from each value's heap footprint. Default 32 MiB,
+   * a quarter of a Worker isolate's 128 MB, leaving room for the request itself.
+   * A value larger than an eighth of this is not kept at all.
+   */
+  maxBytes?: number;
+  /** Bytes charged for one value. Default: a fast heap estimate. */
+  sizeOf?: (value: unknown) => number;
+}
+
+/** Default byte limit of the per-isolate Worker memory. */
+export const DEFAULT_WORKER_L1_MAX_BYTES = 32 * 1024 * 1024;
+
+interface WorkerEntry<V> {
+  value: V;
+  expiresAt: number;
+  bytes: number;
+}
+
+/**
+ * In-memory L1 values only. Safe to reuse across Worker requests. Bounded by
+ * entry count and by bytes, evicting the least recently used entry first, so
+ * it stays well inside a Worker isolate's 128 MB.
+ */
 export class CloudflareWorkerMemoryStore<V> {
-  private readonly entries = new Map<string, { value: V; expiresAt: number }>();
-  constructor(readonly maxEntries = 1_000) {
-    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0)
+  private readonly entries = new Map<string, WorkerEntry<V>>();
+  readonly maxEntries: number;
+  readonly maxBytes: number;
+  private readonly sizeOf: (value: unknown) => number;
+  private bytes = 0;
+
+  /** @param limits The entry limit, as in 8.x, or an options object. */
+  constructor(limits: number | CloudflareWorkerMemoryOptions = {}) {
+    const options = typeof limits === 'number' ? { maxEntries: limits } : limits;
+    this.maxEntries = options.maxEntries ?? 1_000;
+    this.maxBytes = options.maxBytes ?? DEFAULT_WORKER_L1_MAX_BYTES;
+    this.sizeOf = options.sizeOf ?? estimateHeapBytes;
+    if (!Number.isSafeInteger(this.maxEntries) || this.maxEntries <= 0)
       throw new RangeError('L1 maxEntries must be positive');
+    if (!Number.isSafeInteger(this.maxBytes) || this.maxBytes <= 0)
+      throw new RangeError('L1 maxBytes must be a positive whole number of bytes');
+    if (typeof this.sizeOf !== 'function') throw new TypeError('L1 sizeOf must be a function');
   }
+
+  /** Bytes currently charged. */
+  get byteSize(): number {
+    return this.bytes;
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
   get(key: CacheKey): V | undefined {
     const name = String(key);
     const entry = this.entries.get(name);
     if (!entry) return undefined;
     if (entry.expiresAt <= Date.now()) {
-      this.entries.delete(name);
+      this.remove(name, entry);
       return undefined;
     }
     this.entries.delete(name);
     this.entries.set(name, entry);
     return structuredClone(entry.value);
   }
+
   set(key: CacheKey, value: V, ttlMs: number): void {
     if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) throw new RangeError('L1 TTL must be positive');
-    const snapshot = structuredClone(value);
     const name = String(key);
-    this.entries.delete(name);
-    this.entries.set(name, { value: snapshot, expiresAt: Date.now() + ttlMs });
-    while (this.entries.size > this.maxEntries)
-      this.entries.delete(this.entries.keys().next().value!);
+    const previous = this.entries.get(name);
+    if (previous) this.remove(name, previous);
+    const snapshot = structuredClone(value);
+    let bytes: number;
+    try {
+      bytes = Math.max(0, Math.ceil(Number(this.sizeOf(snapshot)))) || 0;
+    } catch {
+      // A size function that fails keeps the value out, never the request.
+      return;
+    }
+    // One value must not push out most of the cache.
+    if (bytes > this.maxBytes / 8) return;
+    this.entries.set(name, { value: snapshot, expiresAt: Date.now() + ttlMs, bytes });
+    this.bytes += bytes;
+    while (this.entries.size > this.maxEntries || this.bytes > this.maxBytes) {
+      const oldest = this.entries.keys().next().value as string;
+      this.remove(oldest, this.entries.get(oldest) as WorkerEntry<V>);
+    }
   }
+
   delete(key: CacheKey): void {
-    this.entries.delete(String(key));
+    const name = String(key);
+    const entry = this.entries.get(name);
+    if (entry) this.remove(name, entry);
   }
+
   deleteByPattern(pattern: string): void {
-    for (const key of this.entries.keys())
-      if (matchesPattern(key, pattern)) this.entries.delete(key);
+    for (const [key, entry] of this.entries)
+      if (matchesPattern(key, pattern)) this.remove(key, entry);
   }
+
   clear(): void {
     this.entries.clear();
+    this.bytes = 0;
+  }
+
+  private remove(name: string, entry: WorkerEntry<V>): void {
+    this.entries.delete(name);
+    this.bytes -= entry.bytes;
   }
 }
 

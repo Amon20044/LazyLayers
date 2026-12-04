@@ -6,9 +6,28 @@ export interface EventBusHealth {
   error?: unknown;
 }
 
-export type EventBusStatus = 'connecting' | 'ready' | 'subscribed' | 'disconnected' | 'error';
+/**
+ * - `subscribed`: events are flowing; for a replaying bus, every missed event has been delivered.
+ * - `gap`: a replaying bus could not deliver some missed events (they aged out of retention).
+ */
+export type EventBusStatus =
+  | 'connecting'
+  | 'ready'
+  | 'subscribed'
+  | 'disconnected'
+  | 'error'
+  | 'gap';
 
 export interface EventBus {
+  /**
+   * True when events published while this subscriber was disconnected are
+   * delivered after it reconnects, before it reports `subscribed` (an outbox,
+   * such as `RedisStreamEventBus`). The cache then keeps its memory through
+   * a disconnect instead of emptying it. A bus that cannot replay some events
+   * reports `gap`.
+   */
+  readonly replaysMissedEvents?: boolean;
+
   connect?(): Promise<void>;
 
   healthCheck?(): Promise<EventBusHealth>;

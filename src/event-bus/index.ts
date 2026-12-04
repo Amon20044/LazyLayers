@@ -13,6 +13,11 @@ export type { RabbitMQEventBusHealth, RabbitMQEventBusOptions } from './rabbitmq
 export { RabbitMQEventBus } from './rabbitmqEventBus.js';
 export type { RedisEventBusHealth, RedisEventBusOptions } from './redisEventBus.js';
 export { RedisEventBus } from './redisEventBus.js';
+export type {
+  RedisStreamEventBusHealth,
+  RedisStreamEventBusOptions,
+} from './redisStreamEventBus.js';
+export { RedisStreamEventBus } from './redisStreamEventBus.js';
 export type { EventBusRetryQueueOptions } from './retryQueue.js';
 export { EventBusHandlerQueue } from './handlerQueue.js';
 export type { EventBusHandlerQueueOptions } from './handlerQueue.js';
