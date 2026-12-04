@@ -281,16 +281,22 @@ async function workingSetProfile(mod, configuration, explicitGcPauses) {
   });
   const payload = seededBytes(1024, 0x593daa3);
   for (let i = 0; i < 128; i++) await store.set(String(i), payload);
-  await fullGC(explicitGcPauses);
-  const before = memory();
-  const cycles = [];
-  for (let cycle = 0; cycle < 6; cycle++) {
+  const churn = async () => {
     for (let i = 0; i < 512; i++) {
       await store.set(`key:${i % 128}`, payload);
       if (i % 4 === 0) await store.delete(`key:${i % 128}`);
     }
     await store.clear();
     await fullGC(explicitGcPauses);
+  };
+  // One unmeasured cycle first: the first pass through the set/delete/clear
+  // paths allocates code and inline caches once (about 1 MiB of heap), which
+  // is warm-up, not retained growth.
+  await churn();
+  const before = memory();
+  const cycles = [];
+  for (let cycle = 0; cycle < 6; cycle++) {
+    await churn();
     cycles.push({ cycle, memory: memory(), ledger: budget.snapshot() });
   }
   store.close();
