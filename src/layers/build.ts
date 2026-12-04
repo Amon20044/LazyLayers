@@ -180,6 +180,10 @@ export class LayeredCache<K extends CacheKey = string, V = unknown> extends Lazy
   }
 }
 
+/** What a layer name may contain. */
+const LAYER_NAME = /^[\w.-]{1,64}$/;
+const LAYER_NAME_RULE = 'a layer name is 1 to 64 letters, digits, dots, dashes or underscores';
+
 /** Build a cache from `options.layers`. Called by `createCache` when `layers` is set. */
 export function buildLayeredCache<K extends CacheKey = string, V = unknown>(
   options: LayeredCacheOptions<K, V>,
@@ -280,11 +284,11 @@ export function buildLayeredCache<K extends CacheKey = string, V = unknown>(
   const memoryOptions: MemoryLayerOptions = memorySpec?.options ?? {};
   const memoryEnabled = memoryOptions.enabled !== false;
   const memoryName = memoryOptions.name ?? 'memory';
-  if (typeof memoryName !== 'string' || !/^[\w.-]{1,64}$/.test(memoryName)) {
+  if (typeof memoryName !== 'string' || !LAYER_NAME.test(memoryName)) {
     issues.push({
       code: 'LAYER_NAME_INVALID',
       path: 'layers[0].name',
-      message: 'a layer name is 1 to 64 letters, digits, dots, dashes or underscores',
+      message: LAYER_NAME_RULE,
     });
   }
   for (const key of ['promote', 'maxTtl', 'admit'] as const) {
@@ -516,11 +520,11 @@ function layerConfig(
     while (taken.has(`${spec.kind}-${suffix}`)) suffix++;
     name = `${spec.kind}-${suffix}`;
   }
-  if (typeof name !== 'string' || !/^[\w.-]{1,64}$/.test(name)) {
+  if (typeof name !== 'string' || !LAYER_NAME.test(name)) {
     issues.push({
       code: 'LAYER_NAME_INVALID',
       path: `${path}.name`,
-      message: 'a layer name is 1 to 64 letters, digits, dots, dashes or underscores',
+      message: LAYER_NAME_RULE,
     });
     return undefined;
   }

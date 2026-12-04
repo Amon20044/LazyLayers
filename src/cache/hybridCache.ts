@@ -19,6 +19,7 @@ import type {
 } from '../types/index.js';
 import { decodeCacheRecord, encodeWithStats, serialize } from '../utils/serializer.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
+import { callSafely } from '../utils/failOpen.js';
 import { CacheLog, type CacheLogger } from '../utils/logger.js';
 import {
   DEFAULT_FAIL_SAFE_MAX_BYTES,
@@ -63,7 +64,7 @@ import {
   type DistributedLockOptions,
   type LoadLease,
 } from './distributedLock.js';
-import type { CacheEvent, CacheEventHandler } from './events.js';
+import type { CacheEvent, CacheEventHandler, SyncReport } from './events.js';
 import { coarseNow } from '../memory/coarseClock.js';
 import {
   deferRefresh,
@@ -233,6 +234,33 @@ export interface HybridCacheResilienceOptions {
 
 export type CacheLayer<K extends CacheKey = string, V = unknown> = CacheStore<K, V> | false;
 
+/** See {@link HybridCacheOptions.sync}. */
+export interface SyncOptions {
+  /**
+   * Compare memory with the shared layer when the bus recovers, instead of
+   * emptying it. Default false: memory warms up again by itself, and a
+   * replaying bus (`RedisStreamEventBus`) avoids both. Turn it on for a large
+   * memory tier whose refill would load the origin.
+   */
+  onRecovery?: boolean;
+  /**
+   * Also compare every this many milliseconds while the bus is healthy. This
+   * catches an invalidation lost without the bus noticing (Redis pub/sub does
+   * not guarantee delivery). Each run costs one shared-layer read per key
+   * checked. Default: off.
+   */
+  intervalMs?: number;
+  /** Keys one periodic run checks; the next run continues from there. Default 10,000. */
+  maxKeysPerRun?: number;
+  /** Shared-layer reads in flight during a sync. Default 16. */
+  concurrency?: number;
+}
+
+/** Shared-layer reads that fail in a row before a sync stops. */
+const SYNC_MAX_CONSECUTIVE_FAILURES = 32;
+/** Marks a failed shared-layer read during a sync, as distinct from a miss. */
+const SYNC_READ_FAILED: unique symbol = Symbol('lazy-layers.syncReadFailed');
+
 export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> extends CacheOptions {
   l1?: CacheLayer<K, V>;
   l2?: CacheLayer<K, V>;
@@ -262,6 +290,15 @@ export interface HybridCacheOptions<K extends CacheKey = string, V = unknown> ex
    * logger has `debug`. A logger that throws or rejects never affects the cache.
    */
   logger?: CacheLogger | readonly CacheLogger[];
+  /**
+   * Check in-process memory against the shared layer (L2) after
+   * invalidations may have been missed: identical entries are kept, the rest
+   * removed. Sync only removes; it never writes memory, so it cannot bring
+   * back an old value. Off by default: after a bus outage memory is emptied
+   * and warms up again, or, with a replaying bus such as
+   * `RedisStreamEventBus`, kept and brought up to date by the replayed events.
+   */
+  sync?: SyncOptions;
   broadcastSet?: boolean;
   broadcastSetMaxBytes?: number;
   /**
@@ -340,6 +377,15 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private invalidationRevision = 0;
   private lastBusStatus?: EventBusStatus;
   private removeBusStatusListener?: () => void;
+  /** The sync in progress, so runs never overlap. */
+  private syncRun: Promise<SyncReport> | undefined;
+  /** Where the next periodic sync continues. */
+  private syncCursor: Iterator<K> | undefined;
+  private syncTimer: ReturnType<typeof setInterval> | undefined;
+  /** A replaying bus reported events it could not deliver. */
+  private replayGap = false;
+  /** Trust was restored at least once, so memory holds only checked entries. */
+  private trustedOnce = false;
   private readonly eventHandlers = new Set<CacheEventHandler>();
   private readonly telemetryShutdowns: (() => Promise<void>)[] = [];
   private readonly readyPromise: Promise<void>;
@@ -415,6 +461,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       this.telemetryShutdowns.push(guarded.shutdown);
     }
 
+    this.startPeriodicSync(options.sync);
+
     if (options.eventBus && options.subscribeToEvents !== false) {
       this.invalidationTrusted = false;
       const bus = options.eventBus;
@@ -424,6 +472,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         const remove = bus.onStatus?.((status: EventBusStatus) => {
           if (this.closed) return;
           this.lastBusStatus = status;
+          if (status === 'gap') {
+            this.replayGap = true;
+            this.markInvalidationUntrusted();
+          }
           if (status === 'connecting' || status === 'disconnected' || status === 'error')
             this.markInvalidationUntrusted();
           if (status === 'subscribed')
@@ -721,6 +773,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     // Reject queued origin work with its established gate error before aborting
     // the active leaders' cooperative cancellation signals.
     this.originGate.close();
+    clearInterval(this.syncTimer);
+    this.syncTimer = undefined;
     for (const controller of this.activeLeaders) controller.abort(new CacheClosedError());
     this.activeLeaders.clear();
     this.clearInflight();
@@ -776,10 +830,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         // The tags' tokens could not be read, so the value cannot be stored
         // with them. Remove the old value rather than leave it in place.
         await this.deleteLocal(key);
+        await this.publishKeyInvalidation(key);
         return;
       }
     }
     await this.writeValue(key, value, this.withTtlJitter(options), guard, stamp);
+    // Peers drop their in-process copy; they read the new value from L2.
+    await this.publishKeyInvalidation(key);
   }
 
   /**
@@ -1996,15 +2053,21 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     await this.deleteLocal(key);
     this.log.debug('cache delete', { key });
 
+    await this.publishKeyInvalidation(key);
+  }
+
+  /** Tell peers to drop their copy of `key`. Free without an event bus. */
+  private async publishKeyInvalidation(key: K): Promise<void> {
+    if (this.closed || this.options.eventBus === undefined) return;
+    const name = String(key);
+    const generation = this.generationForEvent(name);
     await this.publishInvalidation({
       id: createEventId(),
       type: 'del',
-      keys: [String(key)],
+      keys: [name],
       source: this.source,
       ts: Date.now(),
-      ...(this.generationForEvent(String(key)) === undefined
-        ? {}
-        : { generation: this.generationForEvent(String(key)) }),
+      ...(generation === undefined ? {} : { generation }),
       keyTypes: [typeof key === 'number' ? 'number' : 'string'],
     });
   }
@@ -2085,7 +2148,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         let queued = false;
         if (this.originLoadEnabled(options)) {
           // A free slot is taken at once; only a full gate needs a promise.
-          releaseOrigin = this.originGate.tryAcquire(controller.signal);
+          releaseOrigin = this.originGate.tryAcquire(controller.signal, key);
           if (releaseOrigin === undefined) {
             queued = true;
             releaseOrigin = await this.originGate.acquire(key, controller.signal);
@@ -3472,9 +3535,13 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearNegative();
     this.clearStale();
     this.forgetTagTokens();
-    void this.l1
-      ?.deleteByPattern('*')
-      .catch((error) => this.log.error('failed to flush untrusted L1', { error }));
+    // Memory is kept, unread, when it can be brought up to date on recovery:
+    // by replayed events or by a sync.
+    if (!this.keepsMemoryThroughOutage()) {
+      void this.l1
+        ?.deleteByPattern('*')
+        .catch((error) => this.log.error('failed to flush untrusted L1', { error }));
+    }
     this.emit({ type: 'invalidation:untrusted' });
   }
 
@@ -3484,7 +3551,17 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.clearInflight();
     this.clearNegative();
     this.clearStale();
-    await this.l1?.deleteByPattern('*');
+    const gap = this.replayGap;
+    this.replayGap = false;
+    if (this.busReplays() && !gap && this.trustedOnce) {
+      // Every missed invalidation was replayed before `subscribed`: memory is current.
+    } else if (this.syncOnRecovery() && this.trustedOnce) {
+      const report = await this.runSync('recovery', Number.POSITIVE_INFINITY);
+      // Entries that could not be checked must not be trusted.
+      if (!report.complete) await this.l1?.deleteByPattern('*');
+    } else {
+      await this.l1?.deleteByPattern('*');
+    }
     if (
       revision !== this.invalidationRevision ||
       this.closed ||
@@ -3494,22 +3571,149 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     )
       return;
     this.invalidationTrusted = true;
+    this.trustedOnce = true;
     this.emit({ type: 'invalidation:trusted' });
+  }
+
+  private busReplays(): boolean {
+    return this.options.eventBus?.replaysMissedEvents === true;
+  }
+
+  private keepsMemoryThroughOutage(): boolean {
+    return this.busReplays() || this.syncOnRecovery();
+  }
+
+  /**
+   * Compare in-process memory with the shared layer now: keep identical
+   * entries, remove the rest. Resolves with what was done; never rejects.
+   * Without an encoded shared layer there is nothing to compare with, and
+   * the report says so with `checked: 0`.
+   */
+  async sync(): Promise<SyncReport> {
+    this.ensureOpen();
+    return this.runSync('manual', Number.POSITIVE_INFINITY);
+  }
+
+  private startPeriodicSync(sync: SyncOptions | undefined): void {
+    if (sync === undefined) return;
+    for (const [name, value, min] of [
+      ['sync.intervalMs', sync.intervalMs, 1_000],
+      ['sync.maxKeysPerRun', sync.maxKeysPerRun, 1],
+      ['sync.concurrency', sync.concurrency, 1],
+    ] as const) {
+      if (
+        value !== undefined &&
+        (!Number.isSafeInteger(value) || value < min || value > 2 ** 31 - 1)
+      ) {
+        throw new RangeError(`${name} must be a whole number of at least ${min}`);
+      }
+    }
+    if (sync.intervalMs === undefined || !this.canSync()) return;
+    const maxKeys = sync.maxKeysPerRun ?? 10_000;
+    this.syncTimer = setInterval(() => {
+      // Untrusted memory is synced in full on recovery; skip until then.
+      if (this.closed || !this.invalidationTrusted || this.syncRun !== undefined) return;
+      void this.runSync('interval', maxKeys);
+    }, sync.intervalMs);
+    this.syncTimer.unref?.();
+  }
+
+  /** Whether recovery compares memory with the shared layer instead of emptying it. */
+  private syncOnRecovery(): boolean {
+    return this.options.sync?.onRecovery === true && this.canSync();
+  }
+
+  private canSync(): boolean {
+    return this.syncL1 !== undefined && this.isEncodedStore(this.l2);
+  }
+
+  /** Run one sync after any running one, so runs never overlap. */
+  private async runSync(reason: SyncReport['reason'], maxKeys: number): Promise<SyncReport> {
+    while (this.syncRun !== undefined) await this.syncRun;
+    const run = this.syncMemory(reason, maxKeys).finally(() => {
+      this.syncRun = undefined;
+    });
+    this.syncRun = run;
+    return run;
+  }
+
+  private async syncMemory(reason: SyncReport['reason'], maxKeys: number): Promise<SyncReport> {
+    const started = performance.now();
+    const report: SyncReport = {
+      reason,
+      checked: 0,
+      kept: 0,
+      dropped: 0,
+      failed: 0,
+      complete: true,
+      durationMs: 0,
+    };
+    const memory = this.syncL1;
+    const shared = this.l2;
+    if (memory !== undefined && shared !== undefined && this.isEncodedStore(shared)) {
+      const full = !Number.isFinite(maxKeys);
+      if (!full && this.syncCursor === undefined) this.syncCursor = memory.keysIterator();
+      const keys = full ? memory.keysIterator() : (this.syncCursor as Iterator<K>);
+      const concurrency = this.options.sync?.concurrency ?? 16;
+      let failuresInRow = 0;
+      const check = async (key: K): Promise<void> => {
+        const local = memory.peekEncoded(key);
+        if (local === undefined) return;
+        report.checked += 1;
+        const remote = await this.runL2<{ buffer: Buffer } | undefined | typeof SYNC_READ_FAILED>(
+          'get',
+          key,
+          () => shared.getEncoded(key),
+          SYNC_READ_FAILED,
+        );
+        if (remote === SYNC_READ_FAILED) {
+          report.failed += 1;
+          failuresInRow += 1;
+          await memory.delete(key);
+          return;
+        }
+        failuresInRow = 0;
+        if (remote !== undefined && remote.buffer.equals(local)) {
+          report.kept += 1;
+          return;
+        }
+        await memory.delete(key);
+        report.dropped += 1;
+      };
+      let budget = maxKeys;
+      while (budget > 0) {
+        if (this.closed || failuresInRow >= SYNC_MAX_CONSECUTIVE_FAILURES) {
+          report.complete = false;
+          break;
+        }
+        const batch: K[] = [];
+        while (batch.length < concurrency && budget > 0) {
+          const next = keys.next();
+          if (next.done) break;
+          batch.push(next.value);
+          budget -= 1;
+        }
+        if (batch.length === 0) {
+          if (!full) this.syncCursor = undefined;
+          break;
+        }
+        await Promise.all(batch.map(check));
+      }
+    }
+    report.durationMs = Math.round((performance.now() - started) * 1000) / 1000;
+    this.emit({ type: 'sync:completed', ...report });
+    if (report.dropped > 0 || report.failed > 0) {
+      this.log.info('memory synced with the shared layer', { ...report });
+    }
+    return report;
   }
 
   protected emit(event: CacheEvent): void {
     for (const handler of this.eventHandlers) {
-      try {
-        const result = handler(event) as unknown;
-        // An async handler's rejection must not become an unhandled rejection.
-        if (result !== undefined && typeof (result as Promise<void>).then === 'function') {
-          (result as Promise<void>).then(undefined, (error: unknown) =>
-            this.log.error('cache event handler failed', { event: event.type, error }),
-          );
-        }
-      } catch (error) {
-        this.log.error('cache event handler failed', { event: event.type, error });
-      }
+      callSafely(
+        () => handler(event),
+        (error) => this.log.error('cache event handler failed', { event: event.type, error }),
+      );
     }
 
     // Telemetry hook: a single boolean check unless an APM is subscribed.
@@ -3851,6 +4055,12 @@ function validateCacheBudgets(options: CacheOptions): void {
       throw new RangeError('originLoad.maxConcurrent must be a positive safe integer');
     assertBudget('originLoad.maxQueued', options.originLoad.maxQueued, true);
     assertBudget('originLoad.queueTimeoutMs', options.originLoad.queueTimeoutMs, true, 2 ** 31 - 1);
+    assertBudget(
+      'originLoad.perTenant.maxConcurrent',
+      options.originLoad.perTenant?.maxConcurrent,
+      true,
+    );
+    assertBudget('originLoad.perTenant.maxQueued', options.originLoad.perTenant?.maxQueued, true);
   }
 }
 

@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { LockingStore } from './helpers/lockingStore.js';
 
 const { createCache, defineEventBus, defineLogger, defineTelemetry, MemoryStore } = await import(
   '../dist/index.js'
@@ -330,24 +331,6 @@ test('Symbol.asyncDispose closes the cache', async () => {
   await cache[Symbol.asyncDispose]();
   await assert.rejects(cache.set('k', 'v'));
 });
-
-class LockingStore extends MemoryStore {
-  locks = new Map();
-  async acquireLock(key, token, ttlMs) {
-    const lock = this.locks.get(key);
-    if (lock && lock.expiresAt > Date.now()) return false;
-    this.locks.set(key, { token, expiresAt: Date.now() + ttlMs });
-    return true;
-  }
-  async releaseLock(key, token) {
-    if (this.locks.get(key)?.token === token) this.locks.delete(key);
-  }
-  async renewLock(key, token, ttlMs) {
-    if (this.locks.get(key)?.token !== token) return false;
-    this.locks.set(key, { token, expiresAt: Date.now() + ttlMs });
-    return true;
-  }
-}
 
 test('a load whose key is deleted mid-flight returns its value instead of throwing', async () => {
   const l2 = new LockingStore();

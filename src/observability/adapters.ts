@@ -9,6 +9,7 @@
  * - `flush` and `close` run once on cache close, each bounded by a deadline.
  */
 import type { CacheEvent, CacheEventHandler } from '../cache/events.js';
+import { callSafely, settleWithin } from '../utils/failOpen.js';
 
 export type CacheEventType = CacheEvent['type'];
 
@@ -75,48 +76,32 @@ export function guardTelemetry(
     }
   };
 
+  const succeeded = () => {
+    failures = 0;
+  };
+
   const handler: CacheEventHandler = (event) => {
     if (wanted !== undefined && !wanted.has(event.type)) return;
     if (suspendedUntil !== 0) {
       if (Date.now() < suspendedUntil) return;
       suspendedUntil = 0;
     }
-    try {
-      const result = adapter.onEvent(event) as unknown;
-      if (result !== undefined && typeof (result as Promise<void>).then === 'function') {
-        (result as Promise<void>).then(() => {
-          failures = 0;
-        }, fail);
-      } else {
-        failures = 0;
-      }
-    } catch (error) {
-      fail(error);
-    }
+    callSafely(() => adapter.onEvent(event), fail, succeeded);
   };
 
   const bounded = async (step: 'flush' | 'close') => {
     const call = adapter[step];
     if (typeof call !== 'function') return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        Promise.resolve().then(() => call.call(adapter)),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(() => {
-            report(
-              `telemetry adapter "${adapter.name}" ${step} passed ${CLOSE_DEADLINE_MS} ms`,
-              undefined,
-            );
-            resolve();
-          }, CLOSE_DEADLINE_MS);
-          timer.unref?.();
-        }),
-      ]);
-    } catch (error) {
-      report(`telemetry adapter "${adapter.name}" ${step} failed`, error);
-    } finally {
-      clearTimeout(timer);
+    const outcome = await settleWithin(
+      () => call.call(adapter),
+      CLOSE_DEADLINE_MS,
+      (error) => report(`telemetry adapter "${adapter.name}" ${step} failed`, error),
+    );
+    if (outcome === 'timeout') {
+      report(
+        `telemetry adapter "${adapter.name}" ${step} passed ${CLOSE_DEADLINE_MS} ms`,
+        undefined,
+      );
     }
   };
 

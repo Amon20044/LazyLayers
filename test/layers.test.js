@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
+import { LockingStore } from './helpers/lockingStore.js';
 
 const lib = await import('../dist/index.js');
 const {
@@ -422,24 +423,6 @@ test('a memory() after a shared layer is a configuration error', () => {
 });
 
 // ── Coordinator ─────────────────────────────────────────────────────────────
-
-class LockingStore extends MemoryStore {
-  locks = new Map();
-  async acquireLock(key, token, ttlMs) {
-    const lock = this.locks.get(key);
-    if (lock && lock.expiresAt > Date.now()) return false;
-    this.locks.set(key, { token, expiresAt: Date.now() + ttlMs });
-    return true;
-  }
-  async releaseLock(key, token) {
-    if (this.locks.get(key)?.token === token) this.locks.delete(key);
-  }
-  async renewLock(key, token, ttlMs) {
-    if (this.locks.get(key)?.token !== token) return false;
-    this.locks.set(key, { token, expiresAt: Date.now() + ttlMs });
-    return true;
-  }
-}
 
 test('the nearest layer with leases coordinates, so two caches load a key once', async () => {
   const shared = new LockingStore();

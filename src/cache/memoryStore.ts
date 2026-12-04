@@ -560,6 +560,34 @@ export class MemoryStore<K extends CacheKey, V>
     };
   }
 
+  /**
+   * The stored record of a live entry, without counting a read: eviction
+   * order and admission statistics are untouched. In reference mode the
+   * value is encoded on demand. Undefined when absent, expired or unencodable.
+   */
+  peekEncoded(key: K): Buffer | undefined {
+    const table = this.table;
+    const slot = table.slotOf(key);
+    if (slot === 0 || (table.expiresAt[slot] as number) <= now()) return undefined;
+    if (this.valueMode === 'reference') {
+      try {
+        return serializeWithStats(table.values[slot], this.codecOptions({})).buffer;
+      } catch {
+        return undefined;
+      }
+    }
+    const stored = table.values[slot] as Buffer | string;
+    return typeof stored === 'string' ? Buffer.from(stored, 'latin1') : stored;
+  }
+
+  /**
+   * Keys currently held, as a live iterator: it stays valid while entries
+   * are added and removed, and may yield expired keys. Package-internal.
+   */
+  keysIterator(): IterableIterator<K> {
+    return this.table.index.keys();
+  }
+
   /** Encoded (uncompressed) size of a live entry, or 0 when absent or unknown. Not a hit. */
   payloadBytesOf(key: K): number {
     const slot = this.table.slotOf(key);

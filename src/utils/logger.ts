@@ -1,4 +1,5 @@
 import { debugLog, errorLog, infoLog, isDebugEnabled, warnLog } from './debugLog.js';
+import { callSafely, settleWithin } from './failOpen.js';
 
 /** Structured fields attached to a log line. */
 export type LogFields = Record<string, unknown>;
@@ -179,50 +180,30 @@ export class CacheLog {
  * never turn a cache operation, or its error handling, into a failure.
  */
 function call(sink: Sink, level: LogLevel, message: string, fields: LogFields): void {
-  try {
-    const logger = sink.logger;
-    const method = logger[level];
-    if (typeof method !== 'function') return;
-    const result = method.call(logger, fields, message);
-    if (
-      result !== null &&
-      typeof result === 'object' &&
-      typeof (result as Promise<void>).then === 'function'
-    ) {
-      (result as Promise<void>).then(undefined, (error: unknown) => failed(sink, error));
-    }
-  } catch (error) {
-    failed(sink, error);
-  }
+  const logger = sink.logger;
+  const method = logger[level];
+  if (typeof method !== 'function') return;
+  callSafely(
+    () => method.call(logger, fields, message),
+    (error) => failed(sink, error),
+  );
 }
 
+/** Report a logger's first failure to the console, once. */
 function failed(sink: Sink, error: unknown): void {
   if (sink.failed) return;
   sink.failed = true;
-  try {
-    warnLog(`cache logger "${sink.name}" failed; its failing lines are dropped`, {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  } catch {
-    // Nothing left to report to.
-  }
+  warnLog(`cache logger "${sink.name}" failed; its failing lines are dropped`, {
+    error: error instanceof Error ? error.message : String(error),
+  });
 }
 
 async function flushSink(sink: Sink): Promise<void> {
   const flush = sink.logger.flush;
   if (typeof flush !== 'function') return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      Promise.resolve().then(() => flush.call(sink.logger)),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, FLUSH_DEADLINE_MS);
-        timer.unref?.();
-      }),
-    ]);
-  } catch (error) {
-    failed(sink, error);
-  } finally {
-    clearTimeout(timer);
-  }
+  await settleWithin(
+    () => flush.call(sink.logger),
+    FLUSH_DEADLINE_MS,
+    (error) => failed(sink, error),
+  );
 }

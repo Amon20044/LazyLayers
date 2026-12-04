@@ -109,6 +109,22 @@ export interface OriginLoadOptions {
   maxQueued?: number;
   /** How long a queued request may wait before it is rejected. */
   queueTimeoutMs?: number;
+  /**
+   * The tenant a key belongs to, for fair loading. When set, waiting loads
+   * are served round-robin across tenants instead of first-come first-served,
+   * so a tenant with a burst of misses cannot make every other tenant wait.
+   * Keys for which it returns `undefined` share one default tenant.
+   *
+   * @example tenant: (key) => String(key).split(':', 1)[0]
+   */
+  tenant?: (key: CacheKey) => string | undefined;
+  /** Limits per tenant. Need `tenant`. */
+  perTenant?: {
+    /** Origin loads one tenant may run at once. Default: `maxConcurrent` (no cap). */
+    maxConcurrent?: number;
+    /** Loads one tenant may have waiting. Default: `maxQueued`. */
+    maxQueued?: number;
+  };
 }
 
 export interface NegativeCacheOptions {

@@ -4,6 +4,23 @@ import type { UnavailableReason } from '../layers/errors.js';
 import type { LayerState } from '../layers/types.js';
 import type { CircuitBreakerState } from './circuitBreaker.js';
 
+/** What one sync of in-process memory against the shared layer did. */
+export interface SyncReport {
+  /** `recovery`: the event bus came back. `interval`: the periodic check. `manual`: `cache.sync()`. */
+  reason: 'recovery' | 'interval' | 'manual';
+  /** Entries compared with the shared layer. */
+  checked: number;
+  /** Entries identical to the shared layer, kept. */
+  kept: number;
+  /** Entries that differed or were gone from the shared layer, removed. */
+  dropped: number;
+  /** Entries whose shared copy could not be read, removed to be safe. */
+  failed: number;
+  /** False when the run stopped early: the shared layer kept failing, or the cache closed. */
+  complete: boolean;
+  durationMs: number;
+}
+
 export type CacheEvent =
   | { type: 'hit'; key: CacheKey; level: CacheLevel }
   | { type: 'miss'; key: CacheKey; level: CacheLevel | 'negative' }
@@ -67,6 +84,7 @@ export type CacheEvent =
   | { type: 'invalidation:duplicate'; eventId: string }
   | { type: 'invalidation:untrusted' }
   | { type: 'invalidation:trusted' }
+  | ({ type: 'sync:completed' } & SyncReport)
   | {
       type: 'invalidation:stale';
       eventId: string;
