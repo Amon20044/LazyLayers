@@ -12,7 +12,7 @@ faq:
     a: "Yes. `createCache({ l1, l2 })` works as in 8.x. `layers` is the alternative, and the two cannot be combined in one cache."
 ---
 
-`createCache({ layers })` builds a cache from an ordered list of layers, nearest first. Use it when two levels are not enough: a small hot set and a larger compact set in memory, a regional Redis in front of a global store, or a store of your own.
+A multi-tier cache keeps data in several stores ordered from nearest to farthest: process memory answers in nanoseconds, a shared store such as Redis lets every server reuse one load, and the database is asked only when every tier misses. In lazy-layers-cache, `createCache({ layers })` builds that cache from an ordered list, nearest first, and each layer gets its own eviction policy, byte limit, TTL cap, deadline, concurrency limit and circuit breaker. Use it when two levels are not enough: a small hot set and a larger compact set in memory, a regional Redis in front of a global store, or a store of your own.
 
 ```ts
 import { createCache, memory, redisLayer, kvLayer } from 'lazy-layers-cache'

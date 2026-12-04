@@ -336,7 +336,15 @@ setMany(entries: Iterable<readonly [K, V]>, options?: CacheOptions): Promise<voi
 deleteMany(keys: readonly K[]): Promise<void>
 ```
 
-Batch versions of `get`, `set` and `delete`, with the same guarantees per key. Results follow the order of `keys`. At most 64 operations run at once, so a large batch cannot flood L2.
+Batch versions of `get`, `set` and `delete`, with the same guarantees per key. Results follow the order of `keys`. At most 64 operations run at once, so a large batch cannot flood L2. With `RedisStore`, those 64 go to Redis as one Lua script ([batch scripts](/docs/guides/redis-lua-scripts)), and `setMany` and `deleteMany` tell peers in one event per 256 keys.
+
+### runScript
+
+```ts
+runScript(name: string, keys: readonly K[], args?: readonly (string | number | Buffer)[]): Promise<unknown>
+```
+
+Runs a Lua script registered in the L2 store's `scripts` option on the Redis keys of `keys` (`KEYS[1..n]`) and their lease keys (`KEYS[n+1..2n]`), and returns its reply. A script declared `writes: true` is fenced against loads in flight, and its keys are dropped from memory here and on peers afterwards, even when it fails. Throws a `TypeError` for an unknown name or an L2 that cannot run scripts; script errors reach the caller. See the [Redis Lua scripts guide](/docs/guides/redis-lua-scripts).
 
 ### getOrSetMany
 

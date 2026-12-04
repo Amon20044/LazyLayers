@@ -183,10 +183,10 @@ Passed to the `RedisStore` constructor, not to the cache.
   Redis runs one script at a time, so `maxKeys` also bounds how long one script holds Redis: 64 keys take well under a millisecond. Used with the v2 layout on standalone Redis and Sentinel. Redis Cluster keeps one script per key, since each key has its own slot. `false` runs one script per call.
 </ParamField>
 
-<ParamField path="scripts" type="Record<string, { lua: string; writes?: boolean; buffers?: boolean }>">
+<ParamField path="scripts" type="Record<string, { lua: string; writes?: boolean; readOnly?: boolean; buffers?: boolean }>">
   Lua scripts of your own, run with `cache.runScript(name, keys, args)` (or `store.runScript`). In the script, `KEYS[1..n]` are the Redis keys of the n cache keys you pass and `KEYS[n+1..2n]` their lease keys; `ARGV` holds your arguments. Values are stored in the cache's own encoding, so a script works best on TTLs, existence and keys of its own; read and write cached values through the cache.
 
-  With `writes: true`, the script is fenced: it deletes the lease keys after it runs, so a load in flight on any server cannot write over the change. `cache.runScript` then drops the keys from memory here and tells peers to drop theirs, so the next read sees what the script left in Redis. `buffers: true` returns bulk replies as Buffers. Errors reach the caller.
+  With `writes: true`, the script is fenced: it deletes the lease keys after it runs, so a load in flight on any server cannot write over the change. `cache.runScript` then drops the keys from memory here and tells peers to drop theirs, so the next read sees what the script left in Redis. `readOnly: true` marks a script that only reads, so ioredis may send it to a replica; leave it unset for anything that writes, `PEXPIRE` included. `buffers: true` returns bulk replies as Buffers. Errors reach the caller. The [Lua scripts guide](/docs/guides/redis-lua-scripts) has more examples.
 
   ```js
   const cache = await setupCache({

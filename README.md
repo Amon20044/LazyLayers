@@ -15,9 +15,24 @@ Use it to:
 - stack as many layers as you need, each with its own size, eviction policy (S3-FIFO, LRU, LFU, SIEVE, FIFO or your own), TTL cap and failure limits;
 - stop cache stampedes: concurrent callers for one key share one load in a process, and a Redis lease makes one instance load it for the whole fleet;
 - keep every instance's L1 correct after a write, invalidating by key, pattern or tag over Redis Pub/Sub, a Redis Stream outbox that replays missed invalidations, RabbitMQ, NATS, Durable Objects or MongoDB;
-- keep serving when Redis, the bus or the database fails, with fail-safe stale values, stale-while-revalidate, early refresh and circuit breakers;
+- keep serving when Redis, the bus or the database fails, with fail-safe stale values, stale-while-revalidate, early refresh and circuit breakers, and repair what an outage missed once it ends;
+- cut Redis round trips: calls made together run as one Lua script per 64 keys, and Lua scripts of your own run on cache keys with `cache.runScript`;
 - bound L1 by bytes as well as entries, with S3-FIFO eviction, and give memory back when the heap or the process nears its limit;
 - run several instances without Redis: locks, counters, rate limits and invalidation on Cloudflare Durable Objects or MongoDB.
+
+## What's new in 9.0
+
+| | |
+| --- | --- |
+| **Layers** | Any number of cache layers, each with its own eviction policy, byte limit, TTL cap, deadline and circuit breaker |
+| **Batch scripts** | Redis reads, writes and deletes issued together run as one Lua script per 64 keys: 500 keys, 8 script calls ([measured](BENCHMARKS.md#batch-scripts)) |
+| **Your own Lua** | `scripts` option and `cache.runScript`, fenced against loads in flight and synced to every server's memory |
+| **Outage recovery** | Invalidations the bus missed are resent; writes Redis missed are repaired; a Redis Streams outbox replays what peers missed |
+| **Off-thread compression** | Values from 64 KiB are compressed on the libuv pool: worst event-loop stall 461 ms → 169 ms ([measured](BENCHMARKS.md#a-fleet-of-servers-under-faults)) |
+| **LFU and tenant fairness** | A built-in LFU policy, and round-robin origin loading across tenants |
+| **Fleet tested** | Six servers in Docker under Redis freezes, Sentinel and Cluster failovers and a crashed lease holder ([results](BENCHMARKS.md#a-fleet-of-servers-under-faults)) |
+
+8.0 and 9.0 servers share Redis and an event bus during a rolling deploy; see [MIGRATION.md](MIGRATION.md).
 
 Version 9.0.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md) and on the [comparison page](https://lazy-layers-cache.vercel.app/docs/comparison).
 

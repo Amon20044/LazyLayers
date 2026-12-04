@@ -205,6 +205,21 @@ Announcing costs nothing when nobody waits. A reader that finds the lease held l
   Without an event bus, losers pay up to `pollMs` of added latency. With one, they are woken within one bus hop of the owner finishing.
 </Warning>
 
+## Keep one tenant from taking every origin slot
+
+The origin gate caps how many loaders reach your database at once: 32 running and 1,024 queued keys by default, with a 1 s queue deadline. Without more, a burst of misses from one tenant fills that queue and every other tenant waits behind it. Give the gate a `tenant` function and waiting loads are served round-robin across tenants, in order within each one:
+
+```js
+const cache = createCache({
+  originLoad: {
+    tenant: (key) => key.split(':')[0],          // 'acme:user:7' → 'acme'
+    perTenant: { maxConcurrent: 8, maxQueued: 200 },
+  },
+})
+```
+
+`perTenant` caps the running slots and queue places a single tenant may hold, so one tenant's surge is rejected early instead of slowing everyone. A `tenant` function that throws puts the key in a shared default tenant. In-flight dedupe still runs first, so ten thousand callers for one key take one slot, not ten thousand.
+
 ## Choosing
 
 | Situation | Use |

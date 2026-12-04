@@ -116,6 +116,12 @@ In the fleet harness, with the 10 s default, servers skipped Redis for about 15 
   **Invalidations the bus misses are sent again.** When a publish fails, or the event-bus breaker skips it, the cache remembers which keys it invalidated and retries every 250 ms (while the breaker allows) until the bus takes them. Peers then drop their copies and read the current value. A `set` is resent as a delete of the key, because its value may be out of date by then. The cache remembers up to 10,000 keys and 64 patterns; past that it sends one delete of every key, which costs peers their memory tier but never leaves them stale. `event-bus:publish-skipped` and `event-bus:publish-error` still tell you the bus is failing.
 </Note>
 
+## Writes Redis missed are repaired
+
+If a `set` or `delete` cannot reach Redis, or the L2 breaker skips it, Redis may still hold the value that change was meant to replace. Reading that key from Redis would serve it, so the cache remembers the key and skips Redis for it until the change is repaired. Repair deletes the key from Redis, so the next read loads the current value from your loader, and peers are told to drop their copies too.
+
+Repairs are retried every 5 s, up to 128 keys a pass, and at once when the Redis client reports it is ready again. A failed pattern delete blocks every key it matches until whatever it should have removed has expired. Past 10,000 remembered keys or 64 patterns, the cache stops reading Redis altogether for as long as any value there can live, rather than risk serving an old one. Every one of these limits is fixed, so an outage cannot grow memory without bound.
+
 ## Stale fallback
 
 When a loader fails, you often have a perfectly serviceable slightly older answer sitting in memory. Stale fallback returns it instead of propagating the error.

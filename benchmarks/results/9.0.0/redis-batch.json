@@ -1,0 +1,73 @@
+{
+  "version": "9.0.0",
+  "keys": 500,
+  "rounds": 5,
+  "node": "v24.22.2",
+  "results": [
+    {
+      "name": "setMany",
+      "off": {
+        "scripts": 500,
+        "redisCpuMs": 1.026,
+        "wallMs": 6.485375000000005
+      },
+      "on": {
+        "scripts": 8,
+        "redisCpuMs": 0.771,
+        "wallMs": 4.031499999999994
+      }
+    },
+    {
+      "name": "getMany, from Redis",
+      "off": {
+        "scripts": 500,
+        "redisCpuMs": 0.863,
+        "wallMs": 4.895165999999989
+      },
+      "on": {
+        "scripts": 8,
+        "redisCpuMs": 0.582,
+        "wallMs": 3.039916000000005
+      }
+    },
+    {
+      "name": "concurrent get, from Redis",
+      "off": {
+        "scripts": 500,
+        "redisCpuMs": 0.867,
+        "wallMs": 4.676333
+      },
+      "on": {
+        "scripts": 8,
+        "redisCpuMs": 0.583,
+        "wallMs": 3.0794589999999857
+      }
+    },
+    {
+      "name": "deleteMany",
+      "off": {
+        "scripts": 500,
+        "redisCpuMs": 0.642,
+        "wallMs": 4.015332999999941
+      },
+      "on": {
+        "scripts": 8,
+        "redisCpuMs": 0.446,
+        "wallMs": 2.9618749999999636
+      }
+    },
+    {
+      "name": "invalidateByPattern",
+      "off": {
+        "scripts": 500,
+        "redisCpuMs": 1.335,
+        "wallMs": 36.26716699999997
+      },
+      "on": {
+        "scripts": 8,
+        "redisCpuMs": 0.477,
+        "wallMs": 1.8743750000001
+      }
+    }
+  ]
+}

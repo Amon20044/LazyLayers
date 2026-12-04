@@ -8,6 +8,23 @@ outbox, origin load is shared fairly across tenants, and every custom adapter fa
 format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling
 deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
 
+**Highlights**
+
+- **Layers.** `createCache({ layers })` stacks any number of memory tiers, Redis, Cloudflare KV and
+  stores you write, each with its own eviction policy, byte limit, TTL cap, deadline and breaker.
+- **Batch scripts and your own Lua.** Redis calls made in the same tick run as one Lua script per
+  64 keys (500 keys: 8 script calls), and `cache.runScript` runs Lua of your own on cache keys,
+  fenced against loads in flight.
+- **Outage recovery.** Invalidations the bus missed are resent, writes Redis missed are repaired,
+  a Redis Streams outbox replays what peers missed, and a reconnected Redis is probed at once.
+- **Freshness.** Event-driven refresh (keep-fresh keys reload once per expiry fleet-wide),
+  adaptive TTL, and memory sync after a bus gap.
+- **Speed.** Compression of large values off the main thread, L2 calls sharing one timeout timer,
+  batched peer events for `setMany` and `deleteMany`, and LFU eviction.
+- **Fleet tested.** Six servers in Docker under a Redis freeze, Sentinel and Cluster failovers and
+  a crashed lease holder; results and known limits are in
+  [BENCHMARKS.md](BENCHMARKS.md#a-fleet-of-servers-under-faults).
+
 ### Breaking
 
 - Node.js 22 or later. Node 20 reached end of life in April 2026; CI runs on 22 and 24.
@@ -191,9 +208,11 @@ deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
 - **Batch scripts.** With `RedisStore`, reads, writes and deletes issued in the same tick run as
   one Lua script per 64 keys or 1 MiB (`batchScripts`, on by default with the v2 layout on
   standalone Redis and Sentinel). A burst of 500 reads, writes or deletes makes 8 script calls
-  instead of 500; a pattern delete of 500 keys took 2 s and one round trip per key, and now takes
-  about 35 ms. Writes and deletes of one key keep their order, and batched writes fence loads in
-  flight as single writes do. `batchScripts: false` restores one script per call.
+  instead of 500, and uses 1.2 to 2.6 times less Redis CPU. A pattern delete no longer waits for
+  one round trip per key before sending the next: 500 keys took 36 ms and now take 1.9 ms
+  ([BENCHMARKS.md](BENCHMARKS.md#batch-scripts)). Writes and deletes of one key keep their order,
+  and batched writes fence loads in flight as single writes do. `batchScripts: false` restores
+  one script per call.
 - L2 calls share one timeout timer instead of a timer and a racing promise each. Writes to a
   MemoryStore L2 take about 14% less CPU than in 8.0.
 - `setMany` and `deleteMany` tell peers in one event per 256 keys (keys sharing a generation share
