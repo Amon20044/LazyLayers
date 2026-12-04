@@ -46,20 +46,27 @@ export async function ensureRedisConnected(
 
 /**
  * Wait `ms`, or less if `client` becomes ready first, so a loop retrying a
- * failed command resumes as soon as the connection is back.
+ * failed command resumes as soon as the connection is back. An aborted
+ * `signal` ends the wait at once, so stopping the loop never waits out the
+ * backoff.
  */
 export function waitForReady(
   client: Partial<Pick<RedisClient, 'once' | 'off'>>,
   ms: number,
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
       client.off?.('ready', done);
+      signal?.removeEventListener('abort', done);
       resolve();
     };
+    // Ref'd: whoever awaits this gets an answer within `ms`; the abort signal
+    // is how a stopping loop ends the wait early.
     const timer = setTimeout(done, ms);
-    timer.unref?.();
     client.once?.('ready', done);
+    signal?.addEventListener('abort', done, { once: true });
   });
 }

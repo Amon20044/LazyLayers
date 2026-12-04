@@ -16,7 +16,11 @@ const {
   configureCompression,
   ZSTD_AVAILABLE,
   MemoryStore,
+  nativeCodecsReady,
 } = await import('../dist/index.js');
+
+// lz4 and snappy load in the background; until then writes fall back to zstd.
+await nativeCodecsReady;
 
 const HC1M = Buffer.from('HC1M', 'ascii');
 const HC1G = Buffer.from('HC1G', 'ascii');
