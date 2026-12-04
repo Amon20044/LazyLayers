@@ -102,6 +102,26 @@ test('batchScripts and scripts options are validated', () => {
   assert.throws(() => new RedisStore(fake, { scripts: { empty: { lua: ' ' } } }), TypeError);
 });
 
+test('a script is registered read-only only when it says so and does not write', () => {
+  const defined = new Map();
+  const fake = {
+    defineCommand(name, definition) {
+      defined.set(name, definition);
+    },
+    eval() {},
+  };
+  new RedisStore(fake, {
+    scripts: {
+      plain: { lua: 'return redis.call("pexpire", KEYS[1], ARGV[1])' },
+      reader: { lua: 'return redis.call("pttl", KEYS[1])', readOnly: true },
+      writer: { lua: 'return 1', writes: true, readOnly: true },
+    },
+  });
+  assert.equal(defined.get('lazyLayersUser_plain').readOnly, false);
+  assert.equal(defined.get('lazyLayersUser_reader').readOnly, true);
+  assert.equal(defined.get('lazyLayersUser_writer').readOnly, false);
+});
+
 test('runScript needs an L2 that runs scripts', async () => {
   const cache = createCache({ l2: new MemoryStore(), logging: { enabled: false } });
   try {

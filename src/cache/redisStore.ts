@@ -278,6 +278,12 @@ export interface RedisScript {
    * after it runs), drops the keys from memory and tells peers to drop theirs.
    */
   writes?: boolean;
+  /**
+   * The script only reads. ioredis may then send it to a replica (Cluster
+   * `scaleReads`), so leave it unset for anything that calls a write command,
+   * PEXPIRE included.
+   */
+  readOnly?: boolean;
   /** Reply bulk strings as Buffers instead of strings. */
   buffers?: boolean;
 }
@@ -555,7 +561,7 @@ export class RedisStore<V>
       const registered = registerRedisScript(redis, {
         name: USER_SCRIPT_PREFIX + name,
         lua,
-        readOnly: script.writes !== true,
+        readOnly: script.readOnly === true && script.writes !== true,
       });
       this.userScripts.set(name, { ...script, lua, registered });
     }
