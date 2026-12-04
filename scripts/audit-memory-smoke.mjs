@@ -78,11 +78,14 @@ try {
   assert.equal(await store.get('expires'), undefined);
   assert.equal(await store.size(), 0);
   // Exclude two warm-up checkpoints; fixed slack deliberately tolerates GC/JIT noise.
+  // A leak shows as growth above the settled start. The heap may also drop
+  // (V8 flushes idle bytecode after repeated full GCs), which is not a leak,
+  // so the check is growth over the first settled checkpoint, not the range.
   const settled = checkpoints.slice(2).map((row) => row.heapUsed);
   if (settled.length >= 3)
     assert.ok(
-      Math.max(...settled) - Math.min(...settled) <= 1024 * 1024 + 64 * 1024,
-      'Post-GC bounded working-set heap range',
+      Math.max(...settled) - settled[0] <= 1024 * 1024 + 64 * 1024,
+      'Post-GC bounded working-set heap growth',
     );
 } catch (error) {
   failure = { name: error.name, message: error.message };
