@@ -105,8 +105,7 @@ on a machine with a load average of 4–6, so compare rows, not absolute values.
 commit that added this file. Reference mode unless noted; L1 holds 10,000 entries with S3-FIFO, so
 every miss also evicts. Reproduce with `benchmarks/ab/read-through.mjs`,
 `benchmarks/ab/insert.mjs` and `benchmarks/ab/memory.mjs`, which take the builds to compare as
-arguments; what was learned from the faster libraries is in
-[research/competitors/README.md](research/competitors/README.md).
+arguments.
 
 | Path | Before | After | Change |
 | --- | ---: | ---: | ---: |

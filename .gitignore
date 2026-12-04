@@ -23,3 +23,11 @@ skills-lock.json
 # released versions rebuilt from their tags for paired benchmarks and mixed-version tests
 .baseline/
 benchmarks/competitors/node_modules/
+
+# private: kept on disk, not published
+/site/
+/research/
+/PLAN-8.0.0.md
+/index.html
+/LazyLayers.webp
+/public/
