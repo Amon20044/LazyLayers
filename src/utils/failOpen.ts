@@ -43,7 +43,9 @@ export function callSafely(
 /**
  * Run `call` and wait for it at most `deadlineMs`. Resolves `'done'`,
  * `'failed'` (the error went to `onError`) or `'timeout'`. Never rejects. The
- * timer does not keep the process alive.
+ * timer keeps the process alive for at most `deadlineMs`, so a caller awaiting
+ * a hung adapter (for example in `close()`) always gets its answer instead of
+ * the process exiting with the await still pending.
  */
 export async function settleWithin(
   call: () => unknown,
@@ -53,7 +55,6 @@ export async function settleWithin(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<'timeout'>((resolve) => {
     timer = setTimeout(resolve, deadlineMs, 'timeout');
-    timer.unref?.();
   });
   const attempt = Promise.resolve()
     .then(call)

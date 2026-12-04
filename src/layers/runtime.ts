@@ -272,7 +272,6 @@ export class LayerRuntime {
           controller.abort(error);
           reject(error);
         }, this.config.deadlineMs);
-        timer.unref?.();
       });
       let result: T;
       try {
@@ -338,7 +337,6 @@ export class LayerRuntime {
           reject(new AdapterUnavailableError(this.name, operation, 'timeout'));
         }, this.config.deadlineMs),
       };
-      waiter.timer.unref?.();
       this.queue.push(waiter);
     });
   }
