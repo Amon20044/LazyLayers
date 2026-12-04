@@ -31,7 +31,7 @@ wakes it.
 
 For the cache-system correctness, memory, load and fault audit, use the [audit reproduction guide](../audit/README.md) and [paired results](../audit/10-before-after-comparison.md). It includes regressions and unmeasured limits alongside improvements.
 
-These are the reproducible numbers published on <https://lazy-layers-cache.vercel.app>.
+These are the reproducible numbers published on <https://layerscache.com>.
 
 They compare `lazy-layers-cache`'s serializer (MessagePack + size-tiered LZ4/Zstd compression) against:
 

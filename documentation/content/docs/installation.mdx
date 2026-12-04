@@ -38,38 +38,20 @@ Without `lz4-napi`, values that would use LZ4 fall back to Snappy, then Zstandar
 
 ## Choose a module format
 
-<CodeGroup>
-```js title="ESM: cache.mjs"
+Use ESM and TypeScript. Save this as `cache.ts` and run `node cache.ts` (Node.js 22.18 or later) or `npx tsx cache.ts`:
+
+```ts title="cache.ts"
 import { setupCache } from 'lazy-layers-cache'
 
-const cache = await setupCache({ namespace: 'demo', redis: false })
+const cache = await setupCache<string, string>({ redis: false })
 try {
-  console.log(await cache.getOrSet('greeting', async () => 'Hello'))
+  console.log(await cache.getOrSet('greeting', async () => 'Hello')) // Hello
 } finally {
   await cache.close()
 }
 ```
 
-```js title="CommonJS: cache.cjs"
-const { setupCache } = require('lazy-layers-cache')
-
-async function main() {
-  const cache = await setupCache({ namespace: 'demo', redis: false })
-  try {
-    console.log(await cache.getOrSet('greeting', async () => 'Hello'))
-  } finally {
-    await cache.close()
-  }
-}
-
-main().catch((error) => {
-  console.error(error)
-  process.exitCode = 1
-})
-```
-</CodeGroup>
-
-Run `node cache.mjs` or `node cache.cjs`. Both print `Hello`. For ESM in `.js` files, set `"type": "module"` in your application's `package.json`.
+The package also ships CommonJS: `require('lazy-layers-cache')` resolves to `dist-cjs`, and `setupCache` is async in both formats, so call it inside an `async` function rather than at the top level. For ESM in `.js` files, set `"type": "module"` in your application's `package.json`.
 
 ## TypeScript
 

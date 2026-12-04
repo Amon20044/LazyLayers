@@ -55,27 +55,6 @@ Its blast radius is small, and that is its other virtue. A wrong value in L1 aff
 
 L2 is optional and shared. `RedisStore` is the implementation in the package, and it stores bytes rather than objects, so values are encoded on the way in and decoded on the way out. [Serialization](/docs/concepts/serialization) covers the format.
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-export const cache = new LazyLayersCache({
-  levels: {
-    // Short in memory, so a wrong value cannot linger on one server.
-    L1: { maxEntries: 10_000, ttlMs: 60 * 1000 },
-    // Long in the shared tier, because it is what absorbs the load.
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-
-  l2: new RedisStore(redis, {
-    prefix: 'app:cache:',
-    deleteStrategy: 'unlink',
-    scanCount: 500,
-  }),
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -98,7 +77,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 L2 survives a restart, is visible to every server, and catches what L1 evicts. It costs a round trip, and it can fail. When it does, the failure is treated as a miss rather than an exception, so the read falls through to your loader and the request still completes. [Resilience](/docs/concepts/resilience#fail-open) covers what that degradation looks like.
 
