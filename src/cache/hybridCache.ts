@@ -1,6 +1,6 @@
 import type { EventBus, EventBusStatus } from '../event-bus/index.js';
 import { randomUUID } from 'node:crypto';
-import { decodeInvalidationEvent, encodeInvalidationEvent } from '../event-bus/eventCodec.js';
+import { decodeInvalidationEvent, encodeInvalidationEventOnce } from '../event-bus/eventCodec.js';
 import type { DeleteEvent, InvalidationEvent, SetEvent } from '../types/event.types.js';
 import type {
   AtomicPublishStore,
@@ -37,7 +37,12 @@ import {
   REPAIR_INTERVAL_MS,
   RepairSet,
 } from './repairSet.js';
-import { UNSENT_RETRY_MS, UnsentInvalidations } from './unsentInvalidations.js';
+import {
+  type DeletedKey,
+  deleteEvents,
+  UNSENT_RETRY_MS,
+  UnsentInvalidations,
+} from './unsentInvalidations.js';
 import { onStoreReady } from './storeReady.js';
 import { CacheLog, type CacheLogger } from '../utils/logger.js';
 import {
@@ -235,6 +240,8 @@ const AFTER_REMOVAL: unique symbol = Symbol('lazy-layers.afterRemoval');
 type RefreshingOptions = CacheOptions & { [EARLY_REFRESH]?: boolean; [AFTER_REMOVAL]?: boolean };
 
 /** A write whose shared-layer bytes were not encoded in advance. */
+/** The codec policy of a level that sets none; shared so equal policies compare by reference. */
+const NO_CODEC: CacheCodecOptions = Object.freeze({});
 const NOT_PREPARED: unique symbol = Symbol('lazy-layers.notPrepared');
 
 /** What `changeL2` resolves to when the change did not reach L2. */
@@ -1013,6 +1020,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   async set(key: K, value: V, options: CacheOptions = NO_OPTIONS): Promise<void> {
+    await this.setWithoutNotice(key, value, options);
+    // Peers drop their in-process copy; they read the new value from L2.
+    // Checked here so a cache without a bus does not pay for an extra await.
+    if (this.options.eventBus !== undefined) await this.publishKeyInvalidation(key);
+  }
+
+  /** {@link set} without telling peers; the caller publishes the invalidation. */
+  private async setWithoutNotice(key: K, value: V, options: CacheOptions): Promise<void> {
     this.ensureOpen();
     if (options !== NO_OPTIONS) validateCacheBudgets(options);
     const tags = requestedTags(options);
@@ -1025,7 +1040,6 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           // The tags' tokens could not be read, so the value cannot be stored
           // with them. Remove the old value rather than leave it in place.
           await this.deleteLocal(key);
-          await this.publishKeyInvalidation(key);
           return;
         }
       }
@@ -1033,9 +1047,6 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     } finally {
       this.endMutation(guard);
     }
-    // Peers drop their in-process copy; they read the new value from L2.
-    // Checked here so a cache without a bus does not pay for an extra await.
-    if (this.options.eventBus !== undefined) await this.publishKeyInvalidation(key);
   }
 
   /**
@@ -2231,16 +2242,27 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     return mapInBatches(keys, (key) => this.get(key));
   }
 
-  /** Write several entries with the same options. */
+  /** Write several entries with the same options. Peers hear of them in batched events. */
   async setMany(entries: Iterable<readonly [K, V]>, options: CacheOptions = {}): Promise<void> {
     this.ensureOpen();
-    await mapInBatches([...entries], ([key, value]) => this.set(key, value, options));
+    if (options !== NO_OPTIONS) validateCacheBudgets(options);
+    const list = [...entries];
+    try {
+      await mapInBatches(list, ([key, value]) => this.setWithoutNotice(key, value, options));
+    } finally {
+      // Also after a failure: some entries may have been written.
+      await this.publishKeysInvalidation(list.map(([key]) => key));
+    }
   }
 
-  /** Delete several keys from every layer and from peers. */
+  /** Delete several keys from every layer and from peers, in batched events. */
   async deleteMany(keys: readonly K[]): Promise<void> {
     this.ensureOpen();
-    await mapInBatches(keys, (key) => this.delete(key));
+    try {
+      await mapInBatches(keys, (key) => this.deleteLocal(key));
+    } finally {
+      await this.publishKeysInvalidation(keys);
+    }
   }
 
   /**
@@ -2448,6 +2470,26 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       ...(generation === undefined ? {} : { generation }),
       keyTypes: [typeof key === 'number' ? 'number' : 'string'],
     });
+  }
+
+  /** Tell peers to drop their copies of `keys`, up to 256 keys per event. */
+  private async publishKeysInvalidation(keys: readonly K[]): Promise<void> {
+    if (this.closed || this.options.eventBus === undefined || keys.length === 0) return;
+    const named = new Map<string, DeletedKey>();
+    for (const key of keys) {
+      const name = String(key);
+      const generation = this.generationForEvent(name);
+      const keyType = typeof key === 'number' ? 'number' : 'string';
+      named.set(name, generation === undefined ? { keyType } : { keyType, generation });
+    }
+    for (const event of deleteEvents(named)) {
+      await this.publishInvalidation({
+        ...event,
+        id: createEventId(),
+        source: this.source,
+        ts: Date.now(),
+      });
+    }
   }
 
   /** Invalidate one key locally, in L2, and across the event bus. */
@@ -2722,6 +2764,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     // Peers would store a primed value without its tags, so tagged values are
     // not broadcast; peers read them from L2 instead.
     if (stamp === undefined && this.shouldBroadcastSet() && this.isCurrent(guard)) {
+      const generation = this.generationForEvent(String(key));
       const event: SetEvent = {
         id: createEventId(),
         type: 'set',
@@ -2730,9 +2773,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         ttlMs: options.ttlMs ?? this.adaptiveTtl?.lastTtl(String(key)) ?? this.options.ttlMs,
         source: this.source,
         ts: Date.now(),
-        ...(this.generationForEvent(String(key)) === undefined
-          ? {}
-          : { generation: this.generationForEvent(String(key)) }),
+        ...(generation === undefined ? {} : { generation }),
         keyTypes: [typeof key === 'number' ? 'number' : 'string'],
       };
 
@@ -2744,7 +2785,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       let encodedBytes: number;
 
       try {
-        encodedBytes = encodeInvalidationEvent(event).byteLength;
+        encodedBytes = encodeInvalidationEventOnce(event).byteLength;
       } catch (error) {
         this.emit({ type: 'set:broadcast-skipped', key, reason: 'encode-failed' });
         this.log.error('cache set broadcast skipped because the value could not be encoded', {
@@ -3790,7 +3831,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   private layerCodecOptions(options: CacheOptions, level: CacheLevel): CacheCodecOptions {
-    return options.levels?.[level]?.codec ?? this.options.levels?.[level]?.codec ?? {};
+    return options.levels?.[level]?.codec ?? this.options.levels?.[level]?.codec ?? NO_CODEC;
   }
 
   private sameLayerCodecPolicy(
@@ -3798,11 +3839,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     left: CacheLevel,
     right: CacheLevel,
   ): boolean {
+    const leftCodec = this.layerCodecOptions(options, left);
+    const rightCodec = this.layerCodecOptions(options, right);
+    // The common case, checked on every write: the same object, or no policy on either.
+    if (leftCodec === rightCodec) return true;
     try {
-      return (
-        JSON.stringify(this.layerCodecOptions(options, left)) ===
-        JSON.stringify(this.layerCodecOptions(options, right))
-      );
+      return JSON.stringify(leftCodec) === JSON.stringify(rightCodec);
     } catch {
       // A malformed policy is rejected by the serializer when it is selected;
       // do not reuse bytes across tiers when equality cannot be established.

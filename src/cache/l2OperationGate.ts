@@ -46,6 +46,16 @@ interface Waiter<T> {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** A running call, in a list ordered by deadline (all calls share one timeout). */
+interface Running {
+  readonly operation: string;
+  readonly deadline: number;
+  readonly reject: (e: unknown) => void;
+  prev: Running | undefined;
+  next: Running | undefined;
+  linked: boolean;
+}
+
 export class L2OperationGate {
   private active = 0;
   private activeBytes = 0;
@@ -55,6 +65,10 @@ export class L2OperationGate {
   private rejected = 0;
   private expired = 0;
   private commandTimeouts = 0;
+  /** Running calls, oldest first; one shared timer watches the head's deadline. */
+  private head: Running | undefined;
+  private tail: Running | undefined;
+  private deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly options: Required<L2OperationGateOptions>;
   constructor(options: L2OperationGateOptions = {}) {
     this.options = defaultL2OperationGateOptions(options);
@@ -130,25 +144,73 @@ export class L2OperationGate {
   private start<T>(operation: string, call: () => Promise<T>, bytes = 0): Promise<T> {
     this.active += 1;
     this.activeBytes += bytes;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        this.commandTimeouts += 1;
-        reject(new L2OperationTimeoutError(operation, this.options.operationTimeoutMs));
-      }, this.options.operationTimeoutMs);
-    });
-    // The gate retains active work until the underlying operation settles, even
-    // when the caller-facing deadline has elapsed.
-    const underlying = Promise.resolve().then(call);
-    underlying
-      .finally(() => {
-        if (timer) clearTimeout(timer);
+    // One timer for all running calls instead of a timer and a racing promise
+    // per call: every call has the same timeout, so deadlines arrive in order.
+    return new Promise<T>((resolve, reject) => {
+      const running: Running = {
+        operation,
+        deadline: Date.now() + this.options.operationTimeoutMs,
+        reject,
+        prev: this.tail,
+        next: undefined,
+        linked: true,
+      };
+      if (this.tail) this.tail.next = running;
+      else this.head = running;
+      this.tail = running;
+      if (this.deadlineTimer === undefined) this.armDeadline(running.deadline);
+      // The gate retains active work until the underlying operation settles,
+      // even when the caller-facing deadline has elapsed.
+      const settle = () => {
+        this.unlink(running);
         this.active -= 1;
         this.activeBytes -= bytes;
         this.pump();
-      })
-      .catch(() => undefined);
-    return Promise.race([underlying, timeout]);
+      };
+      Promise.resolve()
+        .then(call)
+        .then(
+          (value) => {
+            settle();
+            resolve(value);
+          },
+          (error: unknown) => {
+            settle();
+            reject(error);
+          },
+        );
+    });
+  }
+  private unlink(running: Running): void {
+    if (!running.linked) return;
+    running.linked = false;
+    if (running.prev) running.prev.next = running.next;
+    else this.head = running.next;
+    if (running.next) running.next.prev = running.prev;
+    else this.tail = running.prev;
+    running.prev = undefined;
+    running.next = undefined;
+  }
+  private armDeadline(deadline: number): void {
+    // Unref'd: it never keeps the process alive on its own; the call it
+    // watches does, when it is real I/O.
+    this.deadlineTimer = setTimeout(() => this.expireDue(), Math.max(0, deadline - Date.now()));
+    this.deadlineTimer.unref?.();
+  }
+  private expireDue(): void {
+    this.deadlineTimer = undefined;
+    const now = Date.now();
+    let running = this.head;
+    while (running !== undefined && running.deadline <= now) {
+      const next = running.next;
+      this.unlink(running);
+      this.commandTimeouts += 1;
+      running.reject(
+        new L2OperationTimeoutError(running.operation, this.options.operationTimeoutMs),
+      );
+      running = next;
+    }
+    if (this.head !== undefined) this.armDeadline(this.head.deadline);
   }
   private pump(): void {
     if (this.closed || this.active >= this.options.maxConcurrent) return;

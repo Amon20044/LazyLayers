@@ -180,6 +180,17 @@ deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
 - Loggers, telemetry adapters, event listeners and bus status listeners can no longer throw into a
   cache operation.
 
+### Performance
+
+- L2 calls share one timeout timer instead of a timer and a racing promise each. Writes to a
+  MemoryStore L2 take about 14% less CPU than in 8.0.
+- `setMany` and `deleteMany` tell peers in one event per 256 keys (keys sharing a generation share
+  an event). `deleteMany` of 100 keys published 100 events before; it now publishes one.
+- A loader result broadcast to peers is encoded once; before, it was encoded once to check
+  `broadcastSetMaxBytes` and again by the bus.
+- Debug logging costs nothing when it is off, and the codec policies of L1 and L2 are no longer
+  compared with `JSON.stringify` on every write when neither sets one.
+
 ## 8.0.0 (unreleased)
 
 A major release: a faster L1 engine with pluggable eviction, a light install, read-through features
