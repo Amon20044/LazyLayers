@@ -10,6 +10,8 @@ import type {
   EncodedCacheStore,
   InspectableStore,
   KeyInspection,
+  ScriptArgument,
+  ScriptRunningStore,
   StoreInspectOptions,
   StoreInspection,
 } from '../types/index.js';
@@ -25,6 +27,11 @@ import { DEFAULT_CACHE_TTL_MS } from './defaults.js';
 import { matchesPattern } from './pattern.js';
 import { resolveDecodeLimits } from '../utils/serializerPolicy.js';
 import { validateRedisPipeline } from './redisPipeline.js';
+import {
+  DEFAULT_SCRIPT_BATCH_MAX_BYTES,
+  DEFAULT_SCRIPT_BATCH_MAX_KEYS,
+  ScriptBatch,
+} from './scriptBatch.js';
 
 /** Default keys-per-page (SCAN COUNT) when a dashboard inspects the L2 layer. */
 const DEFAULT_INSPECT_LIMIT = 100;
@@ -48,6 +55,10 @@ const READ_OR_ACQUIRE_SCRIPT_NAME = 'lazyLayersReadOrAcquireV1';
 const SNAPSHOT_SCRIPT_NAME = 'lazyLayersGetSnapshotV1';
 const SET_AND_FENCE_SCRIPT_NAME = 'lazyLayersSetAndFenceV1';
 const DELETE_AND_FENCE_SCRIPT_NAME = 'lazyLayersDeleteAndFenceV1';
+const SNAPSHOT_MANY_SCRIPT_NAME = 'lazyLayersGetSnapshotManyV1';
+const MUTATE_MANY_SCRIPT_NAME = 'lazyLayersMutateManyV1';
+/** Registered names of user scripts, so they never collide with the cache's own. */
+const USER_SCRIPT_PREFIX = 'lazyLayersUser_';
 
 const RELEASE_LOCK_LUA = `
 local current = redis.call("get", KEYS[1])
@@ -126,10 +137,71 @@ redis.call("del", KEYS[2])
 return deleted
 `;
 
+/**
+ * SNAPSHOT_LUA for several keys. A key past the reply budget (ARGV[2]) is
+ * answered -6, and read again on its own, so one script never returns more
+ * than about that many bytes.
+ */
+const SNAPSHOT_MANY_LUA = `
+local limit = tonumber(ARGV[1]) or 26214400
+local budget = tonumber(ARGV[2]) or 8388608
+local out = {}
+for i = 1, #KEYS do
+  local key = KEYS[i]
+  local size = redis.call("strlen", key)
+  if size > limit then
+    out[i] = {false, -3, size, redis.call("pttl", key)}
+  elseif size > budget then
+    out[i] = {false, -6}
+  else
+    local value = redis.call("get", key)
+    if value == false then
+      out[i] = {false, -2}
+    else
+      budget = budget - size
+      out[i] = {value, redis.call("pttl", key), size}
+    end
+  end
+end
+return out
+`;
+
+/**
+ * SET_AND_FENCE_LUA and DELETE_AND_FENCE_LUA for several entries, in order.
+ * KEYS holds each entry's data and lease keys; ARGV holds each entry's
+ * operation ("s" or "d"), TTL and payload.
+ */
+const MUTATE_MANY_LUA = `
+local out = {}
+for i = 1, #KEYS / 2 do
+  local data = KEYS[i * 2 - 1]
+  local lease = KEYS[i * 2]
+  local at = i * 3 - 2
+  if ARGV[at] == "s" then
+    redis.call("set", data, ARGV[at + 2], "PX", ARGV[at + 1])
+    redis.call("del", lease)
+    out[i] = 1
+  else
+    out[i] = redis.call("del", data)
+    redis.call("del", lease)
+  end
+end
+return out
+`;
+
+/** Wraps a user script that changes keys: its lease keys are fenced after it runs. */
+function fencingUserScript(lua: string): string {
+  return `local result = (function()\n${lua}\nend)()\nfor i = #KEYS / 2 + 1, #KEYS do redis.call("del", KEYS[i]) end\nreturn result\n`;
+}
+
+/** Bytes a batched read returns before the rest are read one by one. */
+const SNAPSHOT_MANY_REPLY_BUDGET = 8 * 1024 * 1024;
+
 type RedisScriptDefinition = {
   name: string;
   lua: string;
-  numberOfKeys: number;
+  /** Omitted for scripts that take the key count with each call. */
+  numberOfKeys?: number;
   readOnly?: boolean;
 };
 
@@ -191,6 +263,25 @@ function normalizeIntegerReply(value: unknown): number {
   return Number(value);
 }
 
+/** A Lua script of your own, run with `cache.runScript` or `RedisStore.runScript`. */
+export interface RedisScript {
+  /**
+   * The Lua source. `KEYS[1..n]` are the Redis keys of the n cache keys you
+   * pass, and `KEYS[n+1..2n]` their lease keys; `ARGV` holds your arguments.
+   * Values are stored in the cache's own encoding, so read or write them only
+   * through the cache; a script works best on TTLs, existence and its own keys.
+   */
+  lua: string;
+  /**
+   * The script changes the keys it is given. The cache then stops loads in
+   * flight from writing over the change (the script deletes the lease keys
+   * after it runs), drops the keys from memory and tells peers to drop theirs.
+   */
+  writes?: boolean;
+  /** Reply bulk strings as Buffers instead of strings. */
+  buffers?: boolean;
+}
+
 export interface RedisStoreOptions extends CacheOptions {
   prefix?: string;
   indexKey?: string;
@@ -209,9 +300,59 @@ export interface RedisStoreOptions extends CacheOptions {
    * drained.
    */
   keyLayout?: 'auto' | 'legacy' | 'v2';
+  /**
+   * Reads, writes and deletes issued in the same tick run as one script per
+   * up to `maxKeys` entries (default 64) or `maxBytes` of payload (default
+   * 1 MiB), instead of one script each. `false` runs one script per call.
+   * Used with the v2 key layout on standalone Redis and Sentinel; Redis
+   * Cluster keeps one script per key, since each key has its own slot.
+   */
+  batchScripts?: { maxKeys?: number; maxBytes?: number } | false;
+  /** Lua scripts of your own, by name. See {@link RedisScript}. */
+  scripts?: Readonly<Record<string, RedisScript>>;
 }
 
-export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, InspectableStore {
+type Snapshot = {
+  raw: Buffer | null;
+  ttlRemainingMs: number;
+  serializedBytes: number;
+  oversized: boolean;
+};
+
+type Mutation =
+  | { op: 's'; data: string; lease: string; payload: Buffer; ttlMs: number }
+  | { op: 'd'; data: string; lease: string };
+
+function parseSnapshot(reply: unknown, maxEncodedBytes: number): Snapshot {
+  const tuple = Array.isArray(reply) ? reply : [];
+  const value = tuple[0];
+  const raw =
+    value === false || value === null || value === undefined
+      ? null
+      : Buffer.isBuffer(value)
+        ? value
+        : Buffer.from(value as Uint8Array | string);
+  let ttlRemainingMs = normalizeIntegerReply(tuple[1]);
+  const size = normalizeIntegerReply(tuple[2]);
+  const serializedBytes = Number.isSafeInteger(size) && size >= 0 ? size : (raw?.byteLength ?? 0);
+  let oversized = false;
+  if (ttlRemainingMs === -3) {
+    oversized = true;
+    ttlRemainingMs = normalizeIntegerReply(tuple[3]);
+  }
+  return {
+    raw,
+    ttlRemainingMs,
+    serializedBytes,
+    oversized: oversized || serializedBytes > maxEncodedBytes,
+  };
+}
+
+const SCRIPT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+export class RedisStore<V>
+  implements EncodedCacheStore<CacheKey, V>, InspectableStore, ScriptRunningStore
+{
   readonly encodedFormat = 'lazy-layers-hc1' as const;
   /** HybridCache checks this before relying on the stronger publication path. */
   readonly atomicPublicationSupported: boolean;
@@ -232,6 +373,12 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     setAndFence: boolean;
     deleteAndFence: boolean;
   };
+  /** Same-tick reads; set when batching is on. */
+  private readonly reads?: ScriptBatch<string, Snapshot>;
+  /** Same-tick writes and deletes, in order; set when batching is on. */
+  private readonly mutations?: ScriptBatch<Mutation, number>;
+  /** User scripts by name, with whether each registered with the client. */
+  private readonly userScripts = new Map<string, RedisScript & { registered: boolean }>();
 
   constructor(
     private readonly redis: RedisClient,
@@ -324,6 +471,162 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     // multi-key contract, even when the client happens to expose
     // `defineCommand`.
     this.atomicPublicationSupported = this.useVersionedKeys && (hasEval || allScriptsRegistered);
+
+    const batching = options.batchScripts;
+    const isCluster = (redis as unknown as { isCluster?: unknown }).isCluster === true;
+    if (batching !== false && this.useVersionedKeys && !isCluster) {
+      const limits = {
+        maxKeys: batching?.maxKeys ?? DEFAULT_SCRIPT_BATCH_MAX_KEYS,
+        maxBytes: batching?.maxBytes ?? DEFAULT_SCRIPT_BATCH_MAX_BYTES,
+      };
+      for (const [name, value] of Object.entries(limits)) {
+        if (!Number.isSafeInteger(value) || value <= 0)
+          throw new RangeError(`RedisStore batchScripts.${name} must be a positive safe integer`);
+      }
+      const snapshotMany = registerRedisScript(redis, {
+        name: SNAPSHOT_MANY_SCRIPT_NAME,
+        lua: SNAPSHOT_MANY_LUA,
+        readOnly: true,
+      });
+      const mutateMany = registerRedisScript(redis, {
+        name: MUTATE_MANY_SCRIPT_NAME,
+        lua: MUTATE_MANY_LUA,
+      });
+      this.mutations = new ScriptBatch<Mutation, number>(
+        limits,
+        (mutation) => this.mutateOne(mutation),
+        async (batch) => {
+          const keys: string[] = [];
+          const args: Array<string | number | Buffer> = [];
+          for (const mutation of batch) {
+            keys.push(mutation.data, mutation.lease);
+            if (mutation.op === 's') args.push('s', mutation.ttlMs, mutation.payload);
+            else args.push('d', 0, '');
+          }
+          const reply = await this.executeScript(
+            MUTATE_MANY_SCRIPT_NAME,
+            MUTATE_MANY_LUA,
+            keys,
+            args,
+            false,
+            mutateMany,
+            true,
+          );
+          const results = Array.isArray(reply) ? reply : [];
+          return batch.map((_, index) => normalizeIntegerReply(results[index]));
+        },
+      );
+      this.reads = new ScriptBatch<string, Snapshot>(
+        limits,
+        (redisKey) => this.readSnapshotScript(redisKey, this.maxEncodedBytes),
+        async (redisKeys) => {
+          const reply = await this.executeScript(
+            SNAPSHOT_MANY_SCRIPT_NAME,
+            SNAPSHOT_MANY_LUA,
+            redisKeys,
+            [this.maxEncodedBytes, SNAPSHOT_MANY_REPLY_BUDGET],
+            true,
+            snapshotMany,
+            true,
+          );
+          const tuples = Array.isArray(reply) ? reply : [];
+          return Promise.all(
+            redisKeys.map((redisKey, index) => {
+              const tuple = tuples[index];
+              // Past the reply budget: read on its own.
+              if (Array.isArray(tuple) && normalizeIntegerReply(tuple[1]) === -6)
+                return this.readSnapshotScript(redisKey, this.maxEncodedBytes);
+              return parseSnapshot(tuple, this.maxEncodedBytes);
+            }),
+          );
+        },
+        this.mutations,
+      );
+    }
+
+    for (const [name, script] of Object.entries(options.scripts ?? {})) {
+      if (!SCRIPT_NAME.test(name))
+        throw new TypeError(
+          `RedisStore script name "${name}" must start with a letter and hold only letters, digits and _`,
+        );
+      if (typeof script?.lua !== 'string' || script.lua.trim() === '')
+        throw new TypeError(`RedisStore script "${name}" needs its Lua source in \`lua\``);
+      const lua = script.writes === true ? fencingUserScript(script.lua) : script.lua;
+      const registered = registerRedisScript(redis, {
+        name: USER_SCRIPT_PREFIX + name,
+        lua,
+        readOnly: script.writes !== true,
+      });
+      this.userScripts.set(name, { ...script, lua, registered });
+    }
+  }
+
+  /**
+   * Run a script given in the `scripts` option on the Redis keys of `keys`.
+   * Prefer `cache.runScript`, which also keeps memory and peers in step when
+   * the script writes.
+   */
+  async runScript(
+    name: string,
+    keys: readonly CacheKey[],
+    args: readonly ScriptArgument[] = [],
+  ): Promise<unknown> {
+    const script = this.userScripts.get(name);
+    if (script === undefined)
+      throw new TypeError(
+        `RedisStore has no script named "${name}"; give it in the scripts option`,
+      );
+    for (const key of keys) this.assertDataKey(key);
+    const redisKeys = [
+      ...keys.map((key) => this.toRedisKey(key)),
+      ...keys.map((key) => this.toLockKey(key)),
+    ];
+    return this.executeScript(
+      USER_SCRIPT_PREFIX + name,
+      script.lua,
+      redisKeys,
+      args,
+      script.buffers === true,
+      script.registered,
+      true,
+    );
+  }
+
+  /** Whether the named script changes the keys it is given; undefined for an unknown name. */
+  scriptWrites(name: string): boolean | undefined {
+    const script = this.userScripts.get(name);
+    return script === undefined ? undefined : script.writes === true;
+  }
+
+  private mutateOne(mutation: Mutation): Promise<number> {
+    return mutation.op === 's'
+      ? this.executeScript(
+          SET_AND_FENCE_SCRIPT_NAME,
+          SET_AND_FENCE_LUA,
+          [mutation.data, mutation.lease],
+          [mutation.payload, mutation.ttlMs],
+          false,
+          this.registeredScripts.setAndFence,
+        ).then(normalizeIntegerReply)
+      : this.executeScript(
+          DELETE_AND_FENCE_SCRIPT_NAME,
+          DELETE_AND_FENCE_LUA,
+          [mutation.data, mutation.lease],
+          [],
+          false,
+          this.registeredScripts.deleteAndFence,
+        ).then(normalizeIntegerReply);
+  }
+
+  private async readSnapshotScript(redisKey: string, maxEncodedBytes: number): Promise<Snapshot> {
+    const reply = await this.executeScript(
+      SNAPSHOT_SCRIPT_NAME,
+      SNAPSHOT_LUA,
+      [redisKey],
+      [maxEncodedBytes],
+      true,
+    );
+    return parseSnapshot(reply, maxEncodedBytes);
   }
 
   describe(): StoreDescription {
@@ -352,14 +655,16 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       /* Data and its lease share a slot in v2, so an explicit write fences an
        * outstanding fill in the same server-side operation. Index bookkeeping
        * is intentionally outside this invariant and is repaired best-effort. */
-      await this.executeScript(
-        SET_AND_FENCE_SCRIPT_NAME,
-        SET_AND_FENCE_LUA,
-        [redisKey, this.toLockKey(key)],
-        [Buffer.from(payload), ttlMs],
-        false,
-        this.registeredScripts.setAndFence,
-      );
+      const mutation: Mutation = {
+        op: 's',
+        data: redisKey,
+        lease: this.toLockKey(key),
+        payload: Buffer.from(payload),
+        ttlMs,
+      };
+      await (this.mutations
+        ? this.mutations.run(mutation, mutation.payload.byteLength)
+        : this.mutateOne(mutation));
       await this.recordPublishedIndex(redisKey, options);
       debugLog('redis set', { key: redisKey, ttlMs, indexed: this.useIndex(), fenced: true });
       return;
@@ -429,61 +734,27 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     );
   }
 
-  private async readRawSnapshot(
-    redisKey: string,
-    maxEncodedBytes: number,
-  ): Promise<{
-    raw: Buffer | null;
-    ttlRemainingMs: number;
-    serializedBytes: number;
-    oversized: boolean;
-  }> {
-    let raw: Buffer | null;
-    let ttlRemainingMs: number;
-    let serializedBytes = 0;
-    let oversized = false;
+  private async readRawSnapshot(redisKey: string, maxEncodedBytes: number): Promise<Snapshot> {
     if (this.supportsServerSnapshot()) {
       /* The Buffer variant is generated by ioredis alongside the named
        * command. If an injected client implements defineCommand only as a
        * spy, fall back to its ordinary binary read rather than assuming the
        * custom reply shape. */
-      const snapshot = await this.executeScript(
-        SNAPSHOT_SCRIPT_NAME,
-        SNAPSHOT_LUA,
-        [redisKey],
-        [maxEncodedBytes],
-        true,
-      );
-      const tuple = Array.isArray(snapshot) ? snapshot : [];
-      const value = tuple[0];
-      raw =
-        value === false || value === null || value === undefined
-          ? null
-          : Buffer.isBuffer(value)
-            ? value
-            : Buffer.from(value as Uint8Array | string);
-      ttlRemainingMs = normalizeIntegerReply(tuple[1]);
-      const size = normalizeIntegerReply(tuple[2]);
-      serializedBytes = Number.isSafeInteger(size) && size >= 0 ? size : (raw?.byteLength ?? 0);
-      if (ttlRemainingMs === -3) {
-        oversized = true;
-        ttlRemainingMs = normalizeIntegerReply(tuple[3]);
-      }
-    } else {
-      const tracksTtl = typeof this.redis.pttl === 'function';
-      const [value, ttl] = await Promise.all([
-        this.redis.getBuffer(redisKey),
-        tracksTtl ? this.redis.pttl(redisKey) : Promise.resolve(-1),
-      ]);
-      raw = value;
-      ttlRemainingMs = ttl;
-      serializedBytes = raw?.byteLength ?? 0;
+      return this.reads !== undefined && maxEncodedBytes === this.maxEncodedBytes
+        ? this.reads.run(redisKey)
+        : this.readSnapshotScript(redisKey, maxEncodedBytes);
     }
+    const tracksTtl = typeof this.redis.pttl === 'function';
+    const [raw, ttlRemainingMs] = await Promise.all([
+      this.redis.getBuffer(redisKey),
+      tracksTtl ? this.redis.pttl(redisKey) : Promise.resolve(-1),
+    ]);
+    const serializedBytes = raw?.byteLength ?? 0;
     return {
       raw,
       ttlRemainingMs,
       serializedBytes,
-      oversized: oversized || serializedBytes > maxEncodedBytes,
+      oversized: serializedBytes > maxEncodedBytes,
     };
   }
 
@@ -1110,15 +1381,17 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
     args: readonly unknown[],
     bufferReply: boolean,
     registered = true,
+    /** The script was registered without a key count, so each call passes one. */
+    keyCountPerCall = false,
   ): Promise<unknown> {
     const commandName = bufferReply ? `${name}Buffer` : name;
     const command = (this.redis as unknown as Record<string, unknown>)[commandName];
     if (registered && typeof command === 'function') {
       try {
-        return await (command as (...values: unknown[]) => Promise<unknown>).apply(this.redis, [
-          ...keys,
-          ...args,
-        ]);
+        return await (command as (...values: unknown[]) => Promise<unknown>).apply(
+          this.redis,
+          keyCountPerCall ? [keys.length, ...keys, ...args] : [...keys, ...args],
+        );
       } catch (error) {
         /* NOSCRIPT is definitive: the server did not run the mutation. It is
          * safe to reload through EVAL once. Timeouts and all other errors are
@@ -1271,18 +1544,18 @@ export class RedisStore<V> implements EncodedCacheStore<CacheKey, V>, Inspectabl
       if (this.useVersionedKeys) {
         /* Each v2 data/lease pair is same-slot. Execute one fenced delete per
          * entry; a multi-key pattern is not required to be globally atomic. */
+        const mutations: Mutation[] = [];
         for (const redisKey of batch) {
           if (this.isInternalRedisKey(redisKey)) continue;
-          const logicalKey = this.toLogicalKey(redisKey);
-          await this.executeScript(
-            DELETE_AND_FENCE_SCRIPT_NAME,
-            DELETE_AND_FENCE_LUA,
-            [redisKey, this.toLockKey(logicalKey)],
-            [],
-            false,
-            this.registeredScripts.deleteAndFence,
-          );
+          mutations.push({
+            op: 'd',
+            data: redisKey,
+            lease: this.toLockKey(this.toLogicalKey(redisKey)),
+          });
         }
+        const batcher = this.mutations;
+        if (batcher) await Promise.all(mutations.map((mutation) => batcher.run(mutation)));
+        else for (const mutation of mutations) await this.mutateOne(mutation);
         if (this.useIndex()) {
           await this.redis.zrem(this.indexKey, ...batch);
         }

@@ -249,7 +249,7 @@ test('RedisStore registers cached scripts and keeps data/lease keys in one slot'
   const redis = new ScriptRedis();
   const store = new RedisStore(redis, { prefix: 'atomic:' });
 
-  assert.equal(redis.defineCalls.length, 8);
+  assert.equal(redis.defineCalls.length, 10, "8 single-key scripts and 2 batch scripts");
   await store.acquireLock('seat:1', 'owner', 1_000);
   const result = await store.publishIfOwner('seat:1', 'owner', serialize({ held: true }), 500);
 

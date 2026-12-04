@@ -248,6 +248,23 @@ export interface ReadyNotifyingStore {
   onReady(listener: () => void): () => void;
 }
 
+/** An argument to a store script. */
+export type ScriptArgument = string | number | Buffer;
+
+/**
+ * A store that runs Lua scripts of your own on its keys, such as RedisStore
+ * with its `scripts` option. `cache.runScript` needs its L2 to be one.
+ */
+export interface ScriptRunningStore {
+  runScript(
+    name: string,
+    keys: readonly CacheKey[],
+    args?: readonly ScriptArgument[],
+  ): Promise<unknown>;
+  /** Whether the named script changes its keys; undefined when there is no such script. */
+  scriptWrites(name: string): boolean | undefined;
+}
+
 /** Optional internal capability for stores that retain the serializer wire value. */
 export interface EncodedCacheStore<K extends CacheKey, V> extends CacheStore<K, V> {
   readonly encodedFormat: 'lazy-layers-hc1';

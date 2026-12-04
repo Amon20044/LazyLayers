@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { decodeInvalidationEvent, encodeInvalidationEventOnce } from '../event-bus/eventCodec.js';
 import type { DeleteEvent, InvalidationEvent, SetEvent } from '../types/event.types.js';
 import type {
+  ScriptArgument,
+  ScriptRunningStore,
   AtomicPublishStore,
   AtomicPublicationResult,
   LeaseReleaseResult,
@@ -2470,6 +2472,41 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       ...(generation === undefined ? {} : { generation }),
       keyTypes: [typeof key === 'number' ? 'number' : 'string'],
     });
+  }
+
+  /**
+   * Run a Lua script of your own, given in the L2 store's `scripts` option,
+   * on the Redis keys of `keys`. Returns the script's reply. A script declared
+   * with `writes: true` runs fenced: loads of these keys already in flight
+   * here or on other servers do not write over its change, and afterwards the
+   * keys are dropped from memory here and on peers, so the next read sees
+   * what the script left in Redis. Errors reach the caller; nothing fails open.
+   */
+  async runScript(
+    name: string,
+    keys: readonly K[],
+    args: readonly ScriptArgument[] = [],
+  ): Promise<unknown> {
+    this.ensureOpen();
+    const store = this.l2 as Partial<ScriptRunningStore> | undefined;
+    if (typeof store?.runScript !== 'function' || typeof store.scriptWrites !== 'function')
+      throw new TypeError('runScript needs an L2 store that runs scripts, such as RedisStore');
+    const writes = store.scriptWrites(name);
+    if (writes === undefined)
+      throw new TypeError(
+        `The L2 store has no script named "${name}"; give it in its scripts option`,
+      );
+    const storageKeys = keys.map((key) => this.observeKey(key).storageKey);
+    if (!writes) return store.runScript(name, storageKeys, args);
+    const guards = keys.map((key) => this.beginMutation(key));
+    try {
+      return await store.runScript(name, storageKeys, args);
+    } finally {
+      for (const guard of guards) this.endMutation(guard);
+      // Also after a failure: the script may have run before the reply was lost.
+      for (const key of new Set(keys)) await this.deleteLocalOnly(key);
+      await this.publishKeysInvalidation(keys);
+    }
   }
 
   /** Tell peers to drop their copies of `keys`, up to 256 keys per event. */

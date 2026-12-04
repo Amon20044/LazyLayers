@@ -56,6 +56,12 @@ deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
 
 ### Added
 
+- **Scripts of your own.** `RedisStore`'s `scripts` option takes named Lua scripts, and
+  `cache.runScript(name, keys, args)` runs one on the Redis keys of cache keys (their lease keys
+  follow). A script declared `writes: true` is fenced against loads in flight, and the cache drops
+  its keys from memory here and on peers afterwards. New types: `RedisScript`, `ScriptArgument`,
+  `ScriptRunningStore`.
+
 - **Layers.** `createCache({ layers: [...] })` with `memory()`, `redisLayer()`, `kvLayer()`,
   `storeLayer()` and `{ use: 'name' }` entries for JSON configuration. Layer 0 keeps the
   synchronous memory fast path. Further `memory()` entries are extra in-process tiers with their own
@@ -182,6 +188,12 @@ deploy. Read [MIGRATION.md](MIGRATION.md) before upgrading.
 
 ### Performance
 
+- **Batch scripts.** With `RedisStore`, reads, writes and deletes issued in the same tick run as
+  one Lua script per 64 keys or 1 MiB (`batchScripts`, on by default with the v2 layout on
+  standalone Redis and Sentinel). A burst of 500 reads, writes or deletes makes 8 script calls
+  instead of 500; a pattern delete of 500 keys took 2 s and one round trip per key, and now takes
+  about 35 ms. Writes and deletes of one key keep their order, and batched writes fence loads in
+  flight as single writes do. `batchScripts: false` restores one script per call.
 - L2 calls share one timeout timer instead of a timer and a racing promise each. Writes to a
   MemoryStore L2 take about 14% less CPU than in 8.0.
 - `setMany` and `deleteMany` tell peers in one event per 256 keys (keys sharing a generation share

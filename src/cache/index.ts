@@ -108,7 +108,7 @@ export type {
 } from './memoryBudget.js';
 export { readMemorySignals, resolveEffectiveMemory } from './memorySignals.js';
 export type { MemorySignalReader, MemorySignals } from './memorySignals.js';
-export type { RedisStoreOptions } from './redisStore.js';
+export type { RedisScript, RedisStoreOptions } from './redisStore.js';
 export { RedisStore } from './redisStore.js';
 export {
   REDIS_CAPABILITY_CLIENT_CONTRACT,
