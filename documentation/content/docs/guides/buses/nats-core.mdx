@@ -53,21 +53,6 @@ NATS_URL="nats://localhost:4222"
 
 NATS carries the events. Redis still holds the shared values.
 
-<CodeGroup>
-```js title="src/cache/redis.js"
-import Redis from 'ioredis'
-
-export const redis = new Redis(process.env.REDIS_URL, {
-  maxRetriesPerRequest: 2,
-  enableReadyCheck: true,
-  enableOfflineQueue: true,
-})
-
-redis.on('error', (err) => {
-  console.error('[redis]', err.message)
-})
-```
-
 ```ts title="src/cache/redis.ts"
 import Redis from 'ioredis'
 
@@ -81,31 +66,10 @@ redis.on('error', (err: Error) => {
   console.error('[redis]', err.message)
 })
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="The bus">
-
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { NatsEventBus } from 'lazy-layers-cache'
-
-export const bus = new NatsEventBus({
-  mode: 'core',
-  connectionOptions: {
-    servers: process.env.NATS_URL,
-    // Only affects what the server reports, but it makes
-    // `nats server report connections` readable.
-    name: process.env.INSTANCE_ID,
-  },
-  subject: 'lazylayers.invalidate',
-  retryQueue: { maxSize: 1000 },
-  logging: { env: 'production' },
-})
-
-await bus.connect()
-```
 
 ```ts title="src/cache/bus.ts"
 import { NatsEventBus } from 'lazy-layers-cache'
@@ -125,33 +89,12 @@ export const bus = new NatsEventBus({
 
 await bus.connect()
 ```
-</CodeGroup>
 
 `connect()` opens the connection and flushes it, so a wrong URL or bad credentials fail at startup rather than on your first invalidation.
 
 </Step>
 
 <Step title="The cache">
-
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-import { bus } from './bus.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  levels: {
-    L1: { maxEntries: 10_000, ttlMs: 60 * 1000 },
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-  l2: new RedisStore(redis, { prefix: 'app:cache:', deleteStrategy: 'unlink' }),
-
-  eventBus: bus,
-  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
-  broadcastSetMaxBytes: 32 * 1024,
-})
-```
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -174,30 +117,10 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 </Step>
 
 <Step title="Read and invalidate">
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-}
-
-export async function updateUser(id, patch) {
-  const updated = await db.users.update(id, patch)
-  await cache.delete(`user:${id}`)
-  return updated
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -217,7 +140,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 </Step>
 
@@ -228,22 +150,6 @@ Every server must publish and subscribe on the same subject. Servers on differen
 ## Share a connection you already have
 
 If your application already holds a NATS connection, hand it over rather than opening a second one.
-
-<CodeGroup>
-```js title="src/cache/bus.js"
-import { connect } from '@nats-io/transport-node'
-import { NatsEventBus } from 'lazy-layers-cache'
-
-export const nats = await connect({ servers: process.env.NATS_URL })
-
-export const bus = new NatsEventBus({
-  mode: 'core',
-  connection: nats,
-  subject: 'lazylayers.invalidate',
-})
-
-await bus.connect()
-```
 
 ```ts title="src/cache/bus.ts"
 import { connect, type NatsConnection } from '@nats-io/transport-node'
@@ -259,7 +165,6 @@ export const bus = new NatsEventBus({
 
 await bus.connect()
 ```
-</CodeGroup>
 
 The bus records that it did not create this connection. `disconnect()` then drains the subscription and leaves the connection open, so your application keeps control of the one it made. When you pass `connection`, `connectionOptions` is unused.
 
@@ -325,17 +230,6 @@ Delete a key on one server and you should see the event print immediately. If th
 
 From inside the application, watch the cache's own event stream:
 
-<CodeGroup>
-```js title="src/cache/watch.js"
-import { cache } from './index.js'
-
-cache.on((event) => {
-  if (event.type === 'invalidation:received') {
-    console.log('received', event.eventType, event.eventId)
-  }
-})
-```
-
 ```ts title="src/cache/watch.ts"
 import type { CacheEvent } from 'lazy-layers-cache'
 import { cache } from './index.js'
@@ -346,7 +240,6 @@ cache.on((event: CacheEvent) => {
   }
 })
 ```
-</CodeGroup>
 
 ## When to choose it
 

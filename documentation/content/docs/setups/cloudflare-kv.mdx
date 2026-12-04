@@ -63,32 +63,6 @@ The Queue is a durable invalidation pipeline, **not a pub/sub fan-out to all L1 
 
 The [runnable Hono Worker](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-kv-hono) binds `CACHE` and an `INVALIDATIONS` Queue producer in `wrangler.jsonc`. Set `ORIGIN_BASE_URL` to your real read-only origin. Use the same KV namespace ID in this Worker and the consumer.
 
-<CodeGroup>
-```js title="worker.js"
-import { Hono } from 'hono'
-import { CloudflareWorkerCache, CloudflareWorkerMemoryStore, CloudflareQueueInvalidationPublisher } from 'lazy-layers-cache/cloudflare'
-
-const app = new Hono()
-const l1 = new CloudflareWorkerMemoryStore(1000)
-
-app.get('/users/:id', async (c) => {
-  const cache = new CloudflareWorkerCache(c.env.CACHE, {
-    prefix: 'users-api:', ttlMs: 5 * 60_000, l1, compression: 'auto',
-    invalidationPublisher: new CloudflareQueueInvalidationPublisher(c.env.INVALIDATIONS, 'users-api'),
-  })
-  const id = c.req.param('id')
-  const user = await cache.getOrSet(`user:${encodeURIComponent(id).replace(/\*/g, '%2A')}`, async () => {
-    const response = await fetch(new URL(`/users/${encodeURIComponent(id)}`, c.env.ORIGIN_BASE_URL))
-    if (response.status === 404) return undefined
-    if (!response.ok) throw new Error(`Origin returned HTTP ${response.status}`)
-    return response.json()
-  })
-  return user === undefined ? c.notFound() : c.json(user)
-})
-
-export default app
-```
-
 ```ts title="worker.ts"
 import { Hono } from 'hono'
 import {
@@ -121,7 +95,6 @@ app.get('/users/:id', async (c) => {
 
 export default app
 ```
-</CodeGroup>
 
 Create the cache inside the request so the KV and Queue bindings belong to that request. The optional `CloudflareWorkerMemoryStore` retains cloned values **only while the same isolate is reused**. It is an opportunistic, bounded hot cache; Cloudflare can evict the isolate at any time, and later requests can land on another isolate with an empty L1. Share one L1 only among caches that use the same KV namespace, and key authorized data by every required tenant/user scope. Keys are isolated by prefix. It has a 1,000-entry limit here. In-flight dedupe is request-scoped. Omit `l1` when this short-lived extra staleness is unacceptable; KV itself remains eventually consistent.
 
@@ -130,33 +103,6 @@ After an authoritative write commits, call `cache.invalidate('user:42')` or `cac
 ## Node.js with Cloudflare KV
 
 Create a Cloudflare API token with Workers KV read/write and Queues Write permissions, scoped to the account you use. Keep the token in your runtime's secret store. The REST path makes one HTTPS request per simple KV operation, so measure its latency and Cloudflare API rate limits for your workload.
-
-<CodeGroup>
-```js title="cache.js"
-import { CloudflareKVRestNamespace, setupCache } from 'lazy-layers-cache'
-import { CloudflareQueueInvalidationPublisher, CloudflareQueueRestSender } from 'lazy-layers-cache/cloudflare'
-
-const kv = new CloudflareKVRestNamespace({
-  accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
-  namespaceId: process.env.CLOUDFLARE_KV_NAMESPACE_ID,
-  apiToken: process.env.CLOUDFLARE_API_TOKEN,
-})
-
-export const cache = await setupCache({
-  namespace: 'users-api',
-  redis: false,
-  kv: { namespace: kv, store: { prefix: 'users-api:', compression: 'auto' } },
-  invalidationPublisher: new CloudflareQueueInvalidationPublisher(
-    new CloudflareQueueRestSender({
-      accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
-      queueId: process.env.CLOUDFLARE_INVALIDATION_QUEUE_ID,
-      apiToken: process.env.CLOUDFLARE_API_TOKEN,
-    }),
-    'users-api',
-  ),
-  levels: { L2: { ttlMs: 5 * 60_000 } },
-})
-```
 
 ```ts title="cache.ts"
 import { CloudflareKVRestNamespace, setupCache } from 'lazy-layers-cache'
@@ -183,7 +129,6 @@ export const cache = await setupCache({
   levels: { L2: { ttlMs: 5 * 60_000 } },
 })
 ```
-</CodeGroup>
 
 `setupCache` checks that it can list the selected namespace before returning. An explicit `kv` selection does not implicitly connect to `REDIS_URL`. You can pass an explicit `redis` configuration alongside `kv` if you still use Redis Pub/Sub as the peer L1 event bus. `close()` releases cache-owned resources. The caller owns the KV client and API token.
 

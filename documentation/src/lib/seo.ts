@@ -1,7 +1,7 @@
 import packageMetadata from '../../../package.json';
 
 /** The public origin. The docs are served under /docs on this host. */
-export const siteUrl = 'https://lazy-layers-cache.vercel.app';
+export const siteUrl = 'https://layerscache.com';
 export const packageName = 'lazy-layers-cache';
 export const packageVersion: string = packageMetadata.version;
 export const repositoryUrl = 'https://github.com/Amon20044/LazyLayers';
@@ -9,7 +9,7 @@ export const npmUrl = 'https://www.npmjs.com/package/lazy-layers-cache';
 
 /** One-sentence definition, used wherever a page needs to say what the package is. */
 export const definition =
-  'lazy-layers-cache is an open-source multi-layer cache for Node.js and Cloudflare Workers: an ordered stack of cache layers (in-process memory, more memory tiers, Redis, Cloudflare KV, a Durable Object tier or a store you write), read through with one getOrSet call, with stampede protection inside one process and across a fleet, and invalidation over an event bus.';
+  'lazy-layers-cache is an open-source multi-layer cache for Node.js and Cloudflare Workers: getOrSet(key, loader) reads memory, then Redis or Cloudflare KV, then your loader, with stampede protection in one process and across a fleet, and invalidateByPattern, invalidate and tags clear stale copies on every instance over an event bus.';
 
 const softwareId = `${siteUrl}/#software`;
 const websiteId = `${siteUrl}/#website`;
@@ -20,6 +20,7 @@ const author = {
   '@id': authorId,
   name: 'Amon20044',
   url: 'https://github.com/Amon20044',
+  sameAs: ['https://github.com/Amon20044'],
 };
 
 /** A short reference to the package, for pages that are about it. */
@@ -53,6 +54,8 @@ export const softwareEntity = {
   documentation: `${siteUrl}/docs`,
   releaseNotes: `${repositoryUrl}/blob/main/CHANGELOG.md`,
   keywords: [
+    'getOrSet',
+    'invalidateByPattern',
     'Node.js cache',
     'multi-layer cache',
     'multi-tier cache',
@@ -70,15 +73,15 @@ export const softwareEntity = {
     'Redis Streams outbox',
   ],
   featureList: [
-    'Any number of cache layers, each with its own eviction policy, byte limit, TTL cap, deadline and circuit breaker',
-    'In-process memory in front of Redis, Cloudflare KV, a Durable Object tier, MongoDB coordination or a custom store',
-    'getOrSet read-through loading, with batch loads through getOrSetMany',
+    'getOrSet(key, loader) reads every layer nearest first, then calls your loader on a miss and fills the layers; getOrSetMany does the same for a batch',
+    'invalidateByPattern("tenant:42:*"), invalidate(key) and invalidateTags clear a key family from every layer and every instance over an event bus',
+    'Redis reads, writes, deletes and pattern invalidations issued together run as one Lua script per 64 keys',
     'Stampede protection in one process and across a fleet with a Redis lease',
-    'Redis calls issued together run as one Lua script per 64 keys; Lua scripts of your own run fenced with runScript',
-    'Invalidation by key, pattern or tag over Redis Pub/Sub, a Redis Streams outbox, RabbitMQ, NATS, Durable Objects or MongoDB change streams',
+    'Any number of cache layers (memory, a compressed warm tier, Redis, Cloudflare KV, a Durable Object tier or a custom store), each with its own eviction policy, byte limit, TTL cap, deadline and circuit breaker',
+    'Event buses: Redis Pub/Sub, a Redis Streams outbox, RabbitMQ, NATS, Durable Objects or MongoDB change streams',
     'Invalidations the bus missed are resent, and writes Redis missed are repaired once it is back',
     'Fail-safe stale serving, stale-while-revalidate, early refresh and adaptive TTL',
-    'S3-FIFO eviction by default; LRU, LFU, SIEVE, FIFO and custom policies',
+    'S3-FIFO eviction by default; LRU, LFU, SIEVE, FIFO and custom policies, bounded by entries and bytes',
     'Large values compressed off the main thread',
     'Prometheus metrics, a live dashboard, and every cache event on node:diagnostics_channel for tracers',
     'One runtime dependency (msgpackr)',

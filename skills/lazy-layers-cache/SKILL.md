@@ -16,7 +16,7 @@ call does all of it: `getOrSet(key, loader)`. The two-level `l1`/`l2` form from
 - One runtime dependency (`msgpackr`). Redis (`ioredis`), RabbitMQ (`amqplib`), NATS and native
   codecs are optional peer dependencies: install only what the setup uses. A missing one throws
   `MissingPeerDependencyError` with the install command.
-- Full docs for models: https://lazy-layers-cache.vercel.app/llms.txt and `/llms-full.txt`.
+- Full docs for models: https://layerscache.com/llms.txt and `/llms-full.txt`.
 
 ## 1. Pick the setup first
 
@@ -218,8 +218,8 @@ limit, or RSS nears `maxProcessMemory` (by default the container or host memory)
 
 ## Links
 
-- Quickstart: https://lazy-layers-cache.vercel.app/docs/quickstart
-- Configuration reference: https://lazy-layers-cache.vercel.app/docs/reference/configuration
-- API reference: https://lazy-layers-cache.vercel.app/docs/reference/api
-- Cloudflare KV: https://lazy-layers-cache.vercel.app/docs/setups/cloudflare-kv
+- Quickstart: https://layerscache.com/docs/quickstart
+- Configuration reference: https://layerscache.com/docs/reference/configuration
+- API reference: https://layerscache.com/docs/reference/api
+- Cloudflare KV: https://layerscache.com/docs/setups/cloudflare-kv
 - Benchmarks: https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md

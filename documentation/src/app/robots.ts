@@ -19,6 +19,7 @@ const aiCrawlers = [
   'Amazonbot',
   'DuckAssistBot',
   'MistralAI-User',
+  'YouBot',
 ];
 
 export default function robots(): MetadataRoute.Robots {

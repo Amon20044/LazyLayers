@@ -41,27 +41,6 @@ An event bus lets the server that made the change tell everyone else. Peers that
 
 TTL does not go away. It changes job, from being the mechanism that keeps the cache honest to being the safety net for the case where a message did not arrive.
 
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function updateUser(id, patch) {
-  // Invalidate after the write commits. Until it does, the cached value is
-  // still the truth, and a delete now would only reload the old row.
-  const updated = await db.users.update(id, patch)
-
-  // Drops the key from L1, L2, the negative cache, the stale copy and any
-  // in-flight promise, here and on every peer.
-  await cache.delete(`user:${id}`)
-
-  // A whole prefix at once. This scans L2, so keep the prefix narrow.
-  await cache.deleteByPattern(`user:${id}:sessions:*`)
-
-  return updated
-}
-```
-
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
 import { db } from '../db.js'
@@ -82,7 +61,6 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
   return updated
 }
 ```
-</CodeGroup>
 
 <Warning>
   `deleteByPattern('*')` scans the entire keyspace on every server that receives it. Prefix patterns tightly, and never build one out of user input.
@@ -92,7 +70,7 @@ export async function updateUser(id: string, patch: Partial<User>): Promise<User
 
 A key names one value. A tag names a group that has no common prefix: every product in a store, every page that shows one user, everything a price change touches. Tag values when you write or load them, and invalidate the group in one call.
 
-```js
+```ts
 await cache.getOrSet(`product:${id}`, () => db.products.find(id), {
   tags: ['products', `store:${storeId}`],
 })

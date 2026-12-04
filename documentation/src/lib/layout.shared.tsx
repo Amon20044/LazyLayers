@@ -36,7 +36,7 @@ export function baseOptions(): BaseLayoutProps {
     links: [
       {
         text: 'Website',
-        url: 'https://lazy-layers-cache.vercel.app',
+        url: 'https://layerscache.com',
       },
       {
         text: 'npm',

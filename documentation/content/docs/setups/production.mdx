@@ -6,10 +6,11 @@ seoTitle: "Production setup for a Redis-backed Node.js cache"
 
 The production setup is the same small API as the quickstart. Production declares Redis required, uses a stable namespace, and tunes numbers from observed traffic.
 
-```js title="src/cache/index.js"
+```ts title="src/cache/index.ts"
 import { setupCache } from 'lazy-layers-cache'
+import type { User } from '../types/user.js'
 
-export const cache = await setupCache({
+export const cache = await setupCache<string, User>({
   namespace: 'billing-api',
   redis: { required: true },
 })
@@ -94,44 +95,6 @@ The booleans stay on. Production tuning changes TTLs, entry counts, byte ceiling
 
 Override only values you can tie to an instance budget, latency objective, or measured payload distribution.
 
-<CodeGroup>
-```js title="src/cache/index.js"
-export const cache = await setupCache({
-  namespace: 'billing-api',
-  redis: {
-    required: true,
-    store: {
-      prefix: 'billing:v1:',
-      scanCount: 500,
-      batchSize: 500,
-    },
-    eventBus: {
-      handlerConcurrency: 32,
-      retryQueue: { maxSize: 20_000 },
-    },
-  },
-  levels: {
-    L1: { maxEntries: 20_000, maxMemory: '256MiB', ttlMs: 15_000 },
-    L2: { ttlMs: 60 * 60 * 1000 },
-  },
-  inflight: { ttlMs: 3_000, maxEntries: 20_000 },
-  originLoad: { maxConcurrent: 32, maxQueued: 1_024, queueTimeoutMs: 1_000 },
-  distributedLock: {
-    ttlMs: 8_000,
-    waitTimeoutMs: 2_500,
-    pollMs: 50,
-  },
-  timeouts: { softMs: 800, hardMs: 5_000 },
-  failSafe: { staleTtlMs: 60_000, maxEntries: 2_000, maxBytes: 32 * 1024 * 1024 },
-  resilience: {
-    l2CircuitBreaker: { failureThreshold: 5, cooldownMs: 15_000 },
-    l2OperationGate: { maxConcurrent: 64, maxQueued: 1_024, maxQueuedBytes: 32 * 1024 * 1024 },
-    eventBusCircuitBreaker: { failureThreshold: 5, cooldownMs: 15_000 },
-  },
-  broadcastSetMaxBytes: 64 * 1024,
-})
-```
-
 ```ts title="src/cache/index.ts"
 export const cache = await setupCache<string, User>({
   namespace: 'billing-api',
@@ -168,7 +131,6 @@ export const cache = await setupCache<string, User>({
   broadcastSetMaxBytes: 64 * 1024,
 })
 ```
-</CodeGroup>
 
 ### Size L1 by memory budget
 
@@ -206,14 +168,14 @@ For a Redis lock timeout, do not treat the error as permission to repeat the bus
 
 Invalidate after the source-of-truth write commits.
 
-```js title="src/users/repository.js"
+```ts title="src/users/repository.ts"
 const user = await db.users.update(id, patch)
 await cache.invalidate(`user:${id}`)
 ```
 
 Pre-warm through the same protected, broadcasting path as a normal read.
 
-```js title="src/jobs/prewarm.js"
+```ts title="src/jobs/prewarm.ts"
 await cache.prewarm('plans:active', ({ signal }) =>
   db.plans.findActive({ signal }),
 )
@@ -225,8 +187,8 @@ For a family of stale keys, call `invalidateByPattern('tenant:42:*')`. Pattern i
 
 `close()` is idempotent. It closes the observability server, disconnects the bus, and closes the Redis client only if setup created that client.
 
-```js title="src/server.js"
-async function shutdown() {
+```ts title="src/server.ts"
+async function shutdown(): Promise<void> {
   await cache.close()
   process.exit(0)
 }

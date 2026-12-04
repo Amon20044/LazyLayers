@@ -37,15 +37,6 @@ new MemoryStore<K extends CacheKey, V>(options?: CacheOptions)
 
 Two type parameters, key first. It takes the same `CacheOptions` the cache takes and resolves L1 lifetime, count, memory, pressure, and admission settings.
 
-<CodeGroup>
-```js title="src/cache/l1.js"
-import { MemoryStore } from 'lazy-layers-cache'
-
-export const l1 = new MemoryStore({
-  levels: { L1: { maxEntries: 10_000, ttlMs: 30_000 } },
-})
-```
-
 ```ts title="src/cache/l1.ts"
 import { MemoryStore } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -54,7 +45,6 @@ export const l1 = new MemoryStore<string, User>({
   levels: { L1: { maxEntries: 10_000, ttlMs: 30_000 } },
 })
 ```
-</CodeGroup>
 
 You rarely construct one yourself. The cache builds it for you from the options you already passed, unless you set `l1` explicitly or set `l1: false`.
 
@@ -127,21 +117,6 @@ new RedisStore<V>(redis: Redis, options?: RedisStoreOptions)
   Write `new RedisStore<User>(redis, options)`. `RedisStore<string, User>` does not compile.
 </Warning>
 
-<CodeGroup>
-```js title="src/cache/index.js"
-import { LazyLayersCache, RedisStore } from 'lazy-layers-cache'
-import { redis } from './redis.js'
-
-export const cache = new LazyLayersCache({
-  ttlMs: 5 * 60 * 1000,
-  l2: new RedisStore(redis, {
-    prefix: 'app:cache:',
-    deleteStrategy: 'unlink',
-    scanCount: 500,
-  }),
-})
-```
-
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
 import type { User } from '../types/user.js'
@@ -159,7 +134,6 @@ const options: LazyLayersCacheOptions<string, User> = {
 
 export const cache = new LazyLayersCache<string, User>(options)
 ```
-</CodeGroup>
 
 ### RedisStoreOptions
 
@@ -270,19 +244,6 @@ Both built-in stores retain tagged encoded buffers, so `serializedBytes` is the 
 
 A runtime type guard, exported from the package. Use it before calling `inspect` on a store you did not construct.
 
-<CodeGroup>
-```js title="src/cache/browse.js"
-import { isInspectableStore } from 'lazy-layers-cache'
-
-export async function firstPage(store, match) {
-  if (!isInspectableStore(store)) {
-    return { size: 0, keys: [] }
-  }
-
-  return store.inspect({ match, limit: 50, includeValues: false })
-}
-```
-
 ```ts title="src/cache/browse.ts"
 import { isInspectableStore, type StoreInspection } from 'lazy-layers-cache'
 
@@ -294,70 +255,12 @@ export async function firstPage(store: unknown, match: string): Promise<StoreIns
   return store.inspect({ match, limit: 50, includeValues: false })
 }
 ```
-</CodeGroup>
 
 The guard is a single `typeof store?.inspect === 'function'` check. A store without `inspect` still works everywhere else, and the dashboard simply shows nothing for that layer.
 
 ## Writing your own store
 
 Implement the eight `CacheStore` methods and pass the instance as `l1` or `l2`.
-
-<CodeGroup>
-```js title="src/cache/mapStore.js"
-// A minimal store with no eviction. Real backends need a bound.
-export class MapStore {
-  constructor() {
-    this.entries = new Map()
-  }
-
-  async set(key, value) {
-    this.entries.set(key, value)
-  }
-
-  async get(key) {
-    return this.entries.get(key)
-  }
-
-  async getOrSet(key, loader, options) {
-    const cached = await this.get(key)
-    if (cached !== undefined) return cached
-
-    const value = await loader()
-    if (value === undefined) return undefined
-
-    await this.set(key, value, options)
-    return value
-  }
-
-  async has(key) {
-    return this.entries.has(key)
-  }
-
-  async delete(key) {
-    this.entries.delete(key)
-  }
-
-  async deleteByPattern(pattern) {
-    const regex = new RegExp(`^${pattern.split('*').map(escapeRegExp).join('.*')}$`)
-
-    for (const key of this.entries.keys()) {
-      if (regex.test(String(key))) this.entries.delete(key)
-    }
-  }
-
-  async clear() {
-    this.entries.clear()
-  }
-
-  async size() {
-    return this.entries.size
-  }
-}
-
-function escapeRegExp(part) {
-  return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-```
 
 ```ts title="src/cache/mapStore.ts"
 import type { CacheLoader, CacheOptions, CacheStore } from 'lazy-layers-cache'
@@ -414,22 +317,8 @@ function escapeRegExp(part: string): string {
   return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 ```
-</CodeGroup>
 
 Then hand it to a layer. `getOrSet` on the cache goes through your store on the way to the loader, so nothing above changes.
-
-<CodeGroup>
-```js title="src/users/repository.js"
-import { cache } from '../cache/index.js'
-import { db } from '../db.js'
-
-export async function getUser(id) {
-  return cache.getOrSet(`user:${id}`, async ({ signal } = {}) => {
-    const row = await db.users.findById(id, { signal })
-    return row ?? undefined
-  })
-}
-```
 
 ```ts title="src/users/repository.ts"
 import { cache } from '../cache/index.js'
@@ -443,7 +332,6 @@ export async function getUser(id: string): Promise<User | undefined> {
   })
 }
 ```
-</CodeGroup>
 
 ### Things to get right
 

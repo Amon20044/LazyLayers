@@ -681,7 +681,7 @@ What to keep in mind:
 
 ### Sizing an instance from this run
 
-These are estimates, not measurements. The website's [benchmarks page](https://lazy-layers-cache.vercel.app/benchmarks/#sizing)
+These are estimates, not measurements. The website's [benchmarks page](https://layerscache.com/benchmarks/#sizing)
 lists them for common AWS EC2, ECS Fargate, Google Cloud and Cloud Run machines.
 
 ```
