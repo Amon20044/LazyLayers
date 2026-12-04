@@ -1,0 +1,128 @@
+# A fleet of cache servers against real Redis topologies, for fault testing.
+# Run through `node fleet/run.mjs`, which owns this project's lifecycle:
+#   docker compose -p lazy-layers-fleet -f fleet/docker-compose.yml ...
+# Nothing is published on the host and nothing is persisted: Redis data
+# lives in tmpfs and every container carries the lazy-layers.fleet label.
+name: lazy-layers-fleet
+
+x-redis: &redis
+  image: redis:7-alpine
+  labels: [lazy-layers.fleet=infra]
+  tmpfs: [/data]
+  healthcheck:
+    test: [CMD, redis-cli, ping]
+    interval: 1s
+    timeout: 2s
+    retries: 30
+
+x-redis-args: &redis-args
+  - --save
+  - ''
+  - --appendonly
+  - 'no'
+  - --notify-keyspace-events
+  - Kx
+
+services:
+  # The "database": loaders read it, writers bump versions in it. Kept apart
+  # from the cache's Redis so a cache outage never takes the origin down.
+  origin:
+    <<: *redis
+    command: [redis-server, --save, '', --appendonly, 'no']
+
+  # ── Standalone ─────────────────────────────────────────────────────────────
+  redis:
+    <<: *redis
+    command: [redis-server, --save, '', --appendonly, 'no', --notify-keyspace-events, Kx]
+
+  # ── Primary, replica and three sentinels ───────────────────────────────────
+  redis-primary:
+    <<: *redis
+    command: [redis-server, --save, '', --appendonly, 'no', --notify-keyspace-events, Kx]
+  # Sentinel owns replication once it runs. A node restarted after a failover
+  # comes up as an empty primary and Sentinel turns it into a replica; a fixed
+  # --replicaof would instead point each node at the other.
+  redis-replica:
+    <<: *redis
+    command: [redis-server, --save, '', --appendonly, 'no', --notify-keyspace-events, Kx]
+  sentinel-init:
+    image: redis:7-alpine
+    labels: [lazy-layers.fleet=infra]
+    restart: 'no'
+    depends_on:
+      redis-primary: { condition: service_healthy }
+      redis-replica: { condition: service_healthy }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if redis-cli -h sentinel-1 -p 26379 ping > /dev/null 2>&1; then exit 0; fi
+        redis-cli -h redis-replica replicaof redis-primary 6379
+        until redis-cli -h redis-primary info replication | grep -q 'connected_slaves:1'; do sleep 0.5; done
+  sentinel-1: &sentinel
+    <<: *redis
+    entrypoint:
+      - sh
+      - -c
+      - |
+        printf '%s\n' 'port 26379' 'sentinel resolve-hostnames yes' \
+          'sentinel monitor fleet redis-primary 6379 2' \
+          'sentinel down-after-milliseconds fleet 2000' \
+          'sentinel failover-timeout fleet 10000' \
+          'sentinel parallel-syncs fleet 1' > /tmp/sentinel.conf
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: [CMD, redis-cli, -p, '26379', ping]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    depends_on: { sentinel-init: { condition: service_completed_successfully } }
+  sentinel-2: *sentinel
+  sentinel-3: *sentinel
+
+  # ── Redis Cluster: three primaries, three replicas ─────────────────────────
+  cluster-1: &cluster
+    <<: *redis
+    command:
+      [redis-server, --cluster-enabled, 'yes', --cluster-config-file, /tmp/nodes.conf,
+       --cluster-node-timeout, '3000', --save, '', --appendonly, 'no',
+       --notify-keyspace-events, Kx]
+  cluster-2: *cluster
+  cluster-3: *cluster
+  cluster-4: *cluster
+  cluster-5: *cluster
+  cluster-6: *cluster
+  cluster-init:
+    image: redis:7-alpine
+    labels: [lazy-layers.fleet=infra]
+    restart: 'no'
+    depends_on:
+      cluster-1: { condition: service_healthy }
+      cluster-2: { condition: service_healthy }
+      cluster-3: { condition: service_healthy }
+      cluster-4: { condition: service_healthy }
+      cluster-5: { condition: service_healthy }
+      cluster-6: { condition: service_healthy }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if redis-cli -h cluster-1 cluster info | grep -q 'cluster_state:ok'; then exit 0; fi
+        nodes=''
+        for n in 1 2 3 4 5 6; do
+          nodes="$$nodes $$(getent hosts cluster-$$n | cut -d' ' -f1):6379"
+        done
+        redis-cli --cluster create $$nodes --cluster-replicas 1 --cluster-yes
+        until redis-cli -h cluster-1 cluster info | grep -q 'cluster_state:ok'; do sleep 0.5; done
+
+  # ── One cache server; the runner starts as many as a scenario needs ────────
+  app:
+    build: { context: ., dockerfile: Dockerfile }
+    image: lazy-layers-fleet-app:local
+    labels: [lazy-layers.fleet=app]
+    profiles: [app]
+    volumes:
+      - ../dist:/app/lib/dist:ro
+      - ../package.json:/app/lib/package.json:ro
+      - ./app.mjs:/app/app.mjs:ro
+    command: [node, /app/app.mjs]

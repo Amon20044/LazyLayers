@@ -1,0 +1,525 @@
+{
+  "node": "v24.22.2",
+  "summaries": [
+    {
+      "scenario": "cluster-failover",
+      "about": "Redis Cluster: one primary stopped mid-run, its replica promoted",
+      "topology": "cluster",
+      "servers": 6,
+      "reported": 6,
+      "faults": [
+        {
+          "atMs": 7223,
+          "action": "stop",
+          "target": "cluster-4"
+        }
+      ],
+      "durationS": 25.7,
+      "throughput": {
+        "readsPerS": 8601,
+        "writesPerS": 86
+      },
+      "readMs": {
+        "p50": 0.4305389646099018,
+        "p99": 177.5049830481124,
+        "p999": 2008.2396353235752
+      },
+      "writeMs": {
+        "p50": 37.31582598370727,
+        "p99": 2840.0797287697983
+      },
+      "busLagMs": {
+        "p50": 20.346598393011963,
+        "p99": 169.97935410721715,
+        "max": 9147.841890297643
+      },
+      "cacheEvents": {
+        "inflight:reuse": 22467,
+        "loader:start": 34867,
+        "loader:success": 34867,
+        "set:broadcast": 15283,
+        "set:received": 51916,
+        "load:fenced": 93,
+        "invalidation:stale": 715,
+        "l2:error": 115,
+        "l2:skipped": 38803,
+        "event-bus:publish-error": 127,
+        "invalidation:untrusted": 6,
+        "event-bus:publish-skipped": 642,
+        "invalidation:trusted": 6,
+        "lock:timeout": 1
+      },
+      "failures": {
+        "l2:error: L2 operation timed out after 2000ms: delete": 3,
+        "l2:error: L2 operation timed out after 2000ms: publishIfOwner": 16,
+        "l2:error: L2 operation timed out after 2000ms: get": 64,
+        "l2:error: L2 operation timed out after 2000ms: prime-current": 21,
+        "event-bus:publish-error: Command timed out": 127,
+        "l2:error: L2 operation timed out after 2000ms: releaseLock": 5,
+        "l2:error: L2 operation timed out after 2000ms: acquireLock": 1,
+        "l2:error: L2 operation timed out after 2000ms: repair": 3,
+        "l2:error: L2 operation timed out after 2000ms: renewLock": 2
+      },
+      "errors": {
+        "total": 13,
+        "byName": {
+          "DistributedLockTimeoutError": 13
+        }
+      },
+      "loads": {
+        "total": 34867
+      },
+      "stale": {
+        "checked": 7035,
+        "stale": 162,
+        "maxAgeMs": 4076,
+        "over1s": 27
+      },
+      "eventLoopMs": {
+        "p99": 46.792703,
+        "max": 663.748607
+      },
+      "rssMiB": 241,
+      "offThread": 0,
+      "timeline": [
+        {
+          "reads": 3532,
+          "writes": 25,
+          "errors": 0,
+          "loads": 1133
+        },
+        {
+          "reads": 4857,
+          "writes": 35,
+          "errors": 0,
+          "loads": 1172
+        },
+        {
+          "reads": 7319,
+          "writes": 89,
+          "errors": 0,
+          "loads": 1274
+        },
+        {
+          "reads": 9207,
+          "writes": 89,
+          "errors": 0,
+          "loads": 1292
+        },
+        {
+          "reads": 9192,
+          "writes": 92,
+          "errors": 0,
+          "loads": 1081
+        },
+        {
+          "reads": 8992,
+          "writes": 93,
+          "errors": 0,
+          "loads": 998
+        },
+        {
+          "reads": 6941,
+          "writes": 70,
+          "errors": 0,
+          "loads": 698
+        },
+        {
+          "reads": 5738,
+          "writes": 53,
+          "errors": 0,
+          "loads": 541
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 1746,
+          "writes": 0,
+          "errors": 0,
+          "loads": 603
+        },
+        {
+          "reads": 1417,
+          "writes": 0,
+          "errors": 0,
+          "loads": 727
+        },
+        {
+          "reads": 45,
+          "writes": 0,
+          "errors": 0,
+          "loads": 41
+        },
+        {
+          "reads": 2219,
+          "writes": 51,
+          "errors": 0,
+          "loads": 1791
+        },
+        {
+          "reads": 11576,
+          "writes": 114,
+          "errors": 0,
+          "loads": 8517
+        },
+        {
+          "reads": 8620,
+          "writes": 78,
+          "errors": 0,
+          "loads": 5036
+        },
+        {
+          "reads": 724,
+          "writes": 12,
+          "errors": 0,
+          "loads": 400
+        },
+        {
+          "reads": 3756,
+          "writes": 42,
+          "errors": 0,
+          "loads": 1009
+        },
+        {
+          "reads": 8064,
+          "writes": 96,
+          "errors": 13,
+          "loads": 1679
+        },
+        {
+          "reads": 10236,
+          "writes": 105,
+          "errors": 0,
+          "loads": 775
+        },
+        {
+          "reads": 15838,
+          "writes": 154,
+          "errors": 0,
+          "loads": 1049
+        },
+        {
+          "reads": 18746,
+          "writes": 174,
+          "errors": 0,
+          "loads": 1111
+        },
+        {
+          "reads": 17369,
+          "writes": 198,
+          "errors": 0,
+          "loads": 1029
+        },
+        {
+          "reads": 20915,
+          "writes": 226,
+          "errors": 0,
+          "loads": 1101
+        },
+        {
+          "reads": 22102,
+          "writes": 193,
+          "errors": 0,
+          "loads": 917
+        },
+        {
+          "reads": 21759,
+          "writes": 201,
+          "errors": 0,
+          "loads": 863
+        },
+        {
+          "reads": 182,
+          "writes": 10,
+          "errors": 0,
+          "loads": 30
+        }
+      ],
+      "serversWithoutResult": [],
+      "checks": []
+    },
+    {
+      "scenario": "app-crash",
+      "about": "A server is killed while it holds a key lease mid-load; 3 others wait on it",
+      "topology": "standalone",
+      "servers": 4,
+      "reported": 3,
+      "faults": [
+        {
+          "atMs": 1502,
+          "action": "kill",
+          "target": "lazy-layers-fleet-app-app-crash-0"
+        }
+      ],
+      "durationS": 10.1,
+      "throughput": {
+        "readsPerS": 0,
+        "writesPerS": 0
+      },
+      "readMs": {
+        "p50": 9975.792318568745,
+        "p99": 9975.792318568745,
+        "p999": 9975.792318568745
+      },
+      "writeMs": {
+        "p50": 0,
+        "p99": 0
+      },
+      "busLagMs": {
+        "p50": 17.109381651290747,
+        "p99": 17.109381651290747,
+        "max": 17.109381651290747
+      },
+      "cacheEvents": {
+        "invalidation:untrusted": 9,
+        "invalidation:trusted": 8,
+        "loader:start": 3,
+        "loader:success": 3
+      },
+      "failures": {},
+      "errors": {
+        "total": 0,
+        "byName": {}
+      },
+      "loads": {
+        "total": 3,
+        "keys": 1,
+        "maxPerKey": 3
+      },
+      "stale": {
+        "checked": 0,
+        "stale": 0,
+        "maxAgeMs": 0,
+        "over1s": 0
+      },
+      "eventLoopMs": {
+        "p99": 7.405567,
+        "max": 13.377535
+      },
+      "rssMiB": 90,
+      "offThread": 0,
+      "timeline": [
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 3,
+          "writes": 0,
+          "errors": 0,
+          "loads": 3
+        }
+      ],
+      "serversWithoutResult": [
+        0
+      ],
+      "checks": [
+        {
+          "name": "every waiting server got a value",
+          "ok": true,
+          "actual": {
+            "total": 0,
+            "byName": {}
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "keep-fresh",
+      "about": "50 kept-fresh keys with a 2 s TTL expire in Redis; each expiry reloads once per fleet",
+      "topology": "standalone",
+      "servers": 6,
+      "reported": 6,
+      "faults": [],
+      "durationS": 12,
+      "throughput": {
+        "readsPerS": 0,
+        "writesPerS": 0
+      },
+      "readMs": {
+        "p50": 0,
+        "p99": 0,
+        "p999": 0
+      },
+      "writeMs": {
+        "p50": 0,
+        "p99": 0
+      },
+      "busLagMs": {
+        "p50": 14.38721769777807,
+        "p99": 32.768,
+        "max": 32.768
+      },
+      "cacheEvents": {
+        "invalidation:untrusted": 18,
+        "loader:start": 300,
+        "loader:success": 300,
+        "refresh:signal": 1500,
+        "invalidation:trusted": 12,
+        "set:broadcast": 50,
+        "set:received": 236
+      },
+      "failures": {},
+      "errors": {
+        "total": 0,
+        "byName": {}
+      },
+      "loads": {
+        "total": 300,
+        "keys": 50,
+        "maxPerKey": 6
+      },
+      "stale": {
+        "checked": 0,
+        "stale": 0,
+        "maxAgeMs": 0,
+        "over1s": 0
+      },
+      "eventLoopMs": {
+        "p99": 7.991295,
+        "max": 25.018367
+      },
+      "rssMiB": 105,
+      "offThread": 0,
+      "timeline": [
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 50
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 50
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 50
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 50
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 50
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 0
+        },
+        {
+          "reads": 0,
+          "writes": 0,
+          "errors": 0,
+          "loads": 50
+        }
+      ],
+      "serversWithoutResult": [],
+      "checks": [
+        {
+          "name": "about one origin load per expiry, fleet-wide",
+          "ok": true,
+          "actual": {
+            "expiries": 250,
+            "perExpiry": 1
+          }
+        }
+      ]
+    }
+  ]
+}

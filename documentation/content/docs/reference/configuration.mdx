@@ -57,6 +57,10 @@ export const cache = await setupCache<string, User>(options)
   Where reload signals for `keepFresh` keys come from, such as `redisExpirySource(redis, { store })`. `maxKeys` bounds how many keys `keepFresh` may register (default 10,000). A source that fails is logged and left out. `cache.refresh(key)` works without any source. See [keeping keys fresh](/docs/concepts/freshness).
 </ParamField>
 
+<ParamField path="offThread" type="false | { minBytes?: number; maxInFlight?: number }" default="{ minBytes: 65536, maxInFlight: 2 × UV_THREADPOOL_SIZE }">
+  Constructor only. Compresses and decompresses large shared-layer values on the libuv thread pool instead of the event loop, so one large value does not stall every other request. A value is still packed to MessagePack on the calling thread; only its compression moves. `minBytes` is the smallest packed payload sent to the pool (decompression uses a quarter of it, measured on the compressed body): below 64 KiB the hop to another thread costs more than it saves. At most `maxInFlight` jobs (8 with the default pool of 4 threads) run at once; past that, work runs inline rather than queueing. The stored bytes are identical either way, a failed compression stores the value uncompressed, and a record that fails to decompress is a miss. A memory hit on an encoded L1 still decodes on the calling thread; use `levels.L1.valueMode: 'reference'` for large values read often. `cache.offThreadStats()` reports `{ offloaded, saturated, inFlight }`. `false` turns it off.
+</ParamField>
+
 <ParamField path="tags" type="readonly string[]">
   Per call, on `set`, `getOrSet`, `setMany` and `getOrSetMany`: labels for the value, so `invalidateTags(tags)` can invalidate it with every other value sharing a tag. At most 32 tags, each up to 256 characters. A `getOrSet` with tags serves only a value stored with all of them, and loads any other again. See [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag).
 </ParamField>

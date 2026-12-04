@@ -32,6 +32,7 @@ import { FrequencySketch } from '../memory/frequencySketch.js';
 import { decodeCacheRecord, encodeWithStats } from '../utils/serializer.js';
 import { AdapterContractError, AdapterUnavailableError } from './errors.js';
 import { MAX_BACKGROUND_WRITES, type LayerRuntime } from './runtime.js';
+import { REPAIR_INTERVAL_MS } from '../cache/repairSet.js';
 import type { LayerDescription } from './types.js';
 
 type EncodedHit = { buffer: Buffer; ttlRemainingMs: number };
@@ -48,9 +49,6 @@ const MAX_RESWEEPS = 65_536;
 
 /** Mutated keys this process remembers, to keep reads from promoting what a write replaced. */
 const MUTATION_MEMORY = 16_384;
-/** How often failed changes are retried. */
-const REPAIR_INTERVAL_MS = 5_000;
-const REPAIR_BATCH = 128;
 
 export interface TieredStoreOptions {
   /** Fallback TTL for writes that bring none. */
@@ -699,16 +697,7 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
   private async repairSome(): Promise<void> {
     for (const layer of this.layers) {
       if (layer.repair.size === 0 || layer.state !== 'ready') continue;
-      let budget = REPAIR_BATCH;
-      for (const id of [...layer.repair]) {
-        if (budget-- === 0) break;
-        try {
-          await layer.delete(id);
-          layer.repair.delete(id);
-        } catch {
-          break;
-        }
-      }
+      await layer.repair.repairSome((id) => layer.delete(id));
     }
   }
 

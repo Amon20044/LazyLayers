@@ -87,6 +87,8 @@ Some limits come from Redis itself:
 
 With `versioning` enabled, an expiry of an earlier generation of a key is ignored: it is not the value readers see.
 
+Every server receives the same notification, a few milliseconds apart. The first one to take the key's lease reloads it. A server whose notification arrives after that reload finished finds the key back in Redis, and since an expired key is gone from Redis, whatever is there now is that reload: it uses it instead of loading again. The source marks itself with `reportsRemovals: true` for this. Leave that unset on your own sources unless every key they name has just left the shared layer: after a change-stream signal, Redis still holds the old value, so every server that hears it reloads.
+
 ## Adaptive TTL
 
 `adaptiveTtl` sets each key's TTL from how often its value changes, as seen by this cache's writes and loads.

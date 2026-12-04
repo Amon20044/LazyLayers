@@ -15,6 +15,7 @@ section names the command that produced it.
 - [Waiting for another server's load](#waiting-for-another-servers-load)
 - [One million callers on one cold key](#one-million-callers-on-one-cold-key)
 - [One million API requests](#one-million-api-requests)
+- [A fleet of servers under faults](#a-fleet-of-servers-under-faults)
 - [Against other caches](#against-other-caches)
 - [Eviction policies](#eviction-policies)
 - [Memory accounting](#memory-accounting)
@@ -680,11 +681,82 @@ docker run -d --rm --name ll-stress-redis -p 127.0.0.1:6390:6379 --cpus 1 --memo
 npm run bench:api-stress
 ```
 
+## A fleet of servers under faults
+
+`node fleet/run.mjs` (see [`fleet/README.md`](fleet/README.md)), recorded 2026-12-04 (UTC) on an
+Apple M5 (10 logical CPUs, 16 GB), Node 24.22, 9.0.0 as of this release. Raw output:
+[`fleet-part1.log`](benchmarks/results/9.0.0/fleet-part1.log) (the first eight scenarios; the runner
+then stopped on a bug in its own fault targeting, since fixed) and
+[`fleet-part2.log`](benchmarks/results/9.0.0/fleet-part2.log) with
+[`fleet-part2.json`](benchmarks/results/9.0.0/fleet-part2.json) (the last three).
+
+Each server is its own Node process in its own Docker container, using `setupCache` and ioredis
+with the options `setupCache` gives its own clients (plus `failoverDetector` for Sentinel). A
+second Redis plays the database. Writers change an item there, then call `set` or `invalidate`. A
+sampled read is **stale** when it returns an older version than the database had when the read
+started; its age is how long after the change it happened.
+
+Everything shared the one machine, which also ran a desktop session (load average about 8 on 10
+CPUs), so the throughput column says more about the machine than the cache. Errors, origin loads
+and stale reads are the numbers to read.
+
+| Scenario | Servers | Reads/s | Errors | Origin loads | Stale reads (sampled) | Worst stale | Stale > 1 s |
+|---|---|---|---|---|---|---|---|
+| Steady, Stream bus | 6 | 12,482 | 0 | 17,923 | 62 / 8,286 | 95 ms | 0 |
+| Stampede: 1,200 callers, 20 cold keys | 6 | 90,550 | 0 | 20 (one per key) | n/a | n/a | n/a |
+| Large values, compression inline | 4 | 10,329 | 0 | 4,195 | 243 / 7,747 | 516 ms | 0 |
+| Large values, compression off-thread | 4 | 10,936 | 0 | 4,417 | 220 / 8,167 | 145 ms | 0 |
+| Redis frozen 4 s, Stream bus | 6 | 15,150 | 0 | 31,095 | 99 / 10,046 | 56 ms | 0 |
+| Redis frozen 4 s, pub/sub bus | 6 | 11,114 | 0 | 21,289 | 11 / 6,968 | 1,730 ms | 1 |
+| Sentinel: primary stopped, replica promoted | 6 | 14,397 | 0 | 78,966 | 294 / 13,642 | 2,987 ms | 14 |
+| Cluster, steady | 6 | 7,677 | 0 | 14,486 | 46 / 4,723 | 261 ms | 0 |
+| Cluster: one primary stopped | 6 | 8,601 | 13 | 34,867 | 162 / 7,035 | 4,076 ms | 27 |
+| A server killed while holding a lease | 3 of 4 | n/a | 0 | 3 | n/a | n/a | n/a |
+| 50 kept-fresh keys expiring every 2 s | 6 | n/a | 0 | 300 for 250 expiries | n/a | n/a | n/a |
+
+- **Without faults, a stale read lasts no longer than the bus takes to deliver the invalidation.**
+  The runner checks this for every fault-free scenario; the worst bus delay in those runs was
+  0.3 to 1.3 s on this busy machine.
+- **Off-thread compression** cut the worst event-loop stall with 256 KiB to 1 MiB values from
+  461 ms to 169 ms (p99 97 ms to 66 ms), with 1,397 jobs on the libuv pool.
+- **A 4 s Redis freeze costs no errors.** Reads fall back to the origin while the breaker is open
+  and use Redis again within about a second of it returning. With the Stream bus no read was more
+  than 56 ms stale; pub/sub loses what was published during the freeze, and one sampled read was
+  1.7 s stale until the writer's resend arrived.
+- **Failovers leave a window as long as the writer is cut off.** A server that changes a key while
+  it cannot reach Redis or the bus cannot tell anyone until it reconnects; it remembers the change
+  and resends it then, but servers that reconnected sooner can serve the old value meanwhile.
+  Sentinel promoted the replica in about 3 s, and the worst stale read was 3.0 s; in the Cluster
+  run, 4.1 s. The 13 `DistributedLockTimeoutError`s in the Cluster run were callers waiting on a
+  lease held on the stopped node; `distributedLock.onTimeout: 'load'` makes them load instead.
+- **A crashed lease holder**: the three waiting servers each got a value, after the 10 s lease
+  expired, and each loaded it once: the default wait budget (10,050 ms) ends too soon after the
+  lease expires for one waiter to take over and the others to wait for it. Set
+  `distributedLock.waitTimeoutMs` well above `ttlMs` (by more than your load time plus
+  `reconcileMs`) for one load.
+- **keep-fresh** reloaded each expiry once fleet-wide: 250 expiries, 300 loads, 50 of which filled
+  the keys at the start.
+
+### What the fleet found
+
+Every row above is after these fixes, all in 9.0.0 (see the [changelog](CHANGELOG.md)). Earlier runs
+of the same scenarios, before each fix:
+
+| Problem | Before | After |
+|---|---|---|
+| Explicit `set`/`delete` dropped when a neighbouring key changed | 41 to 286 stale reads per run on one server | 0 |
+| Invalidations queued behind peer `set` hints on the Stream bus | 3.7 s median bus lag, stale up to 5.9 s | 8 ms median at 50,000 reads/s |
+| Breaker waited the full 30 s after a short failover | up to 337,000 origin loads per 25 s run | probes after 1 s, backing off |
+| Invalidations skipped by an open bus breaker were lost | Sentinel: one read 14.7 s stale; Cluster: 63 reads over 1 s | resent; see the table |
+| ioredis waited 10 s to connect to the stopped primary | Redis skipped for about 15 s after a 3 s promotion | `connectTimeout` 2 s and probe on reconnect |
+| keep-fresh: late servers reloaded what another just reloaded | 3 loads per expiry | 1 |
+
 ## Not measured yet
 
 - Redis over a real network: round trips are counted, not timed, and the lock-wait numbers use an
   in-memory Redis double.
-- Many instances under load at once, and rolling deploys under traffic.
+- Rolling deploys under traffic, and a fleet on separate machines over a real network: the
+  [fleet runs](#a-fleet-of-servers-under-faults) share one machine.
 - Production traces; every trace here is synthetic.
 - Throughput under many concurrent connections across several API processes; the
   [one-million-request run](#one-million-api-requests) uses one process on one machine.

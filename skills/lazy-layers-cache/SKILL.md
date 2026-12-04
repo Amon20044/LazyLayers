@@ -141,7 +141,9 @@ cache.refresh('rates:usd') // also callable from a webhook or change stream
 ```
 
 Redis needs `notify-keyspace-events` to include `Kx`. Notifications can be lost; a lost one only
-means the key is loaded on its next read.
+means the key is loaded on its next read. Every server gets the notification; one reloads, and the
+others reuse its result. A custom source sets `reportsRemovals: true` only when each key it names
+has just left the shared layer (as an expiry has); change-stream sources leave it unset.
 
 ### Cloudflare Workers
 
@@ -187,6 +189,7 @@ Set only what the task needs.
 | `sync: { onRecovery, intervalMs }` | Check memory against the shared layer after missed invalidations |
 | `logger` | A pino logger, any `{ debug, info, warn, error }` object, or a list; failures never reach the cache |
 | `compression: 'auto'` | Compress large values when it pays off |
+| `offThread` | On by default: values from 64 KiB are compressed on the thread pool, not the event loop. `false` turns it off |
 | `observability: true` | Prometheus metrics and a token-protected dashboard at `/__lazylayers` |
 
 Memory pressure is handled without configuration: the L1 shrinks when the V8 heap passes 85% of its

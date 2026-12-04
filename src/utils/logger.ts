@@ -138,7 +138,7 @@ export class CacheLog {
   debug(message: string, fields: LogFields = {}): void {
     if (this.sinks) {
       if (this.wants[0]) this.send('debug', message, fields);
-    } else debugLog(message, fields);
+    } else if (isDebugEnabled()) debugLog(message, fields);
   }
 
   info(message: string, fields: LogFields = {}): void {

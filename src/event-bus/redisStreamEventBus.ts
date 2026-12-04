@@ -25,6 +25,7 @@ import {
 import type { EventBus, EventBusHealth, EventBusStatus } from './eventBus.interface.js';
 import { decodeInvalidationEvent, encodeInvalidationEvent } from './eventCodec.js';
 import { EventBusRetryQueue, type EventBusRetryQueueOptions } from './retryQueue.js';
+import { ensureRedisConnected, waitForReady } from '../utils/redisReady.js';
 
 export interface RedisStreamEventBusOptions {
   /** Stream key. Default `lazy-layers:invalidations`. */
@@ -109,6 +110,9 @@ export class RedisStreamEventBus implements EventBus {
   }
 
   async connect(): Promise<void> {
+    // The reader is a fresh duplicate: wait for it, since a client without an
+    // offline queue rejects commands sent before it is ready.
+    await Promise.all([ensureRedisConnected(this.writer), ensureRedisConnected(this.reader)]);
     await Promise.all([this.writer.ping(), this.reader.ping()]);
   }
 
@@ -136,6 +140,7 @@ export class RedisStreamEventBus implements EventBus {
   async subscribe(handler: Handler): Promise<void> {
     if (this.handler !== undefined) return;
     this.stopped = false;
+    await ensureRedisConnected(this.reader);
     // Start at the current end: earlier events predate this cache's memory.
     this.lastId = await this.tailId();
     this.handler = handler;
@@ -221,7 +226,8 @@ export class RedisStreamEventBus implements EventBus {
           });
           this.emitStatus('disconnected');
         }
-        await sleep(delay);
+        // Retry once the connection is back, or after the backoff.
+        await waitForReady(this.reader, delay);
         delay = Math.min(delay * 2, MAX_RETRY_MS);
         continue;
       }

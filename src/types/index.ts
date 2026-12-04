@@ -16,6 +16,7 @@ export type {
   LeaseReleaseResult,
   LeaseReadStore,
   EncodedCacheStore,
+  ReadyNotifyingStore,
   DistributedLockOptions,
   InflightEntry,
   InflightOptions,

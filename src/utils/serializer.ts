@@ -23,6 +23,7 @@ import {
   DEFAULT_TIERS,
   selectCodec,
   validateTiers,
+  type Codec,
   type CompressionTier,
 } from './codecs.js';
 
@@ -323,6 +324,31 @@ export function encodeWithStats(
   value: unknown,
   options: SerializeOptions = {},
 ): SerializedCacheValue {
+  const plan = planEncoding(value, options);
+  if (plan.done !== undefined) return plan.done;
+  return finishEncoding(
+    plan,
+    plan.codec.tag === null ? undefined : plan.codec.compress(plan.packed),
+  );
+}
+
+/**
+ * A value packed and waiting for compression: `framed` is the record with
+ * four bytes reserved for its tag, `packed` the MessagePack body after them.
+ */
+interface PendingEncoding {
+  done?: undefined;
+  framed: Buffer;
+  packed: Buffer;
+  codec: Codec;
+  /** `framed` is a view into msgpackr's shared output buffer. */
+  shared: boolean;
+}
+
+type EncodingPlan = { done: SerializedCacheValue } | PendingEncoding;
+
+/** Everything before compression: sentinels and JSON finish here; MessagePack is packed. */
+function planEncoding(value: unknown, options: SerializeOptions): EncodingPlan {
   if (options.format !== undefined && options.format !== 'json' && options.format !== 'msgpack') {
     throw new TypeError('format must be json or msgpack');
   }
@@ -331,12 +357,14 @@ export function encodeWithStats(
     const buffer = SENTINEL_BUFFER;
     const originalBytes = PACKED_SENTINEL.length;
     return {
-      buffer,
-      encoding: 'msgpack',
-      originalBytes,
-      storedBytes: buffer.length,
-      compressionRatio: 0,
-      compressed: false,
+      done: {
+        buffer,
+        encoding: 'msgpack',
+        originalBytes,
+        storedBytes: buffer.length,
+        compressionRatio: 0,
+        compressed: false,
+      },
     };
   }
 
@@ -352,30 +380,14 @@ export function encodeWithStats(
    */
   if (value === NULL_SENTINEL) {
     const jsonBuffer = Buffer.from(JSON.stringify(value), 'utf8');
-    const buffer = withPrefix(HC1J, jsonBuffer);
-    return {
-      buffer,
-      encoding: 'json',
-      originalBytes: jsonBuffer.length,
-      storedBytes: buffer.length,
-      compressionRatio: 0,
-      compressed: false,
-    };
+    return { done: jsonRecord(jsonBuffer) };
   }
 
   // JSON debug mode — readable values, larger size.
   if (options.format === 'json' || (options.format === undefined && isDebugJsonMode())) {
     const json = JSON.stringify(value);
     const jsonBuffer = Buffer.from(json, 'utf8');
-    const buffer = withPrefix(HC1J, jsonBuffer);
-    return {
-      buffer,
-      encoding: 'json',
-      originalBytes: jsonBuffer.length,
-      storedBytes: buffer.length,
-      compressionRatio: 0,
-      compressed: false,
-    };
+    return { done: jsonRecord(jsonBuffer) };
   }
 
   // Production path: msgpack, compressed when that pays. The body is packed
@@ -400,26 +412,51 @@ export function encodeWithStats(
   }
 
   const packed = framed.subarray(PREFIX_LEN);
-  const codec = selectCodec(resolveTiers(options.compression), packed.length);
+  return {
+    framed,
+    packed,
+    codec: selectCodec(resolveTiers(options.compression), packed.length),
+    shared: true,
+  };
+}
 
-  if (codec.tag !== null) {
-    const compressed = codec.compress(packed);
+function jsonRecord(jsonBuffer: Buffer): SerializedCacheValue {
+  const buffer = withPrefix(HC1J, jsonBuffer);
+  return {
+    buffer,
+    encoding: 'json',
+    originalBytes: jsonBuffer.length,
+    storedBytes: buffer.length,
+    compressionRatio: 0,
+    compressed: false,
+  };
+}
 
-    // Compression still has to earn its CPU. A payload that barely shrinks is
-    // stored raw so reads never pay to decompress for nothing.
-    if (getCompressionSavings(packed.length, compressed.length) >= GZIP_SAVINGS_THRESHOLD) {
-      const buffer = withPrefix(tagBytes(codec.tag), compressed);
-      return {
-        buffer,
-        encoding: `msgpack-${codec.name}` as CacheEncoding,
-        originalBytes: packed.length,
-        storedBytes: buffer.length,
-        compressionRatio: getCompressionSavings(packed.length, compressed.length),
-        compressed: true,
-      };
-    }
+/**
+ * Finish a packed record: compressed when `compressed` saves enough, else
+ * stored raw. Compression still has to earn its CPU. A payload that barely
+ * shrinks is stored raw so reads never pay to decompress for nothing.
+ */
+function finishEncoding(
+  plan: PendingEncoding,
+  compressed: Buffer | undefined,
+): SerializedCacheValue {
+  const { framed, packed, codec } = plan;
+  if (
+    compressed !== undefined &&
+    codec.tag !== null &&
+    getCompressionSavings(packed.length, compressed.length) >= GZIP_SAVINGS_THRESHOLD
+  ) {
+    const buffer = withPrefix(tagBytes(codec.tag), compressed);
+    return {
+      buffer,
+      encoding: `msgpack-${codec.name}` as CacheEncoding,
+      originalBytes: packed.length,
+      storedBytes: buffer.length,
+      compressionRatio: getCompressionSavings(packed.length, compressed.length),
+      compressed: true,
+    };
   }
-
   HC1M.copy(framed, 0);
   return {
     buffer: framed,
@@ -428,8 +465,111 @@ export function encodeWithStats(
     storedBytes: framed.length,
     compressionRatio: 0,
     compressed: false,
-    viewOfSharedBuffer: true,
+    ...(plan.shared ? { viewOfSharedBuffer: true } : {}),
   };
+}
+
+/** Decides whether one payload may be compressed or decompressed off the main thread. */
+export interface OffThreadGate {
+  /** Smallest packed payload compressed off the main thread. */
+  readonly minBytes: number;
+  /** Smallest compressed body decompressed off the main thread. */
+  readonly minCompressedBytes: number;
+  /** Take a slot; false when every slot is busy, and the work then runs inline. */
+  tryAcquire(): boolean;
+  release(): void;
+}
+
+/**
+ * {@link encodeWithStats}, with the compression of a large payload run on
+ * the libuv thread pool so the event loop keeps serving other requests.
+ * Packing stays on the calling thread: it walks the value's object graph,
+ * which no other thread can read. Returns synchronously when the payload is
+ * small, is not compressed, its codec cannot run off the main thread, or
+ * the gate is full. The bytes are identical either way, and the promise
+ * never rejects: a failed off-thread compression stores the value raw.
+ */
+export function encodeWithStatsOffThread(
+  value: unknown,
+  options: SerializeOptions,
+  gate: OffThreadGate,
+): SerializedCacheValue | Promise<SerializedCacheValue> {
+  const plan = planEncoding(value, options);
+  if (plan.done !== undefined) return plan.done;
+  const compressAsync = plan.codec.compressAsync;
+  if (
+    plan.codec.tag === null ||
+    compressAsync === undefined ||
+    plan.packed.length < gate.minBytes ||
+    !gate.tryAcquire()
+  ) {
+    return finishEncoding(
+      plan,
+      plan.codec.tag === null ? undefined : plan.codec.compress(plan.packed),
+    );
+  }
+  // The thread pool reads these bytes while JavaScript keeps packing other
+  // values, so they must not stay in msgpackr's shared buffer.
+  const framed = Buffer.from(plan.framed);
+  const owned: PendingEncoding = {
+    framed,
+    packed: framed.subarray(PREFIX_LEN),
+    codec: plan.codec,
+    shared: false,
+  };
+  return Promise.resolve()
+    .then(() => compressAsync(owned.packed))
+    .then(
+      (compressed) => finishEncoding(owned, compressed),
+      () => finishEncoding(owned, undefined),
+    )
+    .finally(() => gate.release());
+}
+
+/**
+ * {@link decodeCacheRecord}, with the decompression of a large record run on
+ * the libuv thread pool. Validation and unpacking stay on the calling
+ * thread. Same results, never rejects.
+ */
+export function decodeCacheRecordOffThread(
+  raw: Uint8Array,
+  options: DeserializeOptions | undefined,
+  gate: OffThreadGate,
+): DecodedCacheRecord | Promise<DecodedCacheRecord> {
+  if (!(raw instanceof Uint8Array) || raw.byteLength < PREFIX_LEN + gate.minCompressedBytes) {
+    return decodeCacheRecord(raw, options);
+  }
+  const buffer = Buffer.isBuffer(raw)
+    ? raw
+    : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  const codec = codecByTag(buffer.toString('ascii', 0, PREFIX_LEN));
+  const decompressAsync = codec?.decompressAsync;
+  const limits = resolveDecodeLimits(options);
+  if (
+    decompressAsync === undefined ||
+    buffer.byteLength > limits.maxEncodedBytes ||
+    !gate.tryAcquire()
+  ) {
+    return decodeCacheRecord(raw, options);
+  }
+  return Promise.resolve()
+    .then(() => decompressAsync(buffer.subarray(PREFIX_LEN), limits.maxDecodedBytes))
+    .then(
+      (expanded) => decodeExpanded(expanded, limits),
+      () => DECODE_MISS,
+    )
+    .finally(() => gate.release());
+}
+
+/** The decoded value of a decompressed MessagePack body. */
+function decodeExpanded(expanded: Buffer, limits: ResolvedDecodeLimits): DecodedCacheRecord {
+  try {
+    if (expanded.byteLength > limits.maxDecodedBytes) return DECODE_MISS;
+    if (expanded.equals(PACKED_SENTINEL_BUFFER)) return { hit: true, value: null };
+    return unpackChecked(expanded, limits);
+  } catch {
+    return DECODE_MISS;
+  }
 }
 
 /** Always returns a Buffer suitable for `redis.set(key, buffer, 'EX', ttl)`. */
@@ -546,10 +686,7 @@ export function decodeCacheRecord(
       const body = buffer.subarray(PREFIX_LEN);
       const codec = codecByTag(tag);
       if (codec && codec.tag !== null) {
-        const expanded = codec.decompress(body, limits.maxDecodedBytes);
-        if (expanded.byteLength > limits.maxDecodedBytes) return DECODE_MISS;
-        if (expanded.equals(PACKED_SENTINEL_BUFFER)) return { hit: true, value: null };
-        return unpackChecked(expanded, limits);
+        return decodeExpanded(codec.decompress(body, limits.maxDecodedBytes), limits);
       }
       if (tag === HC1_MSGPACK_TAG) {
         if (body.byteLength > limits.maxDecodedBytes) return DECODE_MISS;

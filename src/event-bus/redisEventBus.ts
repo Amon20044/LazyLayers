@@ -1,5 +1,6 @@
 import type { Redis as RedisClient } from 'ioredis';
 
+import { ensureRedisConnected } from '../utils/redisReady.js';
 import type { EventBus, EventBusHealth, EventBusStatus } from './eventBus.interface.js';
 import type { InvalidationEvent } from '../types/event.types.js';
 import { configureCacheLogger, type CacheLoggerOptions } from '../utils/debugLog.js';
@@ -58,7 +59,7 @@ export class RedisEventBus implements EventBus {
   }
 
   async connect(): Promise<void> {
-    await Promise.all([this.ensureConnected(this.pub), this.ensureConnected(this.sub)]);
+    await Promise.all([ensureRedisConnected(this.pub), ensureRedisConnected(this.sub)]);
     await Promise.all([this.pub.ping(), this.sub.ping()]);
 
     debugLog('redis event bus connected', {
@@ -237,35 +238,6 @@ export class RedisEventBus implements EventBus {
     } finally {
       this.resubscribing = false;
     }
-  }
-
-  private async ensureConnected(client: RedisClient): Promise<void> {
-    if (client.status === 'ready' || typeof client.once !== 'function') return;
-    if (client.status === 'wait') {
-      await client.connect();
-      return;
-    }
-    if (client.status === 'end') {
-      throw Object.assign(new Error('Redis connection has ended'), { code: 'ECONNRESET' });
-    }
-    await new Promise<void>((resolve, reject) => {
-      const ready = () => {
-        cleanup();
-        resolve();
-      };
-      const failed = (error: Error) => {
-        cleanup();
-        reject(error);
-      };
-      const cleanup = () => {
-        client.off('ready', ready);
-        client.off('error', failed);
-        client.off('end', failed);
-      };
-      client.once('ready', ready);
-      client.once('error', failed);
-      client.once('end', failed);
-    });
   }
 
   private async publishNow(event: InvalidationEvent): Promise<void> {
