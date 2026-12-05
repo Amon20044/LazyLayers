@@ -548,6 +548,22 @@ closeObservability(): Promise<void>
 
 `getObservabilityHandler` returns a request handler you can mount on your own HTTP server. It answers the request and returns `true`, or returns `false` to pass through. Both getters return `undefined` when observability is off. `closeObservability` stops the standalone server and is safe to call when none was started.
 
+### getOriginLoadStats
+
+```ts
+getOriginLoadStats(): {
+  active: number
+  queued: number
+  queuedBytes: number
+  rejected: number
+  maxObserved: number
+  closed: boolean
+  tenants: number
+}
+```
+
+A snapshot of the [origin load gate](/docs/reference/configuration): loads running now, keys waiting for a slot, the bytes their keys hold, loads rejected because the queue was full, its memory budget was spent, or the wait timed out, the highest concurrency seen, whether the gate is closed, and how many tenants have loads running or waiting. `tenants` is new in 9.0; code that compares the whole object with `deepEqual` needs to include it.
+
 ### Lifecycle methods
 
 ```ts

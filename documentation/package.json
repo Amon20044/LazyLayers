@@ -7,13 +7,14 @@
     "dev": "next dev",
     "start": "next start",
     "types:check": "next typegen && tsc --noEmit",
-    "lint": "eslint"
+    "lint": "eslint",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
-    "@ai-sdk/react": "^4.0.65",
-    "@openrouter/ai-sdk-provider": "^3.0.0",
-    "@vercel/analytics": "^2.0.1",
-    "ai": "^7.0.62",
+    "@ai-sdk/openai-compatible": "^3.0.100",
+    "@ai-sdk/react": "^4.0.196",
+    "ai": "^7.1.1",
     "class-variance-authority": "^0.7.1",
     "cnfast": "^0.1.0",
     "flexsearch": "^0.8.212",
@@ -23,7 +24,7 @@
     "hast-util-to-jsx-runtime": "^2.3.6",
     "lucide-react": "^1.31.0",
     "mermaid": "^11.17.2",
-    "next": "16.3.0",
+    "next": "16.4.6",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "remark": "^15.0.1",
@@ -33,6 +34,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.20.20",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/hast": "^3.0.5",
     "@types/mdx": "^2.0.14",
@@ -40,9 +42,10 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "eslint": "^9.39.4",
-    "eslint-config-next": "16.3.0",
+    "eslint-config-next": "16.4.6",
     "postcss": "^8.5.26",
     "tailwindcss": "^4.3.3",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "wrangler": "^4.171.0"
   }
 }

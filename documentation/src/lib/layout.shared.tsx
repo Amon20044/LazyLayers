@@ -1,9 +1,8 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 import { appName, gitConfig } from './shared';
-import packageMetadata from '../../../package.json';
 import React from 'react';
 
-const packageVersion = packageMetadata.version;
+const packageVersion = process.env.PACKAGE_VERSION ?? '';
 
 export function BrandLogo() {
   return (
