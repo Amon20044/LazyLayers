@@ -42,7 +42,7 @@ const user = await cache.getOrSet(`user:${id}`, () => db.users.find(id))
 After a write, `cache.invalidateByPattern('tenant:42:*')` drops every matching key from every layer and, with an event bus, from every server's memory. In a recorded run on 500 keys it took 8 Redis script calls instead of 500, and 1.9 ms instead of 36.3 ms ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md)).
 
 <Note>
-  These docs describe **lazy-layers-cache 9.0.0**. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy. Read the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md) and the [migration guide](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md) before upgrading.
+  These docs describe **lazy-layers-cache 9.1.0**. The wire format is unchanged, so 8.0, 9.0 and 9.1 servers can share Redis and an event bus during a rolling deploy. Read the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md) and the [migration guide](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md) before upgrading.
 </Note>
 
 ## Start here

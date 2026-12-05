@@ -63,7 +63,9 @@ Use it to:
 
 8.0 and 9.0 servers share Redis and an event bus during a rolling deploy; see [MIGRATION.md](MIGRATION.md).
 
-Version 9.0.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md) and on the [comparison page](https://layerscache.com/docs/comparison).
+9.1.0 changes no API or wire format. It keeps a process alive while a call waits on a hung Redis, makes `RedisStreamEventBus.disconnect()` return without waiting out a backoff, and adds [Learn caching](https://layerscache.com/docs/learn), a course from what a cache is to distributed cache design. See the [changelog](CHANGELOG.md#910-2026-12-05).
+
+Version 9.1.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md) and on the [comparison page](https://layerscache.com/docs/comparison).
 
 ## Get started
 

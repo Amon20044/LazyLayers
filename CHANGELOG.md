@@ -1,5 +1,31 @@
 # Changelog
 
+## 9.1.0 (2026-12-05)
+
+No API or wire-format changes: 9.0 and 9.1 servers can share Redis and an event bus.
+
+### Fixed
+
+- A caller awaiting a hung Redis call could see the process exit with the await still pending,
+  because the only timer behind it was unref'd. On Node 22 the test runner cancelled 62 tests this
+  way. The shared L2 deadline timer is ref'd again while a call runs and cleared as soon as none
+  is; layer deadlines, queue waits, `settleWithin` (close and flush bounds) and `waitForReady` use
+  ref'd timers that are cleared on settle.
+- `RedisStreamEventBus.disconnect()` aborts a read or handler backoff in progress, so closing no
+  longer waits up to 5 s for it, and a stopped bus never retries a handler.
+
+### Documentation
+
+- The docs moved to [layerscache.com/docs](https://layerscache.com/docs), and every sample is
+  TypeScript.
+- [Learn caching](https://layerscache.com/docs/learn): a course from what a cache is to
+  distributed cache design, with lessons on cache-aside, invalidation, LRU and eviction policies,
+  cache stampedes, Redis, deleting keys by pattern, PostgreSQL, how Discord, Meta, Uber and others
+  cache, and a list of the papers and posts it cites.
+- The `EventBus` reference documents `onStatus`, `replaysMissedEvents` and the `gap` status;
+  `getOriginLoadStats()` and its `tenants` field are documented; the eviction page lists LFU and
+  says the built-in policy names cannot be registered again.
+
 ## 9.0.0 (2026-12-04)
 
 Multi-tier caching. A cache can now be built from any number of layers, each with its own eviction

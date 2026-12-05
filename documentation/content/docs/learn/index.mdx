@@ -1,0 +1,96 @@
+---
+title: "Learn caching and cache system design"
+description: "A free course on caching for Node.js developers: what a cache is, cache-aside and the other strategies, invalidation, stampedes, LRU, Redis and distributed cache design, with TypeScript you can run."
+icon: "graduation-cap"
+seoTitle: "Learn caching: a system design course for Node.js developers"
+faq:
+  - q: "What should I learn first about caching?"
+    a: "Start with what a cache hit, a cache miss and a TTL are, then the cache-aside pattern. Cache-aside is the strategy most applications use, and every later topic (invalidation, stampedes, eviction, distributed caches) is a problem cache-aside runs into at scale."
+  - q: "Is this course tied to lazy-layers-cache?"
+    a: "No. Each lesson explains the idea first with plain TypeScript, Redis or PostgreSQL, so it applies to any cache. Each lesson then shows how `getOrSet` from lazy-layers-cache handles the same problem, so you can compare a hand-written version with a library."
+  - q: "Do I need Redis to follow along?"
+    a: "No. The first lessons run in memory with `node file.ts` on Node.js 22.18 or later. Redis appears from the Redis lesson onward, and `docker run -p 6379:6379 redis` is enough."
+---
+
+Caching means keeping a copy of data somewhere faster so the next request does not have to fetch or compute it again. This course teaches caching the way you meet it in a real Node.js service and in system design interviews: one idea per lesson, each with runnable TypeScript, a short answer at the top, and the mistakes people make in production.
+
+Every lesson ends with the same line of code, because it is the one most services need:
+
+```ts
+const user = await cache.getOrSet(`user:${id}`, () => db.users.find(id))
+```
+
+The lessons explain what that call has to do for you: read the nearest copy, load once on a miss, expire, evict, invalidate, survive Redis going down, and keep many servers in agreement.
+
+The course has three levels. Each one starts where the previous one stops working.
+
+```mermaid
+flowchart LR
+    A["Zero to one<br/>one process, a Map"] --> B["One to ten<br/>Redis and a database"] --> C["Ten to a hundred<br/>a fleet of servers"]
+    A -.- A1["hit, miss, TTL<br/>cache-aside, LRU"]
+    B -.- B1["shared cache<br/>delete by pattern<br/>connection pools"]
+    C -.- C1["stampedes, outages<br/>invalidation across servers"]
+```
+
+## Zero to one: caching in one process
+
+Read these in order if caching is new to you. You need only Node.js.
+
+| Lesson | You will be able to answer |
+| --- | --- |
+| [What is caching?](/docs/learn/what-is-caching) | What a cache hit, a cache miss and a TTL are, and why memory is faster than a database |
+| [Caching strategies](/docs/learn/caching-strategies) | Cache-aside, read-through, write-through, write-back and write-around, and which to choose |
+| [The cache-aside pattern](/docs/learn/cache-aside-pattern) | How lazy loading works, written by hand and with one call |
+| [Cache invalidation](/docs/learn/cache-invalidation) | When to delete, when to expire, and how to clear a whole key family by pattern or tag |
+| [LRU cache and eviction policies](/docs/learn/lru-cache) | How to implement an LRU cache, and when LFU, SIEVE or S3-FIFO do better |
+
+## One to ten: Redis and a database
+
+| Lesson | You will be able to answer |
+| --- | --- |
+| [Redis cache in Node.js](/docs/learn/redis-cache-nodejs) | How to cache with Redis and ioredis, set a TTL, and what Redis is good at |
+| [Delete Redis keys by pattern](/docs/learn/redis-delete-keys-by-pattern) | Why `KEYS` blocks Redis, how `SCAN` and `UNLINK` work, and how to clear `user:42:*` safely |
+| [Database caching with PostgreSQL](/docs/learn/database-caching-postgres) | What PostgreSQL already caches, and how to cache query results in front of it |
+| [Caching in Node.js](/docs/learn/nodejs-caching) | In-memory versus Redis caching, and how node-cache, lru-cache, keyv and cache-manager differ |
+
+## Ten to a hundred: a fleet of servers
+
+| Lesson | You will be able to answer |
+| --- | --- |
+| [Cache stampede and the thundering herd](/docs/learn/cache-stampede) | Why a popular key expiring can take a database down, and five ways to stop it |
+| [Distributed cache system design](/docs/learn/distributed-cache-system-design) | How to answer "design a distributed cache" in an interview and build one for real |
+| [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache) | Which caching patterns Discord, Meta, Uber, Twitter, Slack, Cloudflare, Netflix, Shopify and AWS wrote about, with a link to each source |
+
+Every paper, engineering post and library cited in the course is listed, with the lessons that use it, on the [research papers and references](/docs/learn/references) page.
+
+## How lazy-layers-cache does it
+
+Once the ideas are clear, this path explains what happens inside `getOrSet` in this library, in the order you will use and operate it. If you have not run the cache yet, start with the [quickstart](/docs/quickstart).
+
+<Steps>
+<Step title="Follow one request">
+  Read the [walkthrough](/docs/walkthrough). Follow a cold key into L1 and L2, see how peers receive its value, and invalidate it after a database update.
+</Step>
+<Step title="Choose what to keep close and what to share">
+  Read [layers](/docs/concepts/layers). L1 avoids a network hop but belongs to one process. Redis L2 shares values between instances. TTLs and memory limits decide how long each layer retains them.
+</Step>
+<Step title="Keep cached data fresh enough">
+  Read [invalidation](/docs/concepts/invalidation). Commit writes before invalidating, choose keys you can invalidate precisely, and account for delayed or missed events.
+</Step>
+</Steps>
+
+| Question | Read | What you will learn |
+| --- | --- | --- |
+| What happens when many callers miss at once? | [Stampede protection](/docs/guides/stampede-protection) | Local in-flight dedupe, Redis leases, and contention deadlines |
+| What if Redis or the origin is unavailable? | [Failure handling](/docs/guides/failure-handling) | Fail-open paths, stale fallback, and errors callers still need to handle |
+| How much memory can the cache retain? | [Production setup](/docs/setups/production) | Entry limits, shared byte budgets, and pressure-aware admission |
+| Can a late event overwrite a newer value? | [Event ordering](/docs/architecture/event-ordering) | Generation checks, duplicate filtering, and their limits |
+| Which event bus fits my deployment? | [Event buses](/docs/guides/event-buses) | Live delivery, durable subscriptions, and reconnect behavior |
+| Which encoding should I use? | [Serialization](/docs/concepts/serialization) | Encoded L1 values, compression costs, and per-layer codecs |
+| How do I see what is happening? | [Observability](/docs/guides/observability) | The dashboard, metrics, and event stream |
+
+## Keep cache coordination and business operations separate
+
+`getOrSet` loaders should read data. A Redis cache lease reduces duplicate work, but failures, expiry, and retries mean it does not provide exactly-once execution.
+
+For durable operation coordination, use the [transaction API](/docs/reference/transactions). It coordinates attempts through one Redis authority. Your database constraints, stable provider idempotency key, and recovery logic remain responsible for the business result.
