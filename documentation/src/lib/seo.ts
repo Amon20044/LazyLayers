@@ -113,6 +113,8 @@ interface ArticleInput {
   includeSoftware: boolean;
   faq?: FaqItem[];
   howto?: HowToData;
+  /** The section index this page sits under, such as Learn caching for /docs/learn/lru-cache. */
+  section?: { name: string; url: string };
 }
 
 /** Inline code marks read as noise in structured data. */
@@ -150,6 +152,7 @@ export function docsPageGraph(input: ArticleInput): Record<string, unknown> {
     { name: packageName, item: `${siteUrl}/` },
     { name: 'Docs', item: `${siteUrl}/docs` },
   ];
+  if (input.section) crumbs.push({ name: input.section.name, item: absoluteUrl(input.section.url) });
   if (!input.isIndex) crumbs.push({ name: input.title, item: url });
   graph.push({
     '@type': 'BreadcrumbList',

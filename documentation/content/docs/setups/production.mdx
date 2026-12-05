@@ -34,7 +34,7 @@ Redis Search, vector indexes, embeddings, semantic caching, and AI features are 
 
 ## Upgrade an existing Redis namespace
 
-9.0.0 uses the v2 key layout for normal ioredis clients, as every release since 0.5.3 has. 0.7, 8.0 and 9.0 share that layout, so upgrading from any of them needs no key migration. When upgrading from a release before 0.5.3, configure upgraded writers with `redis.store.keyLayout: 'legacy'` while older writers remain during the rollout. Drain or explicitly backfill the namespace, then move all writers to `v2`. The layouts are not dual-read.
+9.x uses the v2 key layout for normal ioredis clients, as every release since 0.5.3 has. 0.7, 8.0 and 9.0 share that layout, so upgrading from any of them needs no key migration. When upgrading from a release before 0.5.3, configure upgraded writers with `redis.store.keyLayout: 'legacy'` while older writers remain during the rollout. Drain or explicitly backfill the namespace, then move all writers to `v2`. The layouts are not dual-read.
 
 If the deployment relies on the namespace catalogue, retain `redis.store.useIndex: true` during migration. New deployments use Redis-native TTL and operator-managed eviction by default. Read the [store reference](/docs/reference/stores#the-key-layout) for key shapes and compatibility limits.
 

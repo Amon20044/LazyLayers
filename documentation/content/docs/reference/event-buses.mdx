@@ -10,7 +10,7 @@ Every bus needs `await bus.connect()` before you hand it to the cache.
 
 ## The EventBus interface
 
-This is the whole contract, exactly as the cache sees it. Only `publish` and `subscribe` are required. `connect`, `healthCheck` and `disconnect` are optional, and the cache calls each one only if your bus defines it.
+This is the whole contract, exactly as the cache sees it. Only `publish` and `subscribe` are required. `connect`, `healthCheck`, `onStatus` and `disconnect` are optional, and the cache calls each one only if your bus defines it.
 
 ```ts
 interface EventBusHealth {
@@ -19,16 +19,23 @@ interface EventBusHealth {
   error?: unknown
 }
 
+type EventBusStatus = 'connecting' | 'ready' | 'subscribed' | 'disconnected' | 'error' | 'gap'
+
 interface EventBus {
+  /** True when events missed during a disconnect are delivered after reconnecting, as an outbox does. */
+  readonly replaysMissedEvents?: boolean
   connect?(): Promise<void>
   healthCheck?(): Promise<EventBusHealth>
   publish(event: InvalidationEvent): Promise<void>
   subscribe(handler: (event: InvalidationEvent) => void | Promise<void>): Promise<void>
+  onStatus?(listener: (status: EventBusStatus) => void): () => void
   disconnect?(): Promise<void>
 }
 ```
 
 The three shipped transports all implement the optional methods.
+
+`onStatus` reports transport changes and returns a function that stops listening. `subscribed` means events are flowing; on a bus that replays missed events, it also means every missed event has been delivered. `gap`, added in 9.0, means a replaying bus could not deliver some missed events because they aged out of its retention, so the cache reconciles its memory. A custom bus or status listener that switches over the statuses exhaustively needs a case for `gap`.
 
 ### What travels over it
 

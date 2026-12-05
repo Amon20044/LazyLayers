@@ -32,6 +32,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   // host's /docs rewrite; the docs index has no such path there.
   const markdownUrl = page.slugs.length === 0 ? getPageMarkdownUrl(page).url : `${page.url}.md`;
   const faq = page.data.faq ?? [];
+  const parent = page.slugs.length > 1 ? source.getPage(page.slugs.slice(0, 1)) : undefined;
   const toc = faq.length
     ? [...page.data.toc, { title: 'Questions', url: '#questions', depth: 2 }]
     : page.data.toc;
@@ -46,6 +47,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
       includeSoftware: softwarePages.has(page.slugs.join('/')),
       faq,
       howto: page.data.howto,
+      section: parent ? { name: parent.data.title, url: parent.url } : undefined,
     }),
   );
 

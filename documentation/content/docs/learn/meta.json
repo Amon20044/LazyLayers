@@ -1,0 +1,23 @@
+{
+  "title": "Learn caching",
+  "pages": [
+    "index",
+    "---Zero to one: one process---",
+    "what-is-caching",
+    "caching-strategies",
+    "cache-aside-pattern",
+    "cache-invalidation",
+    "lru-cache",
+    "---One to ten: Redis and a database---",
+    "redis-cache-nodejs",
+    "redis-delete-keys-by-pattern",
+    "database-caching-postgres",
+    "nodejs-caching",
+    "---Ten to a hundred: a fleet---",
+    "cache-stampede",
+    "distributed-cache-system-design",
+    "how-companies-cache",
+    "---References---",
+    "references"
+  ]
+}
