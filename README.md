@@ -4,10 +4,10 @@
 
 [![npm version](https://img.shields.io/npm/v/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 [![CI](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml/badge.svg)](https://github.com/Amon20044/LazyLayers/actions/workflows/ci.yml)
-[![license](https://img.shields.io/npm/l/lazy-layers-cache.svg)](LICENSE)
+[![license](https://img.shields.io/npm/l/lazy-layers-cache.svg)](https://github.com/Amon20044/LazyLayers/blob/main/LICENSE)
 [![types](https://img.shields.io/npm/types/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 
-**[Docs](https://layerscache.com/docs)** · **[Comparison](https://layerscache.com/docs/comparison)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](https://layerscache.com/docs/faq)** · **[Memory budgets](https://layerscache.com/docs/concepts/eviction)** · **[LLM index](https://layerscache.com/llms.txt)** · **[Full LLM context](https://layerscache.com/llms-full.txt)**
+**[Docs](https://layerscache.com/docs)** · **[Learn caching](https://layerscache.com/docs/learn)** · **[Comparison](https://layerscache.com/docs/comparison)** · **[Benchmarks](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md)** · **[FAQ](https://layerscache.com/docs/faq)** · **[Changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md)** · **[llms.txt](https://layerscache.com/llms.txt)**
 
 ## You only need `getOrSet`
 
@@ -34,7 +34,7 @@ After a write, invalidate a whole family of keys with one call:
 await cache.invalidateByPattern('tenant:42:*')
 ```
 
-It removes every matching key from every layer and, over the event bus, from every server's memory. In a recorded run on 500 keys it took 8 Redis script calls instead of 500, and 1.9 ms instead of 36.3 ms ([measured](BENCHMARKS.md#batch-scripts)).
+It removes every matching key from every layer and, over the event bus, from every server's memory. In a recorded run on 500 keys it took 8 Redis script calls instead of 500, and 1.9 ms instead of 36.3 ms ([measured](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#batch-scripts)).
 
 ## What it does
 
@@ -49,23 +49,25 @@ Use it to:
 - bound L1 by bytes as well as entries, with S3-FIFO eviction, and give memory back when the heap or the process nears its limit;
 - run several instances without Redis: locks, counters, rate limits and invalidation on Cloudflare Durable Objects or MongoDB.
 
-## What's new in 9.0
+## What's new
+
+**9.1.0** changes no API or wire format. It keeps a process alive while a call waits on a hung Redis, makes `RedisStreamEventBus.disconnect()` return without waiting out a backoff, and adds [Learn caching](https://layerscache.com/docs/learn), a free course from what a cache is to distributed cache design. See the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md#910-2026-12-05).
+
+**9.0** added:
 
 | | |
 | --- | --- |
 | **Layers** | Any number of cache layers, each with its own eviction policy, byte limit, TTL cap, deadline and circuit breaker |
-| **Batch scripts** | Redis reads, writes and deletes issued together run as one Lua script per 64 keys: 500 keys, 8 script calls ([measured](BENCHMARKS.md#batch-scripts)) |
+| **Batch scripts** | Redis reads, writes and deletes issued together run as one Lua script per 64 keys: 500 keys, 8 script calls ([measured](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#batch-scripts)) |
 | **Your own Lua** | `scripts` option and `cache.runScript`, fenced against loads in flight and synced to every server's memory |
 | **Outage recovery** | Invalidations the bus missed are resent; writes Redis missed are repaired; a Redis Streams outbox replays what peers missed |
-| **Off-thread compression** | Values from 64 KiB are compressed on the libuv pool: worst event-loop stall 461 ms → 169 ms ([measured](BENCHMARKS.md#a-fleet-of-servers-under-faults)) |
+| **Off-thread compression** | Values from 64 KiB are compressed on the libuv pool: worst event-loop stall 461 ms → 169 ms ([measured](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)) |
 | **LFU and tenant fairness** | A built-in LFU policy, and round-robin origin loading across tenants |
-| **Fleet tested** | Six servers in Docker under Redis freezes, Sentinel and Cluster failovers and a crashed lease holder ([results](BENCHMARKS.md#a-fleet-of-servers-under-faults)) |
+| **Fleet tested** | Six servers in Docker under Redis freezes, Sentinel and Cluster failovers and a crashed lease holder ([results](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)) |
 
-8.0 and 9.0 servers share Redis and an event bus during a rolling deploy; see [MIGRATION.md](MIGRATION.md).
+Upgrading from 8.x? See [Upgrading](#upgrading) below.
 
-9.1.0 changes no API or wire format. It keeps a process alive while a call waits on a hung Redis, makes `RedisStreamEventBus.disconnect()` return without waiting out a backoff, and adds [Learn caching](https://layerscache.com/docs/learn), a course from what a cache is to distributed cache design. See the [changelog](CHANGELOG.md#910-2026-12-05).
-
-Version 9.1.0. MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](BENCHMARKS.md) and on the [comparison page](https://layerscache.com/docs/comparison).
+MIT license. TypeScript, ESM and CommonJS. One runtime dependency. How it compares with bentocache, cache-manager, cacheable, cachified, layered-loader, async-cache-dedupe and lru-cache, with every number and how it was measured, is in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md) and on the [comparison page](https://layerscache.com/docs/comparison).
 
 ## Get started
 
@@ -153,15 +155,15 @@ Write your own layer with `defineStore({ name, get, set, delete })` over bytes; 
 
 ## Cloudflare KV
 
-Use the [Workers Hono example](examples/cloudflare-kv-hono) with the Worker-safe `lazy-layers-cache/cloudflare` import and a KV binding. Use the [Node.js Hono example](examples/cloudflare-kv-node-hono) with `CloudflareKVRestNamespace` and `setupCache({ kv: { namespace } })`. Both support `getOrSet` and `invalidateByPattern` with the same key pattern syntax. An optional [Cloudflare Queue consumer](examples/cloudflare-kv-invalidation) retries application invalidations from either runtime. The [Cloudflare KV guide](https://layerscache.com/docs/setups/cloudflare-kv) covers setup, TTLs, and KV limits.
+Use the [Workers Hono example](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-kv-hono) with the Worker-safe `lazy-layers-cache/cloudflare` import and a KV binding. Use the [Node.js Hono example](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-kv-node-hono) with `CloudflareKVRestNamespace` and `setupCache({ kv: { namespace } })`. Both support `getOrSet` and `invalidateByPattern` with the same key pattern syntax. An optional [Cloudflare Queue consumer](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-kv-invalidation) retries application invalidations from either runtime. The [Cloudflare KV guide](https://layerscache.com/docs/setups/cloudflare-kv) covers setup, TTLs, and KV limits.
 
 KV writes call `serializeCacheValue` from `lazy-layers-cache` or `lazy-layers-cache/cloudflare`. That facade applies the shared HC1 MessagePack policy with adaptive gzip: payloads at least 1 KiB are compressed only when gzip saves at least 15% of the packed bytes. Set `compression: 'none'` in a KV store to skip the trial. Compression saves stored bytes, while per-key KV read/write/list/delete charges remain unchanged. Local L1 hits can avoid some KV reads. See the guide for the full cost model and consistency limits.
 
-Cloudflare [Event Subscriptions](examples/cloudflare-event-subscriptions) report build and KV namespace lifecycle events to their own platform-monitoring Queue consumer. They do not report individual cache key changes. Application invalidations use the separate [invalidation Queue consumer](examples/cloudflare-kv-invalidation).
+Cloudflare [Event Subscriptions](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-event-subscriptions) report build and KV namespace lifecycle events to their own platform-monitoring Queue consumer. They do not report individual cache key changes. Application invalidations use the separate [invalidation Queue consumer](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-kv-invalidation).
 
 ## Without Redis
 
-`lazy-layers-cache/coordination` (added in 0.7) gives several instances the shared state Redis usually provides, on what you may already run:
+`lazy-layers-cache/coordination` gives several instances the shared state Redis usually provides, on what you may already run:
 
 | You run on | Locks, counters, rate limits, shared keys | Shared L2 | Invalidation between instances |
 | --- | --- | --- | --- |
@@ -176,7 +178,7 @@ await coordination.set('lock:job', workerId, { ifAbsent: true, ttlMs: 30_000 }) 
 const limit = await consumeRateLimit(coordination, `rl:login:${ip}`, { limit: 5, windowMs: 60_000 })
 ```
 
-Every operation is atomic. The entry point loads no Redis, NATS, RabbitMQ or native codec code and bundles for Workers. See [Without Redis](https://layerscache.com/docs/setups/coordination), the [coordination reference](https://layerscache.com/docs/reference/coordination), and the [Durable Object example](examples/cloudflare-durable-object-coordination), which `npm run cloudflare:coordination:verify` runs in the Workers runtime.
+Every operation is atomic. The entry point loads no Redis, NATS, RabbitMQ or native codec code and bundles for Workers. See [Without Redis](https://layerscache.com/docs/setups/coordination), the [coordination reference](https://layerscache.com/docs/reference/coordination), and the [Durable Object example](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-durable-object-coordination), which `npm run cloudflare:coordination:verify` runs in the Workers runtime.
 
 ## Durable invalidation
 
@@ -280,15 +282,25 @@ const cache = await setupCache({
 })
 ```
 
-S3-FIFO is the default because it was the best all-round policy on the [policy matrix](benchmarks/results/8.0.0-dev/policies.md): the lowest average miss ratio, up to 14.2 percentage points fewer misses than LRU on skewed traffic, and never more than 4.5 points behind LRU, even when the popular set is replaced abruptly. Use `policy: 'lru'` if your popular set is replaced wholesale and fits in the cache, and `policy: 'lfu'` for stable, skewed popularity such as catalogues and configuration.
+S3-FIFO is the default because it was the best all-round policy on the [policy matrix](https://github.com/Amon20044/LazyLayers/blob/main/benchmarks/results/8.0.0-dev/policies.md): the lowest average miss ratio, up to 14.2 percentage points fewer misses than LRU on skewed traffic, and never more than 4.5 points behind LRU, even when the popular set is replaced abruptly. Use `policy: 'lru'` if your popular set is replaced wholesale and fits in the cache, and `policy: 'lfu'` for stable, skewed popularity such as catalogues and configuration.
 
 Use [production setup](https://layerscache.com/docs/setups/production) for deployment decisions and [configuration](https://layerscache.com/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://layerscache.com/docs/guides/event-buses).
 
-## What's new in 9.0.0
+## Upgrading
 
-9.0 turns L1/L2 into any number of layers, adds an LFU policy and a Redis Stream outbox that replays missed invalidations, reloads keys when they expire in Redis, learns each key's TTL from how often it changes, shares origin load fairly across tenants, bounds the Worker memory in bytes, and makes every custom adapter fail open. `set()` now tells other servers to drop their copy of the key. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy.
+**From 9.0 to 9.1:** no code changes.
 
-Measured against 8.0.0 built from the release commit, side by side in one process on one machine:
+**From 8.x to 9.x:** most applications upgrade without code changes. The wire format is unchanged, so 8.x and 9.x servers can share one Redis and one event bus during a rolling deploy. Check these:
+
+- Node.js 22 or later is required.
+- With an event bus, `set()` now tells other servers to drop their copy of the key.
+- A load that loses its lease returns its value instead of throwing `DistributedLockLostError`, and emits `load:fenced`.
+- `'lfu'` is a built-in policy name, so rename a custom policy registered as `'lfu'`.
+- `EventBusStatus` has a new `'gap'` status: add a case to exhaustive switches.
+- `OriginLoadGate.stats()` has a new `tenants` field: update assertions that compare the whole object.
+- `setupCache({ ttlMs })` now also sets the shared-layer TTL.
+
+[MIGRATION.md](https://github.com/Amon20044/LazyLayers/blob/main/MIGRATION.md) has every change and what to do about it. Measured against 8.0.0 built from its release commit, in one process on one machine, 9.0 is no slower:
 
 | | 8.0.0 | 9.0.0 |
 | --- | ---: | ---: |
@@ -299,15 +311,9 @@ Measured against 8.0.0 built from the release commit, side by side in one proces
 
 A warm hit through `layers` costs the same as through `l1`/`l2` (380 ns against 373 ns): the extra layers are only touched on a memory miss.
 
-Read the [changelog](CHANGELOG.md) and the [migration guide](MIGRATION.md) before upgrading.
-
-## Previous release: 8.0.0
-
-8.0.0 added pluggable eviction with S3-FIFO as the default, a reference value mode, batch loads, namespaces, tag invalidation, early refresh, stale-while-revalidate, and a one-dependency install. Read its [changelog](CHANGELOG.md#800).
-
 ## How it compares
 
-[`benchmarks/competitors/`](benchmarks/competitors) runs nine other caches at pinned versions, each in a fresh process and configured as its documentation shows. On an Apple M5 with Node 24.21. [BENCHMARKS.md](BENCHMARKS.md) has every table, a feature-by-feature comparison, and where another library is the better choice:
+[`benchmarks/competitors/`](https://github.com/Amon20044/LazyLayers/tree/main/benchmarks/competitors) runs nine other caches at pinned versions, each in a fresh process and configured as its documentation shows. These numbers were measured on 8.0, on an Apple M5 with Node 24.21. [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md) has every table, a feature-by-feature comparison, and where another library is the better choice:
 
 | Read-through cache | Warm hit | 10,000-caller herd | Skewed traffic |
 | --- | ---: | ---: | ---: |
@@ -334,8 +340,9 @@ Every library ran the loader once per key in the herd. Lazy Layers is fastest on
 | Handle timeouts and outages | [Failure handling](https://layerscache.com/docs/guides/failure-handling) |
 | Inspect cache behavior | [Observability](https://layerscache.com/docs/guides/observability) |
 | Look up a method or option | [API](https://layerscache.com/docs/reference/api) · [Configuration](https://layerscache.com/docs/reference/configuration) |
-| Compare it with other caches | [Comparison](https://layerscache.com/docs/comparison) · [BENCHMARKS.md](BENCHMARKS.md) |
+| Compare it with other caches | [Comparison](https://layerscache.com/docs/comparison) · [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md) |
 | Find a short answer | [FAQ](https://layerscache.com/docs/faq) |
+| Learn caching from the start | [Learn caching](https://layerscache.com/docs/learn) |
 
 ## Development
 
@@ -346,9 +353,9 @@ npm test          # build first with npm run build; live-service tests skip with
 npm run ci        # everything CI runs on a pull request
 ```
 
-`npm run ci` formats-checks, lints, typechecks, builds the ESM and CommonJS packages, runs the test suite and verifies the published package. See [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md). See the [benchmark guide](https://github.com/Amon20044/LazyLayers/tree/main/benchmarks) for reproducible performance and memory workloads, and the [examples](https://github.com/Amon20044/LazyLayers/tree/main/examples) for runnable integrations.
+`npm run ci` formats-checks, lints, typechecks, builds the ESM and CommonJS packages, runs the test suite and verifies the published package. See [CONTRIBUTING.md](https://github.com/Amon20044/LazyLayers/blob/main/CONTRIBUTING.md) and [ARCHITECTURE.md](https://github.com/Amon20044/LazyLayers/blob/main/ARCHITECTURE.md). See the [benchmark guide](https://github.com/Amon20044/LazyLayers/tree/main/benchmarks) for reproducible performance and memory workloads, and the [examples](https://github.com/Amon20044/LazyLayers/tree/main/examples) for runnable integrations.
 
-The [cache engineering audit](audit/README.md) includes isolated Docker correctness/load/fault scripts, source-backed findings, raw before/after measurements, and explicit release gates. Review its [compatibility and rollout notes](audit/migration.md) before adopting the audited changes.
+The [engineering audit](https://github.com/Amon20044/LazyLayers/blob/main/audit/README.md) has the Docker correctness, load and fault scripts, with their raw results.
 
 ## License
 
