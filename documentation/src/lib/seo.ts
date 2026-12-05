@@ -1,9 +1,8 @@
-import packageMetadata from '../../../package.json';
-
 /** The public origin. The docs are served under /docs on this host. */
 export const siteUrl = 'https://layerscache.com';
 export const packageName = 'lazy-layers-cache';
-export const packageVersion: string = packageMetadata.version;
+/** Set in next.config.mjs from the repository's package.json. */
+export const packageVersion: string = process.env.PACKAGE_VERSION ?? '';
 export const repositoryUrl = 'https://github.com/Amon20044/LazyLayers';
 export const npmUrl = 'https://www.npmjs.com/package/lazy-layers-cache';
 
@@ -113,6 +112,8 @@ interface ArticleInput {
   includeSoftware: boolean;
   faq?: FaqItem[];
   howto?: HowToData;
+  /** The section index this page sits under, such as Learn caching for /docs/learn/lru-cache. */
+  section?: { name: string; url: string };
 }
 
 /** Inline code marks read as noise in structured data. */
@@ -150,6 +151,7 @@ export function docsPageGraph(input: ArticleInput): Record<string, unknown> {
     { name: packageName, item: `${siteUrl}/` },
     { name: 'Docs', item: `${siteUrl}/docs` },
   ];
+  if (input.section) crumbs.push({ name: input.section.name, item: absoluteUrl(input.section.url) });
   if (!input.isIndex) crumbs.push({ name: input.title, item: url });
   graph.push({
     '@type': 'BreadcrumbList',

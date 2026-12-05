@@ -1,4 +1,8 @@
-# Migrating from 8.0 to 9.0
+# Migrating to 9.x
+
+**From 9.0 to 9.1:** no code changes. 9.1 changes no API or wire format.
+
+**From 8.0 to 9.0:** read on.
 
 Most applications upgrade without code changes. Check the four items below; everything else in 9.0
 is opt-in or invisible.

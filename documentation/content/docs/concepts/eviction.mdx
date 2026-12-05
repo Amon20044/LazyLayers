@@ -14,7 +14,7 @@ faq:
     a: "In BENCHMARKS.md, 100,000 small entries retained 76.1 bytes each in encoded mode with LRU and 98.4 with S3-FIFO; reference mode retained 74.5 and 96.8. lru-cache retained 57.1; the difference is the expiry time, charged bytes and payload size each Lazy Layers entry keeps, and S3-FIFO's queue state."
 ---
 
-lazy-layers-cache evicts L1 entries with S3-FIFO by default, and offers LRU, SIEVE, FIFO or a policy you register. On the synthetic traces in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#eviction-policies), S3-FIFO had the lowest mean miss ratio of the built-in policies, 56.39% against 61.31% for LRU. L1 is bounded by bytes as well as entries, and shrinks when the process nears its memory limits.
+lazy-layers-cache evicts L1 entries with S3-FIFO by default, and offers LRU, LFU, SIEVE, FIFO or a policy you register. On the synthetic traces in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#eviction-policies), S3-FIFO had the lowest mean miss ratio of the built-in policies, 56.39% against 61.31% for LRU. L1 is bounded by bytes as well as entries, and shrinks when the process nears its memory limits.
 
 The built-in L1 has two independent choices: which entry leaves when it needs room (the **eviction policy**), and whether it keeps values as encoded bytes or as the objects themselves (the **value mode**).
 
@@ -79,6 +79,7 @@ const myPolicy: EvictionPolicyFactory = (capacity) => ({
 })
 
 registerEvictionPolicy('my-policy', myPolicy)
+// The built-in names (s3fifo, lru, lfu, sieve, fifo) are taken: registering one throws.
 // levels: { L1: { policy: 'my-policy' } }
 ```
 

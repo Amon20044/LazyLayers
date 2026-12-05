@@ -1,4 +1,4 @@
-import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -58,9 +58,18 @@ async function chunkedAll<O>(promises: Promise<O>[]): Promise<O[]> {
   return out;
 }
 
-const openrouter = createOpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY,
+// Answers come from an OpenCode Go plan. Set OPENCODE_API_KEY as a Worker secret
+// (wrangler secret put OPENCODE_API_KEY); OPENCODE_GO_MODEL picks another model.
+const opencodeGo = createOpenAICompatible({
+  name: 'opencode-go',
+  baseURL: 'https://opencode.ai/inference/go/v1',
+  apiKey: process.env.OPENCODE_API_KEY,
+  headers: { 'User-Agent': 'layerscache-docs/1.0' },
 });
+
+/** Keep each request small: the plan has 5-hour, weekly and monthly limits. */
+const MAX_MESSAGES = 12;
+const MAX_OUTPUT_TOKENS = 1200;
 
 /** System prompt, you can update it to provide more specific information */
 const systemPrompt = [
@@ -72,25 +81,29 @@ const systemPrompt = [
 
 export async function POST(req: Request, ctx: RouteContext<"/api/chat">) {
   const reqJson = await req.json();
+  const messages: ChatUIMessage[] = (reqJson.messages ?? []).slice(-MAX_MESSAGES);
+  // Go routes and caches by conversation. The browser gives every message a random
+  // id, so the first one names the conversation.
+  const session = String(reqJson.messages?.[0]?.id ?? crypto.randomUUID()).slice(0, 128);
 
   const result = streamText({
-    model: openrouter.chat(process.env.OPENROUTER_MODEL ?? 'anthropic/claude-3.5-sonnet'),
+    model: opencodeGo.chatModel(process.env.OPENCODE_GO_MODEL ?? 'claude-haiku-5-5'),
+    headers: { 'x-opencode-session': `layerscache-docs-${session}` },
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
     stopWhen: stepCountIs(5),
     tools: {
       search: searchTool,
     },
-    messages: [
-      { role: 'system', content: systemPrompt },
-      ...(await convertToModelMessages<ChatUIMessage>(reqJson.messages ?? [], {
-        convertDataPart(part) {
-          if (part.type === 'data-client')
-            return {
-              type: 'text',
-              text: `[Client Context: ${JSON.stringify(part.data)}]`,
-            };
-        },
-      })),
-    ],
+    instructions: systemPrompt,
+    messages: await convertToModelMessages<ChatUIMessage>(messages, {
+      convertDataPart(part) {
+        if (part.type === 'data-client')
+          return {
+            type: 'text',
+            text: `[Client Context: ${JSON.stringify(part.data)}]`,
+          };
+      },
+    }),
     toolChoice: 'auto',
   });
 

@@ -22,7 +22,7 @@ faq:
   - q: "How much memory does it use?"
     a: "L1 is limited by `maxEntries` (1,000 by default) and by `maxMemory`, a byte budget shared by every built-in store in the process: 20% of effective memory by default, never more than 75%. It gives memory back when the V8 heap passes 85% of its limit or RSS passes 90% of `maxProcessMemory`, which defaults to the container or host memory. A small encoded entry retained 76.1 bytes with LRU and 98.4 with S3-FIFO in BENCHMARKS.md."
   - q: "How fast is it?"
-    a: "In BENCHMARKS.md a warm read-through hit costs 180 ns in reference mode and 1,610 ns in encoded mode, the default, against 6,490 ns in 0.7.0, and a miss costs 2 Redis round trips. Inserting into a full in-memory cache is slower than in lru-cache or quick-lru, because every write measures the value and charges a memory budget."
+    a: "In BENCHMARKS.md a warm read-through hit costs 180 ns in reference mode and 1,610 ns in encoded mode, the default, and a miss costs 2 Redis round trips. Inserting into a full in-memory cache is slower than in lru-cache or quick-lru, because every write measures the value and charges a memory budget."
   - q: "Which Node.js versions and module formats are supported?"
     a: "Node.js 22 or later. The package ships ESM, CommonJS and TypeScript declarations."
   - q: "Does it expose metrics?"
@@ -33,4 +33,4 @@ faq:
     a: "Most applications need no code changes. Run Node.js 22 or later, remove any invalidation you published yourself after `set()` (it now does that), and stop catching `DistributedLockLostError` around loads. The wire format is unchanged, so 8.0 and 9.0 servers can share Redis and an event bus during a rolling deploy. MIGRATION.md lists every smaller change."
 ---
 
-You only need `getOrSet(key, () => load())`; the cache handles layers, batching, stampedes, failures, eviction and invalidation. Short answers to the questions people ask most about lazy-layers-cache 9.0.0. Every number comes from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which says how each was measured. For a side-by-side look at other libraries, see the [comparison](/docs/comparison).
+You only need `getOrSet(key, () => load())`; the cache handles layers, batching, stampedes, failures, eviction and invalidation. Short answers to the questions people ask most about lazy-layers-cache 9.1.0. Every number comes from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), which says how each was measured. For a side-by-side look at other libraries, see the [comparison](/docs/comparison).

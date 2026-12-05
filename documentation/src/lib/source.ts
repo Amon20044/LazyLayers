@@ -29,7 +29,7 @@ const docs = defineDocs({
   dir: 'content/docs',
   docs: {
     schema: docsPageSchema,
-    // From git history; on Vercel, set VERCEL_DEEP_CLONE=true for real dates.
+    // Dates come from git history, so the build needs a full clone, not a shallow one.
     lastModified: true,
     postprocess: {
       includeProcessedMarkdown: true,
