@@ -31,6 +31,23 @@ The live `/llms.txt`, `/llms-full.txt`, and `/llms.mdx/docs/...` routes derive c
 
 The coordination entry point is documented in `content/docs/setups/coordination.mdx` and `content/docs/reference/coordination.mdx`; keep them aligned with `src/coordination` and `test/coordination.test.js`.
 
+## Deploy
+
+The docs run as their own Cloudflare Worker, `layerscache-docs`, built with OpenNext. The site Worker in the private `site` repository serves layerscache.com and hands it `/docs`, `/_next`, `/api/search`, `/api/chat`, `/og`, `/llms.txt`, `/llms-full.txt` and `/llms.mdx` over a service binding. From this folder:
+
+```bash
+npm run preview   # build, then run it in the Workers runtime on localhost
+npm run deploy    # build, fill the prerender cache and deploy
+```
+
+Every page is prerendered and served from the Worker's assets. The "Ask AI" chat at `/api/chat` calls an OpenCode Go plan and needs one secret:
+
+```bash
+npx wrangler secret put OPENCODE_API_KEY
+```
+
+`OPENCODE_GO_MODEL` picks a different Go model (the default is `claude-haiku-5-5`). Build with a full git clone, because page dates come from git history.
+
 ## Learn caching
 
 The course in `content/docs/learn/` teaches caching in general, then shows how `getOrSet` handles each idea. Each lesson:

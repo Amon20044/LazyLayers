@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The docs app. layerscache.com reaches it through a service binding
+  // from the site Worker (site/wrangler.jsonc), so it has no route of its own.
+  "name": "layerscache-docs",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "layerscache-docs" }],
+  "observability": { "enabled": true },
+  // The bundle's source maps are over the 60 MiB upload limit.
+  "upload_source_maps": false
+}
