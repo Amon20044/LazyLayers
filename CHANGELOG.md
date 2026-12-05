@@ -439,7 +439,7 @@ results are in `benchmarks/results/8.0.0-dev/`.
   - `BroadcastEventBus` (any broadcast transport, such as Durable Object RPC) and `MongoChangeStreamEventBus` (MongoDB change streams). Both report status, so LazyLayers stops trusting L1 during a gap and reconciles it afterwards.
   - Building blocks: `createCoordinationCore`, `memoryCoordinationStorage`, `sqliteCoordinationStorage`.
 - `examples/cloudflare-durable-object-coordination` and `npm run cloudflare:coordination:verify`, which runs it in the Workers runtime.
-- Docs: [Without Redis](https://lazy-layers-cache.vercel.app/docs/setups/coordination) and the [coordination reference](https://lazy-layers-cache.vercel.app/docs/reference/coordination).
+- Docs: [Without Redis](https://layerscache.com/docs/setups/coordination) and the [coordination reference](https://layerscache.com/docs/reference/coordination).
 
 ### Compatibility
 
