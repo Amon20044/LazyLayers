@@ -1,0 +1,313 @@
+---
+title: "Invalidate local caches across servers"
+description: "Keep in-memory caches in sync across Node.js servers: publish an invalidation on write, evict on every peer, and survive lost, duplicate and reordered messages."
+icon: "radio"
+seoTitle: "Invalidate local caches across servers with Pub/Sub"
+faq:
+  - q: "Does Redis Pub/Sub guarantee delivery?"
+    a: "No. Redis documents Pub/Sub as at-most-once: a message is delivered once if at all, and if the subscriber cannot handle it, for example after a network disconnect, it is lost for good. For invalidation, keep a TTL as the backstop, clear local memory after a reconnect, or use a stream that keeps messages."
+  - q: "How do I invalidate an in-memory cache on all servers?"
+    a: "After the database write commits, delete the key locally and publish the key on a shared channel. Every server subscribes and deletes the key from its own memory when the message arrives. Give each message an id and a source so servers can drop duplicates and ignore their own messages."
+  - q: "What is Redis client-side caching?"
+    a: "It is server-assisted caching built into Redis 6 and later, called tracking. A client turns on CLIENT TRACKING, keeps values in its own memory, and Redis sends an invalidation message when a key the client read is changed, expires or is evicted. Broadcasting mode sends messages by key prefix instead."
+  - q: "Should I use Redis Streams instead of Pub/Sub for invalidation?"
+    a: "Use a stream when a server that was offline must not miss an invalidation. A stream keeps messages, so a reconnecting server reads on from the last id it applied. The costs are a trimmed history that a long outage can outrun, one blocking read per server, and slightly more code than SUBSCRIBE."
+  - q: "How long are other servers stale after an invalidation?"
+    a: "When delivery works, about one network hop after the publish. When a message is lost, until the entry's local TTL ends or the next reconnect flush. That is why the memory TTL should be short, such as seconds to a minute, even with a bus. The shared Redis copy should live much longer."
+---
+
+To **invalidate an in-memory cache across servers**, publish the changed key on a Redis Pub/Sub channel after the database commit, and have every server delete that key from its own memory when the message arrives. Pub/Sub delivers at most once, so keep a TTL, and clear local memory after a reconnect.
+
+**Level:** ten to a hundred · **You need:** [Cache invalidation](/docs/learn/cache-invalidation) and [In-memory vs distributed cache](/docs/learn/in-memory-vs-distributed-cache)
+
+## Why do in-memory caches go stale on other servers?
+
+A cache in a process's heap is private to that process. Server A handles an update, deletes the Redis key, and clears its own memory. Server B has never heard of the change, so it keeps serving its own copy until that copy expires.
+
+```mermaid
+sequenceDiagram
+  participant A as Server A
+  participant DB as Database
+  participant Bus as Redis Pub/Sub
+  participant B as Server B
+  A->>DB: update user 42, commit
+  A->>A: delete user:42 from memory
+  A->>Bus: publish user:42
+  Bus->>B: user:42
+  B->>B: delete user:42 from memory
+  Note over B: its next read misses and loads the new row
+```
+
+Without the message, the stale window is the memory TTL on every key, on every server that did not handle the write. With it, the window is one network hop when delivery works, and the TTL when it does not.
+
+## How do you do Redis Pub/Sub cache invalidation in Node.js?
+
+Three pieces: a local cache, a publisher that runs after every write, and a subscriber that applies what other servers publish. With the default protocol (RESP2), a connection that has subscribed cannot run other commands, so use a second connection for it. ioredis gives you `redis.duplicate()` for that.
+
+This version also has the three details the next sections explain: a source id, event ids, and a fence for loads that are in flight.
+
+```ts title="shared-local-cache.ts"
+import { randomUUID } from 'node:crypto'
+import { Redis } from 'ioredis'
+
+type Entry = { value: unknown; expiresAt: number }
+type Load = { stale: boolean; promise: Promise<unknown> }
+type Event = { id: string; source: string; key?: string; pattern?: string }
+
+export class SharedLocalCache {
+  private readonly entries = new Map<string, Entry>()
+  private readonly loading = new Map<string, Load>()
+  private readonly seen = new Set<string>() // recent event ids, oldest first
+  private readonly source = randomUUID() // who published an event
+  private readonly channel: string
+  private readonly pub: Redis
+  private readonly sub: Redis
+  private subscribedBefore = false
+
+  constructor(redis: Redis, channel = 'cache:invalidate') {
+    this.channel = channel
+    this.pub = redis
+    this.sub = redis.duplicate() // a connection in subscriber mode cannot run other commands
+  }
+
+  async start(): Promise<void> {
+    this.sub.on('message', (_channel, raw) => this.apply(raw))
+    this.sub.on('ready', () => {
+      // After a reconnect, messages sent while we were away are gone. Start from empty.
+      if (this.subscribedBefore) this.dropAll()
+      this.subscribedBefore = true
+    })
+    await this.sub.subscribe(this.channel)
+  }
+
+  async get<V>(key: string, loader: () => Promise<V>, ttlMs = 10_000): Promise<V> {
+    const hit = this.entries.get(key)
+    if (hit && hit.expiresAt > Date.now()) return hit.value as V
+
+    const running = this.loading.get(key)
+    if (running) return running.promise as Promise<V> // share one load per key
+
+    const load: Load = { stale: false, promise: Promise.resolve() }
+    load.promise = (async () => {
+      try {
+        const value = await loader()
+        // A delete that arrived while we loaded marks this load stale: do not store it.
+        if (!load.stale) this.entries.set(key, { value, expiresAt: Date.now() + ttlMs })
+        return value
+      } finally {
+        this.loading.delete(key)
+      }
+    })()
+    this.loading.set(key, load)
+    return load.promise as Promise<V>
+  }
+
+  /** Call after the database write commits. */
+  async invalidate(key: string): Promise<void> {
+    this.drop(key)
+    await this.publish({ key })
+  }
+
+  async invalidatePattern(pattern: string): Promise<void> {
+    this.dropMatching(pattern)
+    await this.publish({ pattern })
+  }
+
+  private publish(change: { key?: string; pattern?: string }): Promise<number> {
+    const event: Event = { id: randomUUID(), source: this.source, ...change }
+    return this.pub.publish(this.channel, JSON.stringify(event))
+  }
+
+  private apply(raw: string): void {
+    let event: Event
+    try {
+      event = JSON.parse(raw) as Event
+    } catch {
+      return // not ours
+    }
+    if (typeof event.id !== 'string' || this.seen.has(event.id)) return // duplicate
+    this.seen.add(event.id)
+    if (this.seen.size > 10_000) this.seen.delete(this.seen.values().next().value as string)
+
+    if (event.source === this.source) return // our own message, already applied
+    if (typeof event.key === 'string') this.drop(event.key)
+    else if (typeof event.pattern === 'string') this.dropMatching(event.pattern)
+  }
+
+  private drop(key: string): void {
+    this.entries.delete(key)
+    const load = this.loading.get(key)
+    if (load) load.stale = true
+  }
+
+  private dropMatching(pattern: string): void {
+    const regex = new RegExp(`^${pattern.split('*').map(escapeRegExp).join('.*')}$`)
+    for (const key of [...this.entries.keys()]) if (regex.test(key)) this.drop(key)
+    for (const key of this.loading.keys()) if (regex.test(key)) this.drop(key)
+  }
+
+  private dropAll(): void {
+    this.entries.clear()
+    for (const load of this.loading.values()) load.stale = true
+  }
+
+  close(): void {
+    this.sub.disconnect()
+  }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+}
+```
+
+Use it from the write path, after the commit:
+
+```ts title="users.ts"
+import { Redis } from 'ioredis'
+import { SharedLocalCache } from './shared-local-cache.ts'
+import { db, type User } from './db.ts'
+
+const cache = new SharedLocalCache(new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379'))
+await cache.start()
+
+export function getUser(id: string): Promise<User | null> {
+  return cache.get(`user:${id}`, () => db.users.find(id))
+}
+
+export async function updateUser(id: string, changes: Partial<User>): Promise<void> {
+  await db.users.update(id, changes) // commit first
+  await cache.invalidate(`user:${id}`) // then tell every server, including this one
+}
+```
+
+Two servers running this against one Redis behave as in the diagram. A message published on one is applied by the other, and an invalidation that arrives while a load is running stops that load from storing its value.
+
+## Should the publisher ignore its own message?
+
+Yes. A subscriber on the same channel receives what its own process published. Here the publisher has already dropped the key, so for a delete the echo is harmless. It is not harmless once a message can carry a value or arrive late: re-applying your own old message can undo newer state. The `source` field handles it, and the `apply` method returns early when `event.source === this.source`.
+
+Make the source unique per process, not per host. If two processes share one source value, each ignores the other's messages and nothing errors. The library has the same rule for its `source` option, described in the [event buses guide](/docs/guides/event-buses#give-every-server-a-unique-source).
+
+## What if a subscriber misses a message?
+
+It stays stale until its entry expires. [Redis documents](https://redis.io/docs/latest/develop/pubsub/#delivery-semantics) Pub/Sub as at-most-once delivery: "a message will be delivered once if at all", and if the subscriber cannot handle it, "for example, due to an error or a network disconnect", the message is "forever lost". Nothing replays it on reconnect.
+
+Three defenses, in order of cost:
+
+1. **A TTL on every local entry.** The class above defaults to 10 seconds. A lost message then costs at most that long. This is the only defense that needs no code, and it is why the memory TTL should be much shorter than the Redis one.
+2. **Clear local memory after a reconnect.** The `ready` handler above does it. This is the same rule Redis gives for its client-side caching: if the connection used for invalidation messages is lost, flush the local cache, because stale data may follow. ioredis resubscribes on its own after a reconnect, and fires `ready` again.
+3. **Use a transport that keeps messages.** See the comparison below.
+
+A publisher can fail as well. If the `PUBLISH` throws after the commit, your write has succeeded and the peers have not heard. Retry it, or send the invalidation through an [outbox](/docs/learn/cache-consistency#how-do-change-data-capture-and-an-outbox-keep-caches-in-sync) so a crash cannot lose it.
+
+## What about duplicates and reordering?
+
+Pub/Sub itself delivers a message once, so duplicates come from the layers around it: a retry in your publisher, two channel subscriptions that both match, or a transport such as RabbitMQ or JetStream that redelivers by design. The class above remembers recent event ids, bounded to 10,000, and drops repeats. Deleting twice is harmless, so for delete-only messages this is cheap safety.
+
+Order matters once messages carry values. A set that arrives after a newer delete would put a deleted value back. Delete-only messages avoid the problem, and the `stale` flag on in-flight loads covers the local side. If you broadcast values, give each key a generation number that every delete advances, put it in the message, and drop a set whose generation is lower than the one you hold. That is what lazy-layers-cache does, and [event ordering](/docs/architecture/event-ordering) describes its limits.
+
+## How does Redis client-side caching compare?
+
+Since Redis 6, the server can send invalidations itself. A client runs `CLIENT TRACKING ON`, reads keys and keeps them in memory. In default mode the server remembers which keys each client read and sends an invalidation message when one of those keys is modified, expires or is evicted. In broadcasting mode (`BCAST`) the client subscribes to key prefixes, and the server remembers nothing. With RESP3 the invalidation arrives on the same connection as a push message, and RESP2 clients redirect it to a second connection ([Redis client-side caching reference](https://redis.io/docs/latest/develop/reference/client-side-caching/)).
+
+| | Redis client-side caching | Your own Pub/Sub channel |
+| --- | --- | --- |
+| Who sends the invalidation | Redis, when a tracked key changes | Your code, after each write |
+| Who receives it | Clients that read the key (default), or prefix subscribers (`BCAST`) | Every subscriber |
+| Cost to Redis | Memory for the invalidation table in default mode, none in `BCAST` | One `PUBLISH` per write |
+| Sees a change made outside Redis | No: it reports changes to Redis keys | Only if the writer publishes |
+| Client work | The client library must implement tracking and the race placeholder | A few lines, as above |
+| Connection lost | Flush the local cache | Flush the local cache |
+
+Redis's own reference describes the Pub/Sub approach as "tricky and costly" for bandwidth, because messages often go to every client even if it holds no copy, and every write needs a `PUBLISH`. Tracking avoids both. If your client library supports it and the thing that changes is a Redis key, it is the lower-effort route. If the source of truth is a SQL database and your write path publishes explicitly, your own channel is simpler to reason about and works with any client.
+
+## Pub/Sub, Streams, NATS or RabbitMQ for invalidation?
+
+The transports differ in one way that matters: what happens to a server that was not connected when a message went out.
+
+| Transport | Delivery | A server that was offline | Extra infrastructure |
+| --- | --- | --- | --- |
+| Redis Pub/Sub | At most once | Misses the message | None if you run Redis |
+| Redis Streams | Messages are persisted | Reads on from the last id it applied, within the stream's retention | One blocking read per server |
+| NATS Core | At most once | Misses the message | A NATS server |
+| NATS JetStream | Durable, explicit ack | A durable consumer replays it | A JetStream stream and a consumer per server |
+| RabbitMQ | Durable | Its named queue holds the messages | A broker and a queue per server |
+
+[Redis states](https://redis.io/docs/latest/develop/pubsub/#delivery-semantics) that messages in streams are persisted and support both at-most-once and at-least-once delivery. A stream is trimmed to a length, so a server away longer than the stream keeps cannot know what it missed. It then has to fall back to clearing its memory, as in the reconnect handler above.
+
+A missed invalidation costs one stale read until the TTL. For a product description that is fine. For a revoked session it is not, and durable delivery is what fixes it. The [event buses guide](/docs/guides/event-buses#delivery-semantics) covers the delivery semantics for the transports lazy-layers-cache supports.
+
+## How do you invalidate by pattern or tag across servers?
+
+`invalidatePattern` above publishes the pattern and each server scans its own map. The cost grows with the number of local entries, so keep the prefix narrow. A pattern message carries no key to order against, so a late pattern message can remove an entry that was loaded after the invalidation it describes. That costs a reload, not wrong data.
+
+For a group of keys that share no prefix, tags avoid the scan. Record the tags with each entry, publish the tag, and drop every local entry that carries it. lazy-layers-cache goes one step further and gives each tag a token, so an entry whose recorded token no longer matches reads as a miss, and no scan is needed. See [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag).
+
+## How long are other servers stale after an invalidation?
+
+Measure it, because the answer depends on the transport and on faults. The lazy-layers-cache fleet benchmark ran six servers, each in its own container, against one Redis, with a second Redis as the database ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)). A read is stale when it returns an older version than the database had when the read started. It reports:
+
+| Scenario (6 servers) | Sampled reads that were stale | Worst stale read |
+| --- | --- | --- |
+| Steady, Redis Streams bus | 62 of 8,286 | 95 ms |
+| Redis frozen for 4 s, Redis Streams bus | 99 of 10,046 | 56 ms |
+| Redis frozen for 4 s, Pub/Sub bus | 11 of 6,968 | 1,730 ms |
+
+The benchmark notes that without faults a stale read lasts no longer than the bus takes to deliver the invalidation, and that the machine was busy. The Pub/Sub run lost what was published during the freeze, and one sampled read was stale until the writer's resend arrived. These numbers describe that library under those faults, not the hand-written class above, which has no resend.
+
+## The same idea with getOrSet
+
+In lazy-layers-cache the class above is the event bus. `setupCache` with Redis uses Redis Pub/Sub by default, so there is nothing to wire:
+
+```ts title="users.ts"
+import { Redis } from 'ioredis'
+import { createCache, RedisStore, RedisStreamEventBus, setupCache } from 'lazy-layers-cache'
+import { db, type User } from './db.ts'
+
+// Default: setupCache wires Redis as L2 and Redis Pub/Sub as the bus.
+export const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: { required: true }, // reads REDIS_URL
+  ttlMs: 300_000,
+})
+
+export function getUser(id: string): Promise<User | undefined> {
+  return cache.getOrSet(`user:${id}`, async () => (await db.users.find(id)) ?? undefined)
+}
+
+export async function updateUser(id: string, changes: Partial<User>): Promise<void> {
+  await db.users.update(id, changes) // commit first
+  await cache.invalidate(`user:${id}`) // every server drops its memory copy
+  await cache.invalidateByPattern(`user:${id}:*`)
+  await cache.invalidateTags(['team:7'])
+}
+
+// A different bus: a Redis Stream that replays what a server missed while it was away.
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+export const streamed = createCache<string, User>({
+  l2: new RedisStore<User>(redis, { prefix: 'app:cache:' }),
+  eventBus: new RedisStreamEventBus(redis, { maxLen: 100_000 }),
+  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
+})
+```
+
+How the library covers each point in this lesson, from its docs and source:
+
+- **Events.** Three types cross the bus: `del` from `invalidate`, `pattern` from `invalidateByPattern`, and `set` when a `getOrSet` loader resolves. A `set` primes peers so one server's query warms the rest.
+- **Own messages and duplicates.** Each event has an `id` and a `source`. A server ignores its own source, and drops an id it has already applied (`eventDedupeMaxEntries` 10,000 and `eventDedupeTtlMs` five minutes by default).
+- **Reordering.** Every delete advances a per-key generation, and a peer drops a `set` with a lower generation. The generations are in memory, so a restart resets them, and `pattern` events carry none.
+- **Missed messages.** The cache resends invalidations a bus did not take, every 250 ms while the bus's circuit breaker lets a call through. A bus that cannot replay makes the cache empty its memory after a reconnect, unless you configure `sync`. A replaying bus such as `RedisStreamEventBus` replays what a server missed. A server away longer than `maxLen` events empties its memory.
+- **Transports.** Redis Pub/Sub, RabbitMQ, NATS Core and JetStream. Start with the [event buses guide](/docs/guides/event-buses) and the per-transport pages: [Redis Pub/Sub](/docs/guides/buses/redis), [RabbitMQ](/docs/guides/buses/rabbitmq), [NATS Core](/docs/guides/buses/nats-core) and [NATS JetStream](/docs/guides/buses/nats-jetstream).
+
+Keep a TTL anyway. `setupCache` gives L1 a 10 second TTL by default, which is the stale window for a message that never arrives. For the full set of event types and what a peer does with each, read [invalidation](/docs/concepts/invalidation).
+
+Next lesson: [Cache TTL](/docs/learn/cache-ttl).
+
+## Further reading
+
+- [Redis, Pub/Sub](https://redis.io/docs/latest/develop/pubsub/): documents at-most-once delivery, subscriber mode, and Streams as the option with stronger guarantees.
+- [Redis, Client-side caching reference](https://redis.io/docs/latest/develop/reference/client-side-caching/): tracking in default and broadcasting mode, RESP3 and redirected invalidations, the race placeholder, and flushing the local cache when the connection is lost.
+- [Nishtala et al., Scaling Memcache at Facebook, NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala): invalidation daemons that read the commit log and broadcast deletes, and why a delete is safe to repeat.
+- [Redis, Cache consistency strategies](https://redis.io/blog/cache-consistency-strategies/): notes that Pub/Sub is fire and forget, so a client that reconnects misses events and needs a reconciliation path.
+- [microservices.io, Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html): how to send a message reliably after a database change.

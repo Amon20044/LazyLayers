@@ -1,0 +1,350 @@
+---
+title: "NestJS caching with Redis"
+description: "Set up NestJS caching with CacheModule, cache-manager and Keyv Redis, then fix what it misses: stampedes, many instances, invalidation and per-user keys."
+icon: "boxes"
+seoTitle: "NestJS caching with Redis: CacheModule and beyond"
+faq:
+  - q: "How do I use Redis with NestJS CacheModule?"
+    a: "Install `@nestjs/cache-manager`, `cache-manager`, `cacheable`, and Keyv and `@keyv/redis` at version 5. Call `CacheModule.registerAsync` with a factory that returns `stores`, a list of Keyv instances where the first is the default. Create the Redis one with `createKeyv(url)` and attach an `error` listener. Old `cache-manager-redis-store` tutorials no longer apply."
+  - q: "Why is my NestJS cache TTL wrong?"
+    a: "The TTL unit depends on the cache-manager version. Version 4 used seconds. Version 5 and later use milliseconds, and `CacheModule`, `@CacheTTL()` and `cache.set` all take milliseconds now. If a tutorial passes `300` for five minutes, it expires after 300 milliseconds. If no `ttl` is set at all, entries never expire."
+  - q: "Does NestJS CacheInterceptor work with multiple instances?"
+    a: "It works, with limits. With Redis as a store, every instance shares the cached responses. Nothing tells the other instances when one deletes a key, so an in-memory store in front of Redis can keep serving a deleted value until its own TTL ends. The interceptor also has no stampede control: concurrent misses each run the handler."
+  - q: "How do I invalidate the NestJS cache?"
+    a: "Inject `CACHE_MANAGER` and call `del(key)` after the write commits. `CacheInterceptor` keys responses by URL unless you set `@CacheKey`, so you must know the URL, or use fixed keys, to delete them. `clear()` empties the whole cache. For many related keys, a cache with tags or pattern invalidation is easier than listing keys."
+  - q: "Can I use an in-memory and Redis cache together in NestJS?"
+    a: "Yes. Pass two stores to `registerAsync`, memory first and Redis second. Reads try the first store, then the next. The catch is coherence. Each process has its own memory store and no event reaches it when another instance deletes a key, so keep the memory TTL short or use a cache with an invalidation bus."
+---
+
+To cache in NestJS with Redis, import `CacheModule` from `@nestjs/cache-manager` and give it a Keyv Redis store with `registerAsync`. You get a shared store, a `CacheInterceptor` for GET routes and a `CACHE_MANAGER` you can inject. For production you then add what it lacks: stampede control, memory in front of Redis, and invalidation across instances.
+
+**Level:** one to ten · **You need:** [Caching in Node.js](/docs/learn/nodejs-caching) and [Redis cache in Node.js](/docs/learn/redis-cache-nodejs)
+
+This lesson was checked in December 2026 against `@nestjs/cache-manager` 12.0.5, `cache-manager` 7.2.9, `@keyv/redis` 5.1.6 and Keyv 5.6.0 on Node.js 24.
+
+## How does NestJS caching work?
+
+Three pieces, all from the `@nestjs/cache-manager` package, which sits on top of the `cache-manager` package.
+
+| Piece | What it is | When to use it |
+| --- | --- | --- |
+| `CacheModule` | Registers the cache and its stores | Always, once, in your root module |
+| `CACHE_MANAGER` | An injectable `Cache` with `get`, `set`, `del`, `clear` and `wrap` | In services, for data you load yourself |
+| `CacheInterceptor` | Caches the response of a handler | On GET routes whose response is the same for every caller |
+
+With no options, `CacheModule.register()` gives you an in-memory cache. The `ttl` option is in milliseconds and unset by default, which means entries never expire. `isGlobal: true` registers the module once for the whole app.
+
+## Set up Redis with cache-manager and Keyv
+
+Nest's docs use Keyv for stores. Install the packages, pinning Keyv to version 5 for the reason in the next section.
+
+```bash
+npm install @nestjs/cache-manager cache-manager keyv@5 @keyv/redis@5 cacheable
+```
+
+Then register the module with an async factory. The first store is the default and the others are fallbacks, so this one reads memory first and Redis second.
+
+```ts title="app.module.ts"
+import { Module } from '@nestjs/common'
+import { CacheModule } from '@nestjs/cache-manager'
+import { createKeyv } from '@keyv/redis'
+import { Keyv } from 'keyv'
+import { KeyvCacheableMemory } from 'cacheable'
+import { ProductsController } from './products.controller.ts'
+import { ProductsService } from './products.service.ts'
+
+@Module({
+  imports: [
+    CacheModule.registerAsync({
+      isGlobal: true,
+      useFactory: () => {
+        const redis = createKeyv(process.env.REDIS_URL ?? 'redis://localhost:6379')
+        // Without an error listener, a dropped connection can crash the process.
+        redis.on('error', (error: unknown) => console.error('Redis error', error))
+
+        return {
+          ttl: 60_000, // milliseconds
+          stores: [
+            new Keyv({ store: new KeyvCacheableMemory({ ttl: 30_000, lruSize: 5_000 }) }), // memory first
+            redis, // then Redis
+          ],
+        }
+      },
+    }),
+  ],
+  controllers: [ProductsController],
+  providers: [ProductsService],
+})
+export class AppModule {}
+```
+
+Notes on that file:
+
+- **The error listener is not optional.** Nest's docs and the Keyv Redis docs both warn that without one, Keyv throws on a dropped connection and the app can crash. With one, a failed read returns `undefined`.
+- **`KeyvCacheableMemory`** comes from the `cacheable` package and adds a TTL and an LRU limit, here 5,000 entries, so the memory store cannot grow without bound. See the [LRU lesson](/docs/learn/lru-cache).
+- **Keys have no prefix by default.** In a test, a response cached through `@CacheKey('featured-products')` landed in Redis under exactly `featured-products`. Pass `{ namespace: 'shop-api' }` as the second argument to `createKeyv`, as the Keyv Redis docs show, when several apps share one Redis.
+- **Use `registerAsync`** so the Redis URL can come from `ConfigService`: add `imports: [ConfigModule]` and `inject: [ConfigService]` to the options.
+
+## A version warning: Keyv 5 and Keyv 6
+
+Keyv has two live major versions, and the packages around it have not moved together. As of December 2026 `cache-manager` 7 and `cacheable` 2 depend on Keyv `^5.6.0`, while `@keyv/redis` 6 and Keyv 6 are the `latest` tags on npm. Running `npm install @keyv/redis` without a version gives you the Keyv 6 line.
+
+The Keyv migration guide says mixing them breaks quietly. A Keyv 6 instance passed to `cache-manager` loses the `.expires` data that its `ttl()` and its refresh logic read, and a Keyv 6 adapter used by a Keyv 5 instance can expire entries immediately. It also advises against forcing Keyv 6 on those libraries with `overrides` or `resolutions`.
+
+I saw the first problem directly. With `@keyv/redis` 6.2.0 and `cache-manager` 7.2.9, `cache.ttl(key)` returned `undefined`, and `wrap` with a `refreshThreshold` reloaded in the foreground instead of serving the old value. With `@keyv/redis` 5.1.6 and Keyv 5.6.0 both worked as the README describes. Plain `get`, `set` and `del` worked in both. Install the Keyv 5 line as above, and check where things stand with:
+
+```bash
+npm view cache-manager dependencies.keyv
+npm view @keyv/redis dist-tags
+```
+
+When `cache-manager` depends on Keyv 6, drop the pins.
+
+## Why do old NestJS caching tutorials break?
+
+Many tutorials still rank for this topic. They were written for earlier versions, and four things changed.
+
+| Old tutorial | Current |
+| --- | --- |
+| `cache-manager-redis-store` with `store: redisStore, host, port` | Keyv stores: `stores: [createKeyv(url)]` |
+| TTL in seconds (`cache-manager` 4) | TTL in milliseconds, in the module, `@CacheTTL()` and `set` |
+| A miss returns `null` (`cache-manager` 6) | A miss returns `undefined` (`cache-manager` 7) |
+| `ClientOpts` and the `redis` 3.x package | `@keyv/redis` takes a connection URL |
+
+The Nest v9 docs show the first row. They import `cache-manager-redis-store`, pass `store: redisStore` with `host` and `port`, and warn that it does not support `redis` v4. They also document the second row: version 4 uses seconds, version 5 switched to milliseconds, and Nest passes the TTL through without converting it. The `cache-manager` README documents the third: version 7 changed the return type from `null` to `undefined` when there is no data. While you migrate, test for a miss with `cached == null` rather than truthiness, so both `null` and `undefined` count as a miss and a cached `0` or `false` still counts as a hit.
+
+The TTL change is the one that hurts. A tutorial that passes `300` for five minutes now expires the entry after 300 milliseconds, and the cache looks like it does nothing.
+
+## Using the cache: the interceptor and a service
+
+`CacheInterceptor` caches GET handlers. Bind it to a controller, and set a TTL or a fixed key per handler.
+
+```ts title="products.controller.ts"
+import { CacheInterceptor, CacheKey, CacheTTL } from '@nestjs/cache-manager'
+import { Controller, Get, Param, UseInterceptors } from '@nestjs/common'
+import { ProductsService } from './products.service.ts'
+
+@Controller('products')
+@UseInterceptors(CacheInterceptor) // caches GET handlers only, keyed by URL
+export class ProductsController {
+  constructor(private readonly products: ProductsService) {}
+
+  @Get()
+  @CacheTTL(10_000) // milliseconds
+  list() {
+    return this.products.list()
+  }
+
+  @Get('featured')
+  @CacheKey('featured-products') // an explicit key
+  featured() {
+    return this.products.featured()
+  }
+
+  @Get(':id')
+  one(@Param('id') id: string) {
+    return this.products.find(id)
+  }
+}
+```
+
+For data you load yourself, inject `CACHE_MANAGER`. `wrap` is get, load and set in one call, and calls in the same process share one load.
+
+```ts title="products.service.ts"
+import { Inject, Injectable } from '@nestjs/common'
+import { CACHE_MANAGER, type Cache } from '@nestjs/cache-manager'
+
+export type Product = { id: string; name: string; priceCents: number }
+
+@Injectable()
+export class ProductsService {
+  constructor(@Inject(CACHE_MANAGER) private readonly cache: Cache) {}
+
+  list(): Promise<Product[]> {
+    return Promise.resolve([])
+  }
+
+  featured(): Promise<Product[]> {
+    return Promise.resolve([])
+  }
+
+  async find(id: string): Promise<Product | undefined> {
+    const key = `product:${id}`
+    const cached = await this.cache.get<Product>(key)
+    if (cached !== undefined) return cached
+
+    const product = await this.load(id)
+    if (product) await this.cache.set(key, product, 60_000) // milliseconds
+    return product
+  }
+
+  // wrap is get, load and set in one call. Calls in the same process share one load.
+  findWithWrap(id: string): Promise<Product | undefined> {
+    return this.cache.wrap(`product:${id}`, () => this.load(id), 60_000)
+  }
+
+  async update(id: string, changes: Partial<Product>): Promise<void> {
+    await this.save(id, changes)
+    await this.cache.del(`product:${id}`) // after the write commits
+    await this.cache.del('featured-products') // the key set by @CacheKey
+  }
+
+  private async load(_id: string): Promise<Product | undefined> {
+    return undefined
+  }
+
+  private async save(_id: string, _changes: Partial<Product>): Promise<void> {}
+}
+```
+
+When `CacheInterceptor` is bound globally, entries are stored under a key generated from the request URL. The interceptor also sets an `X-Cache` response header to `HIT` or `MISS`, which helps when you test.
+
+## What does CacheInterceptor not do?
+
+Read the interceptor's source and its docs page, and the gaps are plain.
+
+- **GET only.** By default only GET handlers are cached. An explicit `@CacheKey()` on a handler bypasses that check. The docs also say to cache read-only queries, not actions that perform business operations.
+- **The key is the URL.** Query strings are part of it, so `?page=1&sort=a` and `?sort=a&page=1` are two entries, and a client can create as many entries as it has query strings to try. Nothing else about the request is in the key, including the user.
+- **No stampede control.** It reads the cache, runs the handler on a miss, and sets the result afterwards. Fifty concurrent requests for an expired key run the handler fifty times. `cache.wrap` shares in-flight loads inside one process, but the interceptor does not use it.
+- **No coordination between instances.** The store may be shared, but each process's memory store is not, and no event tells the others about a delete.
+- **No handlers that stream.** Routes that inject the native response with `@Res()` cannot use it, and the interceptor skips streamed bodies.
+- **GraphQL.** The docs say `CacheModule` does not work properly there, because interceptors run per field resolver.
+
+None of this makes it wrong. It makes it a fit for public, read-only GET routes, and a poor fit for personalized data or for a hot key under heavy traffic.
+
+## How do you cache per user or per tenant?
+
+Override `trackBy`. Return the key, or `undefined` to skip caching for that request. Guards run before interceptors in the Nest request lifecycle, so by the time this runs, your auth guard can have set `request.user`.
+
+```ts title="user-cache.interceptor.ts"
+import { CacheInterceptor } from '@nestjs/cache-manager'
+import { Injectable, type ExecutionContext } from '@nestjs/common'
+
+type AuthedRequest = { method: string; url: string; user?: { id: string } }
+
+@Injectable()
+export class UserCacheInterceptor extends CacheInterceptor {
+  protected override trackBy(context: ExecutionContext): string | undefined {
+    const request = context.switchToHttp().getRequest<AuthedRequest>()
+    if (request.method !== 'GET' || !request.user) return undefined // not cached
+    return `${request.user.id}:${request.url}`
+  }
+}
+```
+
+Bind it with `@UseInterceptors(UserCacheInterceptor)` instead of `CacheInterceptor`. Take the user or tenant from the authenticated request, never from a header the client can set. Also send `Cache-Control: private` on personalized responses, or a CDN in front of the app may store one user's response and reuse it for others. Often the better design is to cache the shared data under a key without the user and build the personal part per request.
+
+## How do you invalidate on write?
+
+Delete the key after the write commits, as `update` does above. The interceptor makes this awkward, because its keys are URLs. Either set a fixed `@CacheKey` on handlers you plan to invalidate, as `featured-products` does, or move the caching into the service, where the key is yours. `clear()` empties the whole cache, which is a blunt tool in production.
+
+Related keys are the hard part. A write to one product touches its detail key, the list pages that include it and any search results. With only `del`, you list those keys by hand. A cache with tags or pattern invalidation does it in one call. See [cache invalidation](/docs/learn/cache-invalidation).
+
+## What happens with several instances?
+
+Each Nest process has its own memory store. With Redis behind it, they share cached values, but the in-memory first store from the setup above is a per-process copy.
+
+I checked this with two `cache-manager` instances, each with a memory store in front of one shared Redis, standing in for two app servers. The second instance cached a value with `wrap`, then the first instance deleted the key. Redis was empty, yet the second instance still returned the value from its own memory. An instance that only read the key from Redis did not keep a copy in my test, but any route that caches through `wrap` or `set` does.
+
+The consequence is that the memory store's TTL is your staleness window after a delete. Keep it short, such as the 30 seconds above, or drop the memory store and read Redis directly. For hot keys that cost is a Redis round trip on every read. The fix for both at once is memory in front of Redis with an event bus that tells every instance about a delete, which is what [multi-instance caching](/docs/setups/multi-instance) and [cache invalidation over pub/sub](/docs/learn/cache-invalidation-pub-sub) cover.
+
+## Using lazy-layers-cache as a provider
+
+NestJS lets you provide anything. Create the cache in an async factory provider, and close it when the app shuts down.
+
+```ts title="layers-cache.module.ts"
+import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common'
+import { setupCache, type ManagedLazyLayersCache } from 'lazy-layers-cache'
+import type { Product } from './products.service.ts'
+
+export const PRODUCT_CACHE = Symbol('PRODUCT_CACHE')
+export type ProductCache = ManagedLazyLayersCache<string, Product>
+
+@Global()
+@Module({
+  providers: [
+    {
+      provide: PRODUCT_CACHE,
+      useFactory: (): Promise<ProductCache> =>
+        setupCache<string, Product>({
+          namespace: 'shop-api',
+          redis: { required: true }, // reads REDIS_URL
+          ttlMs: 60_000,
+        }),
+    },
+  ],
+  exports: [PRODUCT_CACHE],
+})
+export class LayersCacheModule implements OnApplicationShutdown {
+  constructor(@Inject(PRODUCT_CACHE) private readonly cache: ProductCache) {}
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.cache.close() // call app.enableShutdownHooks() in main.ts
+  }
+}
+```
+
+```ts title="main.ts"
+import { NestFactory } from '@nestjs/core'
+import { AppModule } from './app.module.ts'
+
+const app = await NestFactory.create(AppModule)
+app.enableShutdownHooks()
+await app.listen(3000)
+```
+
+Then call `getOrSet` from a service.
+
+```ts title="products.layers.service.ts"
+import { Inject, Injectable } from '@nestjs/common'
+import { PRODUCT_CACHE, type ProductCache } from './layers-cache.module.ts'
+import type { Product } from './products.service.ts'
+
+@Injectable()
+export class ProductsLayersService {
+  constructor(@Inject(PRODUCT_CACHE) private readonly cache: ProductCache) {}
+
+  find(id: string): Promise<Product | undefined> {
+    return this.cache.getOrSet(`product:${id}`, () => this.load(id), {
+      earlyRefresh: 0.8,
+      tags: ['products'],
+    })
+  }
+
+  async update(id: string, changes: Partial<Product>): Promise<void> {
+    await this.save(id, changes)
+    await this.cache.invalidate(`product:${id}`) // L1 here, Redis, and every other instance
+  }
+
+  private async load(_id: string): Promise<Product | undefined> {
+    return undefined
+  }
+
+  private async save(_id: string, _changes: Partial<Product>): Promise<void> {}
+}
+```
+
+I ran this module in a Nest app with `redis: false` to check the wiring: the factory provider resolves, `getOrSet` loads once and serves the second call from memory, and the shutdown hook closes the cache. With Redis configured, the same code adds a shared L2 and an event bus.
+
+That addresses the gaps listed above:
+
+| Gap | What `getOrSet` does |
+| --- | --- |
+| Concurrent misses run the loader many times | One load per key per process, and with Redis one load across the fleet |
+| Memory and Redis disagree after a delete | `invalidate` clears L1, L2 and the in-flight state, and tells every instance's L1 |
+| Many related keys | `invalidateByPattern` and `invalidateTags` reach all layers and all instances |
+| Hot keys expire under load | `earlyRefresh` and `staleWhileRevalidate` reload before or after expiry |
+| Redis goes down | An L2 error reads as a miss, and a circuit breaker stops calling it |
+
+You can keep both. Leave `CacheModule` and `CacheInterceptor` on public GET routes where URL keys are fine, and use the provider for data with keys you design. See [stampede protection](/docs/guides/stampede-protection), the [multiple instances setup](/docs/setups/multi-instance) and the [quickstart](/docs/quickstart).
+
+Next lesson: [Cache invalidation over pub/sub](/docs/learn/cache-invalidation-pub-sub).
+
+## Further reading
+
+- [NestJS, Caching](https://docs.nestjs.com/techniques/caching): the current `CacheModule`, `CacheInterceptor`, decorators, Keyv stores and the error-listener warning.
+- [NestJS v9, Caching](https://docs.nestjs.com/v9/techniques/caching): the old `cache-manager-redis-store` setup and the seconds versus milliseconds note.
+- [NestJS, Request lifecycle](https://docs.nestjs.com/faq/request-lifecycle): guards run before interceptors.
+- [cache-manager README](https://github.com/jaredwray/cacheable/tree/main/packages/cache-manager): the v5 to v7 migration notes, `wrap` and `refreshThreshold`.
+- [Keyv, v5 to v6](https://keyv.org/docs/v5-to-v6/): why mixing Keyv 5 and Keyv 6 packages breaks quietly.
+- [Keyv, Redis storage adapter](https://keyv.org/docs/storage-adapters/redis/): `createKeyv`, namespaces, and attaching an `error` listener.

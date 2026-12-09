@@ -1,0 +1,205 @@
+---
+title: "Caching interview questions"
+description: "30 caching interview questions with short answers: strategies, eviction, invalidation, stampedes, hot keys, consistency and distributed cache design."
+icon: "messages-square"
+seoTitle: "Caching interview questions and answers (2026)"
+faq:
+  - q: "What are the most common caching interview questions?"
+    a: "Interviewers usually ask which caching strategy you would use (cache-aside is the default answer), what happens on a write (delete after commit), which eviction policy (LRU), how you stop a stampede, how copies stay consistent across servers, what happens when the cache fails, and how you shard it. Before any of them, expect \"why cache here?\", answered with a measured bottleneck."
+  - q: "How do you explain cache invalidation in an interview?"
+    a: "A cached copy is correct only until its source changes, so you remove or replace it at that moment. Delete the key after the database write commits, rather than updating it, because two writers can reach the cache in the opposite order from the database. Keep a TTL as a backstop for a missed delete, and publish the delete on an event bus so every server drops its local copy."
+  - q: "What is the difference between cache penetration, breakdown and avalanche?"
+    a: "Penetration is requests for keys that do not exist, which always miss. Negative caching fixes it. Breakdown is one hot key expiring so many requests reach the database together. Coalescing and early refresh fix it. Avalanche is many keys expiring at once, or the cache going down. TTL jitter and serving stale values help. A stampede is the general name for many misses at once."
+  - q: "How would you design a distributed cache?"
+    a: "State requirements and estimate size first. Shard keys across nodes with consistent hashing or hash slots, replicate each shard, and put a small bounded local cache in front for hot keys. Choose an eviction policy such as LRU, and delete and publish on writes. Then cover failure: fail open to the database, stop stampedes with coalescing and a lease, and keep a TTL as a backstop."
+  - q: "Which eviction policy should you pick in an interview?"
+    a: "Say LRU, then justify it. Evicting the least recently used entry suits workloads where a subset of keys gets most of the reads, and Redis documents allkeys-lru as a good default when you have no reason to prefer another. Mention LFU for stable popularity, and that a scan of one-time keys can flush an LRU cache. Always bound the cache."
+  - q: "How do you handle a hot key?"
+    a: "A hot key is one key with far more traffic than the rest. Consistent hashing places it on one node, so adding nodes does not help. First keep a short-lived local copy on each app server. If that is not enough, split the value into several keys and read a random one, or send reads to replicas, and accept some staleness."
+---
+
+These are the caching questions that come up in backend and system design interviews, each with a short answer you can say out loud and a link to the lesson that goes deeper. The six most asked are under Questions at the bottom of the page.
+
+**Level:** ten to a hundred · **You need:** [What is caching?](/docs/learn/what-is-caching) and [Caching strategies](/docs/learn/caching-strategies)
+
+## Basics
+
+### What is a cache, and why does it help?
+
+A cache keeps a copy of data in a faster place, so the next request does not repeat slow work. It helps when the same data is read many times, memory is faster than the source, and a slightly old answer is acceptable. It does not help data that changes on almost every read. See [what is caching](/docs/learn/what-is-caching).
+
+### What is a cache hit ratio, and how do you measure it?
+
+The hit ratio is hits divided by all lookups, so 900 hits in 1,000 reads is 90%. Redis reports it through `INFO stats`: `keyspace_hits / (keyspace_hits + keyspace_misses)`. It matters because average latency is a weighted sum. With a 1 ms cache and a 100 ms origin (illustrative numbers), a 90% ratio averages 10.9 ms and a 99% ratio averages 1.99 ms. See [what is caching](/docs/learn/what-is-caching#what-is-a-cache-hit-ratio).
+
+### How do you choose a TTL?
+
+Start from how stale the data may be, then from how often it changes. The AWS Builders' Library describes TTL as based on client tolerance for stale data and how static the data is, and warns against picking a size and TTL arbitrarily. Short TTLs keep data fresher and cause more misses. Long ones raise the hit ratio and the staleness. Add jitter so keys written together do not expire together. See [cache TTL](/docs/learn/cache-ttl).
+
+### When should you not cache?
+
+When the data changes on almost every read, so the hit ratio would be low. When a stale value is dangerous, such as permissions after a user is removed. And when the source is already fast and not under load. Hello Interview's advice for interviews is to establish the bottleneck first and not jump straight to caching. See [what is caching](/docs/learn/what-is-caching#when-not-to-cache).
+
+## Strategies
+
+### What is the difference between cache-aside and read-through?
+
+The data flow is the same: check the cache, load on a miss, store the result. In cache-aside your application does the loading and storing. In read-through the cache does it, through a loader you give it, so it sees every miss and can run one load for a hundred concurrent misses. See [caching strategies](/docs/learn/caching-strategies) and [read-through cache](/docs/learn/read-through-cache).
+
+### What are write-through, write-back and write-around?
+
+Write-through writes the database and the cache together, so reads hit new data and writes are slower. Write-back writes only the cache and flushes to the database later, which is fast but loses buffered writes if the cache dies. Write-around writes only the database and deletes the cached copy. Pair write-around with cache-aside for most applications. See [write-through vs write-back](/docs/learn/write-through-vs-write-back).
+
+### Which caching strategy is the default answer?
+
+Cache-aside. Hello Interview's page says that if you only remember one caching pattern for interviews, make it cache-aside, and that an external cache such as Redis is the default answer. Read through the cache, write to the database, then delete the key. Then say when you would change it: read-through for one load per key, write-through for guaranteed fresh reads. See [the cache-aside pattern](/docs/learn/cache-aside-pattern).
+
+### What are refresh-ahead and stale-while-revalidate?
+
+Both stop a reader waiting for a reload. Refresh-ahead reloads a key in the background before it expires, and serves the current value meanwhile. Stale-while-revalidate serves a value that has already expired, within a bounded window, and refreshes it in the background. Use the first for hot keys and the second as the safety net. See [refresh-ahead caching](/docs/learn/refresh-ahead-caching) and [stale-while-revalidate](/docs/learn/stale-while-revalidate).
+
+## Eviction
+
+### What is the difference between LRU and LFU?
+
+LRU evicts the entry unused for the longest time, and fits workloads where recently read keys are read again. LFU evicts the entry used least often, and fits popularity that stays stable. LRU can be flushed by a scan of one-time keys, and LFU can hold on to keys that were popular long ago unless counts decay. See [cache eviction policies](/docs/learn/cache-eviction-policies).
+
+### How do you implement an LRU cache?
+
+A hash map for lookup plus a doubly linked list for order gives O(1) `get` and `set`. In JavaScript a `Map` iterates in insertion order, so it can play both roles: delete and re-insert a key on each use, and the first key is the oldest.
+
+```ts title="lru.ts"
+export class LruCache<K, V> {
+  private readonly map = new Map<K, V>() // a Map iterates in insertion order
+  private readonly max: number
+
+  constructor(max: number) {
+    this.max = max
+  }
+
+  get(key: K): V | undefined {
+    const value = this.map.get(key)
+    if (value === undefined) return undefined
+    this.map.delete(key) // re-insert to mark it most recently used
+    this.map.set(key, value)
+    return value
+  }
+
+  set(key: K, value: V): void {
+    this.map.delete(key)
+    this.map.set(key, value)
+    if (this.map.size > this.max) {
+      const oldest = this.map.keys().next() // first key is the least recently used
+      if (!oldest.done) this.map.delete(oldest.value)
+    }
+  }
+}
+```
+
+The [LRU cache lesson](/docs/learn/lru-cache) builds the linked-list version and covers its weak spots.
+
+### What does Redis do when memory is full?
+
+It applies `maxmemory-policy` once usage passes `maxmemory`. `noeviction` rejects writes that add data. `allkeys-lru` and `allkeys-lfu` evict across all keys by recency or frequency. The `volatile-` policies only evict keys that have a TTL. Redis approximates LRU by sampling a few keys, tunable with `maxmemory-samples`. Its docs call `allkeys-lru` a good default if you have no reason to prefer another. See [cache eviction policies](/docs/learn/cache-eviction-policies).
+
+### What is the difference between eviction and expiration?
+
+Expiration removes an entry because its time is up. Eviction removes an entry because the cache is full. A cache with good TTLs evicts less, since keys often expire before memory runs out, as the Redis docs note. Watch `expired_keys` and `evicted_keys` in Redis `INFO stats`: high evictions suggest the wrong keys are leaving, and high expirations suggest TTLs that are too short. See [cache TTL](/docs/learn/cache-ttl).
+
+## Invalidation and consistency
+
+### Should you delete or update the cache on a write?
+
+Delete. Two writers can reach the database in order A then B and the cache in order B then A, which leaves the cache holding A's value. Two deletes always leave the key empty, and a delete never caches a row nobody reads. Delete after the database commit, and keep a TTL as a backstop. See [cache invalidation](/docs/learn/cache-invalidation).
+
+### What is the stale-set race?
+
+A slow reader misses and loads the old row. Meanwhile a writer updates the row and deletes the key. The reader then stores the old row, and the cache is stale until the TTL ends. Defenses are short TTLs, versioned keys, or a cache that fences a load against a delete. Facebook's memcache paper uses leases for this. See [the cache-aside pattern](/docs/learn/cache-aside-pattern) and [cache consistency](/docs/learn/cache-consistency).
+
+### How do you invalidate a cache across many servers?
+
+Deleting the key in Redis does not clear another process's memory copy. The server that writes publishes "key changed" on an event bus, such as Redis Pub/Sub, Redis Streams or NATS, and every server drops its local copy. Messages can be late or lost, so a TTL stays as the backstop, and a per-key version stops a delayed event undoing a newer one. See [cache invalidation over pub/sub](/docs/learn/cache-invalidation-pub-sub).
+
+### Can a cache be strongly consistent?
+
+Not with cache-aside alone. There is a window between the commit and the delete, and the stale-set race above. You can narrow it: delete after commit, fence loads, keep TTLs short, and send the few reads that must be exact to the database. Say which consistency you promise, usually eventual with a bounded window. See [cache consistency](/docs/learn/cache-consistency).
+
+## Failure modes
+
+### What is a cache stampede, and how do you stop it?
+
+Many requests miss the same key at once and all run the same expensive load, often when a popular key expires. Stop it by sharing one in-flight load per key in a process (request coalescing), taking a lease so one server loads for the fleet, refreshing before expiry, and adding TTL jitter. The AWS Builders' Library describes the coalescing idea as ensuring only one pending request is out for an uncached resource. See [cache stampede](/docs/learn/cache-stampede) and [request coalescing](/docs/learn/request-coalescing).
+
+### What is negative caching?
+
+Remembering that a key has no value, so repeated lookups for a missing row do not reach the database each time. Use a short TTL, since a newly created record looks absent until it ends. The AWS Builders' Library suggests a different TTL for negative entries than for positive ones. See [negative caching](/docs/learn/negative-caching).
+
+### What happens when Redis goes down?
+
+The rule is that the cache degrades the request and never fails it. Treat a cache error as a miss and read the database, serve a stale value for a short window, and use a circuit breaker so requests do not queue on a dead node. The risk is the surge: the AWS Builders' Library warns a cold or unavailable cache can cause a surge of traffic to downstream services, so protect the database with coalescing and a limit on concurrent loads. See [multi-level cache](/docs/learn/multi-level-cache).
+
+### How do you warm a cache after a deploy or restart?
+
+An empty cache sends all traffic to the database, so load the keys you know are hot before traffic arrives. Use a startup job or a deploy hook for a known key list, and keep the load rate bounded so warming does not become its own spike. A shared Redis cache survives an app deploy and a local cache does not. See [cache warming](/docs/learn/cache-warming).
+
+## Distributed design
+
+### What is consistent hashing, and why use it?
+
+With `hash(key) % N`, changing the node count moves almost every key. Consistent hashing places nodes and keys on a ring, and a key belongs to the first node clockwise, so adding or removing a node moves only about 1/N of the keys. Virtual nodes spread the load evenly. The idea comes from Karger and others at STOC 1997, and Redis Cluster uses fixed hash slots for the same job. See [distributed cache system design](/docs/learn/distributed-cache-system-design#how-do-you-shard-with-consistent-hashing).
+
+### Local cache or distributed cache?
+
+Both. A local cache gives nanosecond reads but is per process and goes cold on every restart. A distributed cache is shared and survives restarts but costs a network hop. The AWS Builders' Library notes that local caches can be inconsistent from server to server across a fleet, and that an external cache reduces that. Stack them as L1 and L2. See [in-memory vs distributed cache](/docs/learn/in-memory-vs-distributed-cache) and [multi-level cache](/docs/learn/multi-level-cache).
+
+### How do you size a cache?
+
+Keys times average value size times replicas, divided by usable memory per node, plus headroom. For 100 million keys of 1 KB with one replica, that is 200 GB, so seven 32 GB nodes. Then check it against the hit ratio you need, because the ratio decides how much load reaches the database. See [distributed cache system design](/docs/learn/distributed-cache-system-design#how-do-you-estimate-size-and-traffic).
+
+### How do you cache in serverless functions or at the edge?
+
+Function memory is short lived, since an instance can be created and discarded at any time, so a local cache is often cold. Use a shared store for values that must persist. At the edge, such as Cloudflare Workers, memory lives in an isolate that can start and stop freely, and KV is shared but eventually consistent. See [serverless caching](/docs/learn/serverless-caching) and [Cloudflare Workers caching](/docs/learn/cloudflare-workers-caching).
+
+## What follow-up questions do interviewers ask?
+
+After the main design, expect these:
+
+- **What would you monitor?** Hit ratio, evictions, expirations, loader latency and memory. In Redis these include `keyspace_hits`, `keyspace_misses`, `evicted_keys` and `expired_keys`.
+- **What if the cached value is wrong?** Say how a bad value leaves: a delete, a TTL, or a version bump in the key.
+- **What do you cache, exactly?** Name the key, the value and the TTL, and say who else could be served the wrong thing, such as another user's data.
+- **What breaks first at 10 times the traffic?** Usually a hot key, a stampede, or the database behind a cold cache.
+- **How do you test it?** Test the miss path, the stampede path, and a write followed by a read on a second server.
+
+## How do you structure a caching answer?
+
+A framework keeps you from listing buzzwords.
+
+1. **Why.** Name the bottleneck and quantify it: read rate, latency, database load. Do not start with a cache.
+2. **What.** Say what you cache, the key, the value and the TTL.
+3. **Reads.** Cache-aside by default, and say why.
+4. **Writes.** Delete after commit, with a TTL as the backstop.
+5. **Eviction.** A bounded cache, with LRU unless you can say why not.
+6. **Failure.** Stampede, a missing key flood, a cache outage.
+7. **Scale.** Sharding, replication, a local layer for hot keys, and how copies stay consistent.
+
+## Where do the six most-asked answers go deeper?
+
+| Question | Lesson |
+| --- | --- |
+| Most common caching interview questions | [Caching strategies](/docs/learn/caching-strategies) |
+| Explain cache invalidation | [Cache invalidation](/docs/learn/cache-invalidation) |
+| Penetration, breakdown and avalanche | [Cache stampede](/docs/learn/cache-stampede) |
+| Design a distributed cache | [Distributed cache system design](/docs/learn/distributed-cache-system-design) |
+| Pick an eviction policy | [Cache eviction policies](/docs/learn/cache-eviction-policies) |
+| Handle a hot key | [Hot keys](/docs/learn/hot-keys) |
+
+Next lesson: [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache).
+
+## Further reading
+
+- [Hello Interview, Caching](https://www.hellointerview.com/learn/system-design/core-concepts/caching): where to cache, cache-aside as the default, and establishing the bottleneck first.
+- [Hello Interview, Design a distributed cache](https://www.hellointerview.com/learn/system-design/problem-breakdowns/distributed-cache): requirements and deep-dive questions, including hot keys and replication.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): local against external caches, negative caching, coalescing and cold-cache surges.
+- [Nishtala et al., Scaling Memcache at Facebook, NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala): leases against stale sets and thundering herds.
+- [Redis, Key eviction](https://redis.io/docs/latest/develop/reference/eviction/): `maxmemory-policy` values, approximated LRU, and the hit ratio from `INFO`.
+- [Karger et al., Consistent Hashing and Random Trees, STOC 1997](https://www.cs.princeton.edu/courses/archive/fall09/cos518/papers/chash.pdf): the original consistent hashing paper.

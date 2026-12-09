@@ -36,7 +36,7 @@ That second one is the lazy fan-out, and it is where most of the value is. One s
 
 Two things to know about it before you rely on it:
 
-1. Only `getOrSet` broadcasts a value. A direct write emits a local event but never publishes to the bus.
+1. Only `getOrSet` broadcasts a value. A direct `cache.set()` publishes an invalidation instead, so peers drop their copy and read the new value from L2.
 2. `broadcastSetMaxBytes` has no default. Without it, a large value is broadcast in full to every server. Set a ceiling so that a 5 MB row invalidates your peers instead of shipping itself to all of them.
 
 <Note>

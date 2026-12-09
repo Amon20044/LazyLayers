@@ -1,0 +1,262 @@
+---
+title: "In-memory cache vs distributed cache"
+description: "In-memory vs distributed cache: speed, consistency, memory and cost compared, when one server's RAM is enough, when you need Redis, and why most apps use both."
+icon: "memory-stick"
+seoTitle: "In-memory cache vs distributed cache: when to use each"
+faq:
+  - q: "Is an in-memory cache faster than Redis?"
+    a: "Yes, for the read itself. An in-process read touches RAM in the same process, around 100 ns for main memory, while a Redis read adds a network round trip, around 500 microseconds inside one datacenter. The gap shrinks if your values are large or encoded, because every hit still has to be decoded. Measure with your own payloads."
+  - q: "When should I use a distributed cache instead of a local cache?"
+    a: "Use a distributed cache when more than one server must see the same cached value, when the cache must survive a deploy or restart, or when the working set is larger than one process can hold. If one process reads and writes the data, or each server may hold its own slightly old copy, a local cache is enough."
+  - q: "Does each Node.js process have its own in-memory cache?"
+    a: "Yes. An in-memory cache lives in one process's heap, so every cluster worker, PM2 instance and container has its own copy. A write in one process does not reach the others. Those copies only agree if you add a shared store, an invalidation message, or a TTL short enough to bound the disagreement."
+  - q: "What happens to an in-memory cache when the server restarts?"
+    a: "It is empty. The cache lives in the process heap, so a deploy, crash or scale-in throws every entry away and the next requests go to the origin. A distributed cache survives a restart of your app, which is why a fleet that deploys often puts a shared store behind the in-process one."
+  - q: "Is Redis an in-memory cache or a distributed cache?"
+    a: "Both descriptions fit. Redis is an in-memory data store, so its data lives in RAM. Used as a cache shared by many application servers over the network, it is a distributed cache. It is not an in-process cache: your app still pays a network round trip for every read."
+  - q: "Can I use an in-memory cache and Redis together?"
+    a: "Yes, and most fleets do. Each process keeps a small, short-lived in-memory copy in front of a shared Redis cache. Reads check memory first, then Redis, then the database. The cost is that the in-memory copies can be stale, so you bound them with a short TTL or an invalidation message."
+---
+
+An **in-memory cache** keeps values in one process's RAM, so reads cost nanoseconds but every server holds a private copy. A **distributed cache** is a store every server shares over the network, such as Redis: reads cost a round trip, but all servers see the same data and a restart does not empty it. Most fleets use both.
+
+**Level:** one to ten · **You need:** [What is caching?](/docs/learn/what-is-caching) and [Caching in Node.js](/docs/learn/nodejs-caching)
+
+The two are often presented as rivals. They answer different questions. An in-memory cache answers "how fast can this process read a repeat key". A distributed cache answers "what do all my servers agree on, and what survives a deploy". This lesson builds both in plain TypeScript, compares them, and ends with how `getOrSet` combines them.
+
+## What is an in-memory (in-process) cache?
+
+An in-memory cache, also called a local or in-process cache, is a data structure inside your application's heap. In Node.js the simplest one is a `Map` with an expiry time and a size limit.
+
+```ts title="memory-cache.ts"
+type Entry<V> = { value: V; expiresAt: number }
+
+export class MemoryCache<V> {
+  private readonly entries = new Map<string, Entry<V>>()
+
+  constructor(private readonly maxEntries = 1_000) {}
+
+  get(key: string): V | undefined {
+    const entry = this.entries.get(key)
+    if (!entry) return undefined
+    if (entry.expiresAt <= Date.now()) {
+      this.entries.delete(key)
+      return undefined
+    }
+    return entry.value
+  }
+
+  set(key: string, value: V, ttlMs: number): void {
+    this.entries.delete(key)
+    this.entries.set(key, { value, expiresAt: Date.now() + ttlMs })
+    if (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value
+      if (oldest !== undefined) this.entries.delete(oldest) // evict the oldest insertion
+    }
+  }
+
+  delete(key: string): void {
+    this.entries.delete(key)
+  }
+}
+```
+
+There is no network, no serialization and no separate server to run. Three properties follow from where it lives:
+
+- **Private.** Only this process can see it. A second process has its own `Map`.
+- **Volatile.** It is lost when the process exits.
+- **Bounded by one process's memory.** It shares the heap with your application, so it needs a size limit.
+
+## What is a distributed cache, and how does it work?
+
+A distributed cache is a cache shared by multiple application servers. Microsoft's ASP.NET Core documentation puts its advantages as data that is coherent across requests to multiple servers, survives server restarts and app deployments, and does not use local memory. Redis describes distributed caching as storing data across multiple machines or nodes, which lets capacity grow by adding nodes.
+
+In Node.js you reach one over the network. Here is the same read with Redis:
+
+```ts title="distributed-cache.ts"
+import { Redis } from 'ioredis'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+
+export async function getShared<V>(key: string): Promise<V | undefined> {
+  const raw = await redis.get(key) // a network round trip
+  return raw === null ? undefined : (JSON.parse(raw) as V)
+}
+
+export async function setShared<V>(key: string, value: V, ttlMs: number): Promise<void> {
+  await redis.set(key, JSON.stringify(value), 'PX', ttlMs)
+}
+```
+
+Every read now costs a round trip, plus serializing and parsing the value. What you get back is one copy that all servers see. Redis, Memcached and database-backed caches fill this role. Spreading the data over many cache nodes is a separate topic, covered in [distributed cache system design](/docs/learn/distributed-cache-system-design).
+
+## In-memory vs distributed cache: how do they compare?
+
+| | In-memory (in-process) | Distributed (shared) |
+| --- | --- | --- |
+| Read latency | Nanoseconds to microseconds | One network round trip, about 500 microseconds inside a datacenter |
+| Who sees it | One process | Every server that connects |
+| Consistency | Each process has its own copy and copies can disagree | One copy, so servers agree |
+| Capacity | Part of one process's heap | Memory of the cache servers, which can grow by adding nodes |
+| After a restart | Empty | Survives a restart of your app |
+| When it fails | Dies with the process | Needs a failure plan: the app must keep working when the cache is down |
+| Extra things to run | Nothing | A cache server or cluster, its network and its monitoring |
+| Serverless fit | Lost often, so a bonus at best | Outlives the function, so it is the real cache |
+| Cost | The memory you give it | Servers, plus a round trip per read |
+
+AWS's Builders' Library lists the downsides of an in-process cache the same way: the cached data is inconsistent from server to server, a new server starts with an empty cache, and the load on the database becomes proportional to the fleet size. Its list for an external cache has the mirror image: fewer coherence problems, no cold start at deploys, but more system complexity and operational load.
+
+## Is an in-memory cache faster than Redis?
+
+For the read itself, yes, by a wide margin. The "Latency Numbers Every Programmer Should Know" table gives about 100 ns for a main memory reference and about 500,000 ns (500 microseconds) for a round trip within one datacenter. Those are approximate figures from a widely cited list, not measurements of your system.
+
+The library measurements are narrower. In [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#summary), a warm `getOrSet` hit over 10,000 resident keys costs 180 ns when L1 stores objects by reference and 1,610 ns in the default encoded mode, where each hit decodes a private copy (about 1.5 microseconds for a 1 KiB record). That was recorded on version 8.0.0, on an Apple M5 with Node 24.21. The same file counts Redis round trips but does not time them over a real network, so this lesson gives no Redis figure of its own.
+
+Two things shrink the gap in practice:
+
+- **Payload size.** Large values cost the same to decode wherever they come from, so a big payload makes an in-process hit slower and Redis look relatively closer.
+- **What dominates the request.** If a request spends 40 ms in the database on a miss, the difference between 200 ns and 500 microseconds only matters on a hit.
+
+Measure it with your own values before you decide:
+
+```ts title="read-cost.ts"
+import { Redis } from 'ioredis'
+import { MemoryCache } from './memory-cache.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const memory = new MemoryCache<string>()
+const payload = JSON.stringify({ id: 42, name: 'Ada', tags: ['a', 'b', 'c'] })
+const N = 10_000
+
+memory.set('user:42', payload, 60_000)
+await redis.set('user:42', payload, 'EX', 60)
+
+let start = performance.now()
+for (let i = 0; i < N; i++) JSON.parse(memory.get('user:42') as string)
+console.log(`memory: ${(((performance.now() - start) / N) * 1000).toFixed(2)} us per read`)
+
+start = performance.now()
+for (let i = 0; i < N; i++) JSON.parse((await redis.get('user:42')) as string)
+console.log(`redis:  ${(((performance.now() - start) / N) * 1000).toFixed(2)} us per read`)
+
+redis.disconnect()
+```
+
+## When is an in-memory cache enough?
+
+A local cache is enough when disagreement between copies is harmless or impossible:
+
+- **One process reads and writes the data.** There is nobody to disagree with. It also means one deployment target, such as a single container or a small VM.
+- **The data is reference data.** Country lists, feature flags and currency codes change rarely, and a copy that is a minute old is fine.
+- **A short TTL bounds the disagreement.** If each copy lives at most 30 seconds, no server is wrong for longer than 30 seconds.
+- **A cold start is cheap.** If rebuilding the cache after a deploy costs the database a few queries, you do not need anything to survive it.
+
+## When do you need a distributed cache?
+
+You need a shared store when one of these is true:
+
+- **More than one server must agree.** After a user changes their email, no server should serve the old one for more than a moment.
+- **A restart must not empty the cache.** If a deploy sends a wave of queries to the database, a cache that survives the deploy removes the wave.
+- **The working set does not fit in one process.** A distributed cache holds data in the memory of several machines.
+- **You run serverless functions.** The function's memory is short-lived, so only a shared store holds data between instances. See [caching in serverless](/docs/learn/serverless-caching).
+
+## What goes wrong with in-memory caches on many servers?
+
+Three things, and they all come from the same fact: each server has its own copy.
+
+```ts title="two-servers.ts"
+import { MemoryCache } from './memory-cache.ts'
+
+// Two processes behind a load balancer, each with its own cache.
+const serverA = new MemoryCache<string>()
+const serverB = new MemoryCache<string>()
+
+serverA.set('user:1:name', 'Ada', 60_000)
+serverB.set('user:1:name', 'Ada', 60_000)
+
+// The user renames themselves. The request lands on server A.
+serverA.delete('user:1:name')
+serverA.set('user:1:name', 'Grace', 60_000)
+
+console.log(serverA.get('user:1:name')) // Grace
+console.log(serverB.get('user:1:name')) // Ada, for up to 60 seconds
+```
+
+1. **N copies.** A fleet of 40 servers holds 40 copies of a hot key, so memory is spent 40 times.
+2. **N misses.** Each server has to miss once before it has a key. Add servers and the number of database reads for the same key grows with the fleet.
+3. **Stale peers.** A write on one server does not reach the others, so they keep serving the old value until the TTL ends. Redis's own client-side caching reference describes the same problem and lists its two answers: a fixed maximum TTL, or invalidation messages.
+
+## Can you use both?
+
+Yes. Putting a small in-process cache in front of a shared one is the standard answer. A read checks memory, then the shared store, then the database. A write updates the shared store and tells the other servers to drop their memory copy. Microsoft's `HybridCache` for .NET, FusionCache and bentocache all package this idea. The full picture is in [multi-level caching](/docs/learn/multi-level-cache), and the message that keeps the copies in sync is in [cache invalidation with Pub/Sub](/docs/learn/cache-invalidation-pub-sub).
+
+## Is Redis an in-memory cache or a distributed cache?
+
+Both descriptions are true, and the confusion is common. Redis is an in-memory data store: its data lives in RAM. When many application servers share one Redis over the network, you are using it as a distributed cache. What it is not is an in-process cache. Your Node.js process still pays a network round trip for every `GET`.
+
+## How do you decide?
+
+Ask these in order. The first "yes" decides.
+
+1. Is there only ever one process? Use an in-memory cache.
+2. Must every server see a write right away, or must the cache survive deploys? Add a shared store, and keep memory in front of it only if you also invalidate it.
+3. Can each server's copy be a little stale, for a bounded time? Keep the in-memory layer, give it a short TTL, and add the shared store for what it should not lose.
+4. Is it serverless? Make the shared store the real cache and treat memory as a bonus.
+
+Redis is not the only shared store, and a cache server is not the only way to share. [Caching without Redis](/docs/learn/cache-without-redis) covers the others.
+
+## The same idea with getOrSet
+
+With lazy-layers-cache the two are one object, and you decide which layers exist. `redis: false` gives an in-memory cache for one process: a bounded L1, one loader call per key for concurrent callers, negative caching and stale fallback, with no Redis and no broker.
+
+```ts title="cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export type User = { id: string; name: string }
+
+export const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: false, // L1 only: one process, nothing else to run
+})
+```
+
+```ts title="users.ts"
+import { cache, type User } from './cache.ts'
+import { db } from './db.ts'
+
+export function getUser(id: string): Promise<User | undefined> {
+  return cache.getOrSet(`user:${id}`, () => db.users.find(id))
+}
+
+export async function renameUser(id: string, name: string): Promise<void> {
+  await db.users.update(id, { name }) // commit first
+  await cache.delete(`user:${id}`) // then drop the cached copy
+}
+```
+
+Here `delete` drops the key from this process only. If a second process shares the database, it keeps its own copy until that entry's TTL ends. `setupCache` gives L1 a 10 second TTL unless you set `levels.L1.ttlMs`, so that is the window.
+
+To go to a fleet, ask for Redis. The same `getOrSet` call now checks L1, then Redis, then your loader, and with Redis as L2 a lease lets one server load a cold key while the others wait.
+
+```ts title="cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export type User = { id: string; name: string }
+
+export const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: { required: true }, // L2 and Pub/Sub from REDIS_URL, fail if missing
+})
+```
+
+Redis Pub/Sub is the default bus, so `cache.delete` on one server now clears L1 on the others too. The [single process](/docs/setups/single-process) and [multiple instances](/docs/setups/multi-instance) setups show each configuration in full, and [layers](/docs/concepts/layers) explains how the two layers are sized.
+
+Next lesson: [Multi-level caching](/docs/learn/multi-level-cache).
+
+## Further reading
+
+- [Microsoft Learn, Distributed caching in ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/performance/caching/distributed): defines a distributed cache as one shared by multiple app servers and lists its advantages.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): weighs local caches against external caches, including coherence, cold starts and load.
+- [Redis, Distributed caching](https://redis.io/glossary/distributed-caching/): contrasts local and distributed caching and lists the benefits of the second.
+- [Redis, Client-side caching reference](https://redis.io/docs/latest/develop/reference/client-side-caching/): keeping a copy in application memory, and the two ways to keep it correct.
+- ["Latency Numbers Every Programmer Should Know"](https://gist.github.com/jboner/2841832): the approximate latency table used for the memory and round-trip figures above.

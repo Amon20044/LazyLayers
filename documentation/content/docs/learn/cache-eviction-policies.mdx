@@ -1,0 +1,301 @@
+---
+title: "Cache eviction policies compared"
+description: "Cache eviction policies compared: LRU, LFU, FIFO, ARC, W-TinyLFU, SIEVE and S3-FIFO. How each picks a victim, where each fails, and which to pick for your app."
+icon: "arrow-down-wide-narrow"
+seoTitle: "Cache eviction policies: LRU vs LFU vs FIFO vs S3-FIFO"
+faq:
+  - q: "Which cache eviction policy is best?"
+    a: "No policy wins everywhere. On skewed traffic with scans and one-time keys, frequency-aware and FIFO-based policies such as S3-FIFO, SIEVE and W-TinyLFU usually miss less than LRU. LRU wins when the whole popular set is replaced at once and still fits. Measure on your own trace before you decide."
+  - q: "Is LFU better than LRU?"
+    a: "LFU is better when popularity is stable, such as a catalogue or configuration, because it keeps the most used keys even after a burst of other traffic. It is worse when popularity shifts, since old favourites keep their high counts unless the counts age. LRU adapts faster to change."
+  - q: "What is the difference between eviction and expiration?"
+    a: "Eviction removes a live entry because the cache is full and needs room. Expiration removes an entry because its time to live ended, even if the cache is empty. Eviction is chosen by a policy such as LRU. Expiration is chosen by a clock. A cache usually needs both."
+  - q: "What eviction policy does Redis use by default?"
+    a: "Open source Redis defaults to noeviction, so when memory reaches maxmemory it returns errors for commands that add data instead of removing keys. For a cache, set maxmemory and a policy such as allkeys-lru or allkeys-lfu. The Redis documentation calls allkeys-lru a good default for a cache."
+  - q: "What is W-TinyLFU?"
+    a: "W-TinyLFU is the policy behind the Java cache Caffeine. A small window LRU takes new entries, and a compact frequency sketch decides whether a candidate is worth more than the entry it would replace. Admitted entries move into a segmented LRU. It keeps frequency history without storing evicted keys."
+  - q: "Should a cache limit entries or bytes?"
+    a: "Limit bytes when value sizes vary, because ten thousand 50 KB values use very different memory from ten thousand 50 byte values. Redis limits bytes with maxmemory. A count limit alone is only safe when values are small and similar in size. Many caches use both limits."
+---
+
+A **cache eviction policy** decides which entry to remove when a full cache needs room. LRU drops the entry unused longest, LFU the one used least, and FIFO the oldest. On skewed traffic with scans and one-time keys, frequency-aware and FIFO-based policies such as S3-FIFO and SIEVE usually miss less than LRU.
+
+**Level:** one to ten · **You need:** [What is caching?](/docs/learn/what-is-caching) and [LRU cache and eviction policies](/docs/learn/lru-cache)
+
+This page compares the policies and helps you choose. To implement LRU in TypeScript with a `Map` and a linked list, use the [LRU cache lesson](/docs/learn/lru-cache).
+
+## What is a cache eviction policy?
+
+A cache has a fixed size, either a count of entries or a number of bytes. When a write would exceed it, something has to go. The rule that picks the victim is the **eviction policy**, also called a **cache replacement policy**.
+
+The best possible rule is Bélády's algorithm, which discards the entry that will be needed furthest in the future. It needs to know the future, so it is a yardstick and not something you can run. Every real policy guesses the future from the past: how recently a key was used, how often, or when it arrived.
+
+A good policy is judged by its **miss ratio** (misses divided by requests, lower is better) and by what a hit costs. A policy that rewrites a list on every read adds work to the hottest path in your program.
+
+## Eviction or expiration: what is the difference?
+
+They are often confused because both remove entries.
+
+| | Eviction | Expiration |
+| --- | --- | --- |
+| Trigger | The cache is full | The entry's TTL ended |
+| Chosen by | A policy such as LRU | A clock |
+| Removes | A live, still valid entry | An entry that may be stale |
+| Tuned with | Capacity and policy | TTL |
+
+An empty cache still expires entries, and a cache with no TTL still evicts when full. If you have only a TTL, a burst of new keys can push memory past what you planned. If you have only a size limit, a stale value can live until a newer key pushes it out. Set both. For TTL choices, see [cache TTL](/docs/learn/cache-ttl).
+
+## How does LRU choose a victim, and where does it fail?
+
+LRU evicts the least recently used key. It bets that a key used recently will be used again soon. That holds for many workloads, and it is the default teaching example.
+
+It fails when "used recently" does not predict "used again". A scan that reads many keys once, or a stream of one-time keys, makes every scanned key the newest and pushes out the popular ones. Each hit also rewrites the recency order, which is a write on the read path.
+
+The next section gives numbers. For the full implementation, see [LRU cache and eviction policies](/docs/learn/lru-cache).
+
+## How does LFU work, and why does it need aging?
+
+LFU evicts the key with the lowest use count. A key read 1,000 times beats one read twice, even if the first was last read an hour ago. It suits data whose popularity is stable, such as a product catalogue or configuration.
+
+The constant-time design keeps a map from key to its count, and one insertion-ordered set of keys per count. A hit moves the key from one set to the next. Eviction takes the oldest key from the lowest count, and a tracked minimum makes finding it O(1).
+
+```ts title="lfu.ts"
+type Entry<V> = { value: V; count: number }
+
+export class LFUCache<K, V> {
+  #capacity: number
+  #entries = new Map<K, Entry<V>>()
+  #buckets = new Map<number, Set<K>>() // count -> keys, oldest first
+  #minCount = 0
+
+  constructor(capacity: number) {
+    if (capacity < 1) throw new RangeError('capacity must be at least 1')
+    this.#capacity = capacity
+  }
+
+  get(key: K): V | undefined {
+    const entry = this.#entries.get(key)
+    if (!entry) return undefined
+    this.#touch(key, entry)
+    return entry.value
+  }
+
+  put(key: K, value: V): void {
+    const existing = this.#entries.get(key)
+    if (existing) {
+      existing.value = value
+      this.#touch(key, existing)
+      return
+    }
+    if (this.#entries.size >= this.#capacity) this.#evict()
+    this.#entries.set(key, { value, count: 1 })
+    this.#bucket(1).add(key)
+    this.#minCount = 1
+  }
+
+  #bucket(count: number): Set<K> {
+    let bucket = this.#buckets.get(count)
+    if (!bucket) {
+      bucket = new Set()
+      this.#buckets.set(count, bucket)
+    }
+    return bucket
+  }
+
+  #touch(key: K, entry: Entry<V>): void {
+    const old = this.#buckets.get(entry.count) as Set<K>
+    old.delete(key)
+    if (old.size === 0) {
+      this.#buckets.delete(entry.count)
+      if (this.#minCount === entry.count) this.#minCount++
+    }
+    entry.count++
+    this.#bucket(entry.count).add(key)
+  }
+
+  #evict(): void {
+    const bucket = this.#buckets.get(this.#minCount) as Set<K>
+    const victim = bucket.values().next().value as K
+    bucket.delete(victim)
+    if (bucket.size === 0) this.#buckets.delete(this.#minCount)
+    this.#entries.delete(victim)
+  }
+}
+```
+
+Plain LFU never forgets, and that is its weak spot:
+
+```ts title="lfu-stuck.ts"
+import { LFUCache } from './lfu.ts'
+
+const cache = new LFUCache<string, string>(2)
+cache.put('old', 'popular last month')
+for (let i = 0; i < 100; i++) cache.get('old') // count 101
+
+for (const key of ['a', 'b', 'c']) {
+  cache.put(key, 'popular today')
+  cache.get(key)
+  cache.get(key)
+}
+
+console.log(cache.get('old')) // 'popular last month', still resident
+console.log(cache.get('a'), cache.get('b')) // undefined undefined, only one slot is working
+```
+
+Real LFU caches age the counts. Redis uses an approximate counter with a decay period. Its documentation says the counter saturates at about one million requests by default and decays every minute, tuned by `lfu-log-factor` (10) and `lfu-decay-time` (1). Without decay, yesterday's favourite outlives every key that is hot today.
+
+## FIFO and CLOCK: why can cheap be good?
+
+FIFO evicts the oldest key and ignores how often it was used. A hit costs nothing, because nothing moves. CLOCK is an approximation of LRU that keeps a use bit per entry and sweeps a hand around the cache, which avoids reordering on every hit.
+
+FIFO has a better reputation than it deserves. Twitter's study of 153 in-memory cache clusters (Yang, Yue and Rashmi, OSDI 2020) found that under reasonable cache sizes FIFO often shows similar performance to LRU, and that LRU often exhibits advantages only when the cache size is severely limited. Its simulations found FIFO was the best of the algorithms tried for a large number of workloads. That does not make FIFO a default, but it shows that recency tracking is not free value.
+
+## What are ARC and W-TinyLFU?
+
+Both try to combine recency and frequency.
+
+**ARC** (Adaptive Replacement Cache) balances between LRU and LFU, and uses information about recently evicted entries to tune how much space each side gets.
+
+**W-TinyLFU** is the policy Caffeine, a Java cache, uses. A small admission LRU, the window, takes new entries. When it overflows, a candidate competes with the main space's victim, and a frequency sketch estimates which has been used more over time. The winner stays. Admitted entries live in a segmented LRU. The sketch is a 4-bit count-min sketch in Caffeine, and it keeps frequency history without storing evicted keys. The TinyLFU paper (Einziger, Friedman and Manes) reports that the combined policy matches or beats other state-of-the-art policies on its traces.
+
+The idea to take from W-TinyLFU is **admission**: a new key should not always get in. A new key that is worth less than the entry it would displace is not worth caching.
+
+## What are SIEVE and S3-FIFO?
+
+Both are recent FIFO-based designs that make a hit almost free.
+
+**SIEVE** (Zhang et al., NSDI 2024) keeps keys in insertion order with one visited bit per key. A hit sets the bit and moves nothing. When the cache needs room, a hand walks from the oldest key toward the newest, clears visited bits, and evicts the first unvisited key. The authors evaluated it on 1,559 traces from 7 sources, and report a lower miss ratio than 9 state-of-the-art algorithms on more than 45% of traces and no lock on a hit.
+
+**S3-FIFO** (Yang et al., SOSP 2023) uses three FIFO queues. New keys enter a small queue, about 10% of the cache. A key hit while on probation moves to the main queue. A key that leaves the small queue without a hit is evicted, and only its key is remembered, in a ghost queue. A hit only bumps a 2-bit counter, so it takes no lock. The project site reports that S3-FIFO had the lowest mean miss ratio on 10 of 14 datasets, and up to 72% lower miss ratio than LRU at best.
+
+Both rely on **lazy promotion**: a key is not moved to the protected area because it was read once, only when it proves itself. One-time keys therefore leave quickly without displacing the working set.
+
+## How do the policies compare on real traces?
+
+The library's own policy benchmark replays synthetic traces of 400,000 requests over 20,000 keys through each policy and reports the miss ratio. Lower is better. *Optimal* is Bélády's offline algorithm.
+
+| Workload (cache size) | Optimal | LRU | FIFO | SIEVE | S3-FIFO |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Zipf 1.0, skewed (10%) | 17.94% | 31.03% | 35.16% | 25.68% | 25.44% |
+| Zipf plus one-time keys (5%) | 36.03% | 47.65% | 50.99% | 42.16% | 41.13% |
+| Zipf plus scans (5%) | 89.11% | 95.00% | 95.00% | 93.48% | 93.48% |
+| Shifting hot set (10%) | 10.31% | 10.31% | 10.32% | 20.18% | 14.76% |
+| Loop over all keys (10%) | 90.25% | 100.00% | 100.00% | 100.00% | 100.00% |
+
+Read it as a map of failure modes:
+
+- **Skew and one-time keys:** SIEVE and S3-FIFO miss clearly less than LRU, because they drop one-time keys fast.
+- **Shifting hot set:** a popular set replaced all at once, while the cache can hold it, is where LRU wins, with FIFO beside it, and the lazy-promotion policies lose.
+- **A loop over more keys than fit:** every policy misses every time. No policy helps, only more capacity.
+
+Across all rows except the loop, the mean miss ratio was 56.39% for S3-FIFO, 56.96% for SIEVE, 61.31% for LRU and 63.56% for FIFO. These are synthetic traces, so they say how each policy behaves on a shape of traffic, not how it will behave on yours.
+
+| Policy | Tracks | Strong on | Weak on | Mean miss ratio in the benchmark |
+| --- | --- | --- | --- | ---: |
+| FIFO | Insertion order | Cheap: a hit moves nothing | Ignores reuse | 63.56% |
+| LRU | Recency | Strong temporal locality, shifting sets | Scans, one-time keys | 61.31% |
+| LFU | Use count | Stable popularity | Shifts, unless counts age | not measured |
+| ARC | Recency and frequency, plus evicted entries | Mixed workloads | Needs the cache size doubled to remember evicted keys, per Caffeine's notes | not measured |
+| W-TinyLFU | A window plus a frequency sketch | Skew, scans | A sketch costing 8 bytes per entry in Caffeine | not measured |
+| SIEVE | One visited bit | Skew, one-time keys | A set replaced all at once | 56.96% |
+| S3-FIFO | Three queues, a 2-bit counter | Skew, scans, one-time keys | A set replaced all at once | 56.39% |
+
+## Which Redis maxmemory-policy should a cache use?
+
+Redis evicts when memory passes `maxmemory`, using the policy in `maxmemory-policy`. In open source Redis the default is `noeviction`: keys are not evicted, and commands that add data return an error once the limit is reached. Reads still work. That is right for a database and wrong for a cache.
+
+| Policy | Evicts | Use when |
+| --- | --- | --- |
+| `allkeys-lru` | The least recently used key, any key | The default choice for a cache |
+| `allkeys-lfu` | The least frequently used key, any key | Stable popularity, available since Redis 4.0 |
+| `allkeys-random` | A random key | Keys are accessed about equally, or in a cycle |
+| `volatile-lru`, `volatile-lfu`, `volatile-random` | Only keys that have a TTL | The instance also holds keys that must never be evicted |
+| `volatile-ttl` | The key with the shortest remaining TTL | You assign short TTLs to the best candidates |
+| `noeviction` | Nothing | Redis is a database, not a cache |
+
+The `volatile-*` policies behave like `noeviction` when no key has a TTL, which is a common way to run out of memory. The Redis documentation suggests running two instances instead of mixing a cache with persistent keys.
+
+Redis approximates LRU by sampling a few keys and evicting the least recently used of them. `maxmemory-samples` defaults to 5 in `redis.conf`, and a value of 10 gets closer to true LRU at some CPU cost.
+
+```conf title="redis.conf"
+maxmemory 2gb
+maxmemory-policy allkeys-lru
+maxmemory-samples 5
+```
+
+To see whether the policy is working, compare hits with evictions:
+
+```bash
+redis-cli INFO stats | grep -E "keyspace_hits|keyspace_misses|evicted_keys"
+```
+
+A high `evicted_keys` next to a low hit ratio suggests the wrong keys are leaving, or that the cache is too small.
+
+## Should a cache limit entries or bytes?
+
+A count limit is easy to reason about and easy to get wrong. Ten thousand 50 KB values hold about 500 MB. Ten thousand 50 byte values hold about 500 KB. The same `max: 10000` means very different memory.
+
+Use a byte budget when value sizes vary, and keep an entry cap as a second guard against a huge population of tiny keys. Redis limits bytes with `maxmemory`. In-process caches often limit only entries, which is how a handful of large values can push a Node.js process out of memory.
+
+## How do you choose a policy?
+
+1. **Do you have a trace?** Replay it through two or three policies. Nothing beats your own data.
+2. **Is traffic skewed, with scans or one-time keys?** Pick S3-FIFO, SIEVE or W-TinyLFU.
+3. **Is popularity stable and long-lived?** LFU, with aging.
+4. **Does your popular set change all at once, and does it fit?** LRU.
+5. **Is the cache big enough that policies barely differ?** Pick the simplest, the cheapest per hit.
+6. **Are values very different in size?** Limit bytes, not only entries.
+
+## The same idea with getOrSet
+
+lazy-layers-cache bounds L1, the in-memory layer, by entries and by bytes, and the policy is an option. It defaults to S3-FIFO. Redis L2 keeps its own policy, which you set in Redis.
+
+```ts title="cache.ts"
+import { createCache, lfuPolicy } from 'lazy-layers-cache'
+import { db, type Product } from './db.ts'
+
+// The default: S3-FIFO, no setting needed.
+const defaults = createCache<string, Product>({ levels: { L1: { maxEntries: 50_000 } } })
+
+// Pick another built-in by name: 's3fifo', 'lru', 'lfu', 'sieve' or 'fifo'.
+const lru = createCache<string, Product>({ levels: { L1: { policy: 'lru' } } })
+
+// Tune one: LFU with counts that cap at 15 and halve every 10 hits per entry.
+const catalog = createCache<string, Product>({
+  levels: {
+    L1: {
+      policy: lfuPolicy({ maxFrequency: 15, agingPeriod: 10 }),
+      maxEntries: 5_000,
+      maxMemory: '256MiB',
+    },
+  },
+})
+
+export function getProduct(id: string): Promise<Product | undefined> {
+  return catalog.getOrSet(`product:${id}`, () => db.products.find(id))
+}
+```
+
+What to know about it:
+
+- **S3-FIFO is the default.** On the library's trace benchmark above it had the lowest mean miss ratio of the built-in policies, 56.39% against 61.31% for LRU. Its worst case was 4.45 points behind LRU, on the shifting hot set, and its best was 14.18 points ahead.
+- **A recorded hit-ratio run:** on Zipf 1.0 traffic over 100,000 keys with room for 10% of them, the in-memory store hit 78.23% with S3-FIFO and 73.59% with LRU.
+- **LFU ages by default.** Counts cap at 15 and all halve every 10 hits per resident entry. LFU was added in 9.0 and is not part of the trace comparison above.
+- **Two limits.** `maxEntries` caps the count (1,000 by default). `maxMemory` caps the bytes all built-in stores in the process may hold together (20% of effective memory by default).
+- **Admission is on.** When space is tight, a new key competes with the entries it would displace, the same idea as admission in W-TinyLFU.
+- **Eviction versus expiry.** Expired entries are removed when read, when the policy evicts them, and by a small sweep on each write.
+- **Your own policy.** `registerEvictionPolicy` takes a policy that works on slot numbers only, and a conformance kit checks it.
+
+See [eviction and value modes](/docs/concepts/eviction) for the full policy matrix and memory pressure behavior, the [configuration reference](/docs/reference/configuration) for every L1 option, and [benchmarks](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#eviction-policies) for the data. Keep the default unless your popular keys are replaced all at once, in which case choose `lru`.
+
+Next lesson: [Cache TTL](/docs/learn/cache-ttl).
+
+## Further reading
+
+- [Redis, Key eviction](https://redis.io/docs/latest/develop/reference/eviction/): the maxmemory policies, approximated LRU and the LFU counter with its decay settings.
+- [Wikipedia, Cache replacement policies](https://en.wikipedia.org/wiki/Cache_replacement_policies): definitions of Bélády's algorithm, FIFO, LRU, LFU, CLOCK, ARC, SIEVE and S3-FIFO.
+- [Einziger, Friedman and Manes, TinyLFU](https://arxiv.org/abs/1512.00727): a frequency-based admission policy, and the paper that presents W-TinyLFU.
+- [Caffeine, Efficiency](https://github.com/ben-manes/caffeine/wiki/Efficiency): how Caffeine's Window TinyLfu policy works and how it compares with LRU and ARC.
+- [Yang et al., FIFO queues are all you need for cache eviction, SOSP 2023](https://jasony.me/publication/sosp23-s3fifo.pdf): the S3-FIFO paper, with the project site at [s3fifo.com](https://s3fifo.com/).
+- [Zhang et al., SIEVE is Simpler than LRU, NSDI 2024](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo): an eviction algorithm with one bit per object and no lock on a hit.
+- [Yang, Yue and Rashmi, A large scale analysis of hundreds of in-memory cache clusters at Twitter, OSDI 2020](https://www.usenix.org/conference/osdi20/presentation/yang): traces from 153 clusters, including simulations of FIFO against LRU.

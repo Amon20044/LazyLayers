@@ -1,0 +1,259 @@
+---
+title: "Request coalescing (singleflight)"
+description: "Request coalescing, or singleflight, makes concurrent callers for one key share one in-flight promise. Build it in TypeScript, then make it work across a fleet."
+icon: "merge"
+seoTitle: "Request coalescing and singleflight in Node.js"
+faq:
+  - q: "What is the difference between request coalescing and caching?"
+    a: "Coalescing shares one call among callers that overlap in time, and the shared result is forgotten when the call settles. Caching keeps the result for a TTL so later callers reuse it. Coalescing protects the origin during a miss, and caching protects it afterwards. A good read path uses both."
+  - q: "What is singleflight?"
+    a: "Singleflight is the name of Go's duplicate call suppression package, golang.org/x/sync/singleflight. Its Do(key, fn) method runs fn once per key at a time, and duplicate callers wait and receive the same results. In Node.js and TypeScript the same idea is a Map from key to promise."
+  - q: "Does request coalescing work across multiple servers?"
+    a: "Not by itself. The promise map lives in one process, so six servers with a cold key start six loads. To get one load across the fleet, add a lease in a shared store such as Redis, so the first server to miss loads the value and the others wait for it."
+  - q: "Should failed requests be shared with waiting callers?"
+    a: "Yes for the call in flight, no afterwards. Every caller that joined the shared promise receives the same rejection, because they all asked for that one load. Delete the entry when it settles and never cache the error, so the next caller starts a fresh attempt."
+  - q: "Is request coalescing the same as DataLoader batching?"
+    a: "No. Coalescing merges identical requests for one key into one call. DataLoader collects loads for different keys made in one tick of the event loop and sends them to one batch function. Its cache is meant to live for a single request. The two techniques combine well."
+---
+
+**Request coalescing**, called singleflight in Go, means concurrent callers asking for the same key share one in-flight call instead of each starting their own. Keep one pending promise per key, hand it to every caller that arrives before it settles, and delete it when it settles. The sharing lasts only as long as the load.
+
+**Level:** one to ten · **You need:** [The cache-aside pattern](/docs/learn/cache-aside-pattern)
+
+This lesson is about the technique. The failure it prevents, many requests missing one key together, is covered in [cache stampede and the thundering herd](/docs/learn/cache-stampede). Here you build the promise map, learn where it breaks, and see how far it reaches.
+
+## What is request coalescing?
+
+Without it, every caller that misses runs its own load. With it, the first caller starts the work and stores its promise under the key. Callers that arrive while the promise is pending get the same promise back. When it settles, all of them resolve from one result and the entry is removed.
+
+```mermaid
+sequenceDiagram
+  participant A as Caller 1
+  participant M as Promise map
+  participant B as Callers 2 to 1000
+  participant D as Database
+  A->>M: user:42, nothing in flight
+  M->>D: start one load
+  B->>M: user:42
+  M-->>B: the same pending promise
+  D-->>M: row
+  M-->>A: row
+  M-->>B: row
+  M->>M: delete user:42
+```
+
+Go ships this as the `singleflight` package, which its documentation describes as "a duplicate function call suppression mechanism". `Do(key, fn)` ensures only one execution is in flight for a key at a time, and a duplicate caller waits for the original and receives the same results. Meta's memcache paper, Cloudflare and the AWS Builders' Library describe the same move under other names: leases, a cache lock, "request collapsing", and keeping "only one pending request" out for an uncached resource.
+
+## How is request coalescing different from caching?
+
+A cache remembers a result for a TTL. Coalescing remembers a call only while it runs.
+
+| | Coalescing | Caching |
+| --- | --- | --- |
+| What it keeps | The pending promise | The finished value |
+| How long | Until the call settles | Until the TTL ends |
+| Protects the origin from | Duplicate calls that overlap in time | Repeat calls over time |
+| Staleness | None, the result is as fresh as the call | Up to one TTL |
+
+That is why coalescing is safe to apply to almost any read, even one you would never cache: the shared result is exactly what a fresh call would have returned a few milliseconds ago.
+
+## How do you write singleflight in TypeScript?
+
+A `Map` from key to promise is the whole data structure.
+
+```ts title="single-flight.ts"
+const inflight = new Map<string, Promise<unknown>>()
+
+export function singleFlight<V>(key: string, load: () => Promise<V>): Promise<V> {
+  const running = inflight.get(key) as Promise<V> | undefined
+  if (running) return running
+
+  const promise = (async () => load())().finally(() => {
+    if (inflight.get(key) === promise) inflight.delete(key)
+  })
+  inflight.set(key, promise)
+  return promise
+}
+```
+
+Three details carry the weight:
+
+- The key is registered synchronously, before any `await`. If you registered it after the first `await`, two callers in the same tick could both pass the `get` check.
+- `(async () => load())()` turns a synchronous throw from `load` into a rejected promise, so every caller sees failures the same way.
+- `finally` clears the entry whether the load succeeded or failed. The identity check keeps a slow old promise from deleting a newer one for the same key.
+
+A thousand overlapping callers produce one load:
+
+```ts title="single-flight-demo.ts"
+import { singleFlight } from './single-flight.ts'
+
+let loads = 0
+const load = async () => {
+  loads++
+  await new Promise((resolve) => setTimeout(resolve, 20)) // stands in for a 20 ms query
+  return { id: 42, name: 'Ada' }
+}
+
+const results = await Promise.all(
+  Array.from({ length: 1000 }, () => singleFlight('user:42', load)),
+)
+console.log(loads, results.length) // 1 1000
+```
+
+## What happens when the shared promise rejects?
+
+Every caller that joined receives the same rejection, because they all asked for that one load. Then the entry is deleted, so the next caller starts a fresh attempt.
+
+```ts title="single-flight-errors.ts"
+import { singleFlight } from './single-flight.ts'
+
+let attempts = 0
+const flaky = async () => {
+  attempts++
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  if (attempts === 1) throw new Error('database unavailable')
+  return 'row'
+}
+
+const first = await Promise.allSettled([
+  singleFlight('k', flaky),
+  singleFlight('k', flaky),
+  singleFlight('k', flaky),
+])
+console.log(first.map((r) => r.status), attempts) // [ 'rejected', 'rejected', 'rejected' ] 1
+
+console.log(await singleFlight('k', flaky), attempts) // row 2
+```
+
+Do not store the failure. Coalescing is not a negative cache: the rejection exists only for the callers already waiting. If you want failures to back off, that is a separate decision, such as a circuit breaker or [negative caching](/docs/learn/negative-caching) for "not found" results.
+
+## How do you add timeouts and cancellation?
+
+A load that never settles pins its key forever, and every later caller joins the stuck promise. So the shared load needs a deadline. Pass the load an `AbortSignal` that aborts after a timeout, and have it hand the signal to the database client or `fetch`.
+
+Be careful whose cancellation you honor. If caller 7 gives up and aborts the shared load, callers 1 to 6 and 8 to 1000 lose their result. Let each caller stop waiting on its own, and keep the load running for the others.
+
+```ts title="single-flight-abort.ts"
+const inflight = new Map<string, Promise<unknown>>()
+
+type Options = { timeoutMs?: number; signal?: AbortSignal }
+
+export function singleFlight<V>(
+  key: string,
+  load: (signal: AbortSignal) => Promise<V>,
+  { timeoutMs = 10_000, signal }: Options = {},
+): Promise<V> {
+  let shared = inflight.get(key) as Promise<V> | undefined
+  if (!shared) {
+    const started = (async () => load(AbortSignal.timeout(timeoutMs)))().finally(() => {
+      if (inflight.get(key) === started) inflight.delete(key)
+    })
+    inflight.set(key, started)
+    shared = started
+  }
+  return signal ? stopWaiting(shared, signal) : shared
+}
+
+// One caller leaves. The load keeps running for everyone else.
+function stopWaiting<V>(promise: Promise<V>, signal: AbortSignal): Promise<V> {
+  return new Promise<V>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason)
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+```
+
+The timeout only helps if the loader passes the signal on. A loader that ignores it keeps running after the deadline, and the entry stays until the promise settles.
+
+## Why does coalescing stop at the process boundary?
+
+The promise lives in one process's memory. Six servers with a cold key each run their own load, so the database sees six queries, not one. Each server collapses its own callers to one load, so the herd shrinks to one query per server, but not to one in total.
+
+That is often fine. Six queries for one key is not an outage. It matters when the load is expensive, when it calls a rate-limited third party, or when the fleet is large.
+
+## How do you coalesce across servers?
+
+Move the "who is loading this key" record into a store every server can reach. In Redis, the first server to miss writes a lock key with `SET lock:user:42 <token> NX PX 5000`. `NX` means only if the key does not exist, and `PX 5000` makes the lease expire on its own. Servers that find the lock taken wait for the value to appear instead of loading. [Cache stampede and the thundering herd](/docs/learn/cache-stampede) has the full TypeScript, including the release script that only deletes your own lock.
+
+Two production systems describe this move:
+
+- **Facebook's memcache** hands a client a lease, a 64-bit token bound to the key, when it misses. Each server returns a token only once every 10 seconds per key, and other clients asking within that window are told to wait a short time and retry. For a set of keys prone to thundering herds, measured over a week, the peak database query rate was 17K per second without leases and 1.3K per second with them.
+- **Cloudflare** calls its version a cache lock: the request holding the lock goes to the origin and the others serve stale content. Its write-up also warns that cache locks add latency and fallibility, because the lock service is shared across processes and may be unavailable.
+
+A lease is not an exactly-once guarantee. If the load outlives the lease, or Redis fails over, two servers can load at once. For a cache fill that costs one extra query, which is acceptable. Keep the loader read-only.
+
+## Coalescing, locking and batching: which one do you need?
+
+| | Request coalescing | Lease or lock | Batching (DataLoader) |
+| --- | --- | --- | --- |
+| Shares | The result of one call | The right to run one call | One batch call for many keys |
+| Scope | One process | Many servers | One tick of the event loop |
+| Lasts | Until the call settles | Until the lease expires | One tick |
+| Keys | One key | One key | Many different keys |
+| Needs | A `Map` | A shared store | A batch function |
+
+DataLoader's README says it will "coalesce all individual loads which occur within a single frame of execution (a single tick of the event loop)" and call the batch function once, and that instances are typically created per request in a web server. That is a different job: it turns many different-key lookups into one query. It does not stop two requests from loading the same key at the same time unless they share a loader. You can use it next to coalescing.
+
+## What key design mistakes break coalescing?
+
+Coalescing hands one caller's result to another, so the key must contain everything that changes the result.
+
+```ts title="single-flight-keys.ts"
+import { singleFlight } from './single-flight.ts'
+import { db } from './db.ts'
+
+export function invoiceWrong(id: string) {
+  // Two tenants with the same invoice number share one load.
+  return singleFlight(`invoice:${id}`, () => db.invoices.find('any', id))
+}
+
+export function invoiceRight(tenantId: string, id: string) {
+  // Tenant, and anything else that changes the result, is part of the key.
+  return singleFlight(`invoice:${tenantId}:${id}`, () => db.invoices.find(tenantId, id))
+}
+```
+
+Put the tenant, the permission scope, the locale and any query option that changes the answer into the key. A request that is authorized differently must never join another's promise.
+
+Bound the map too. A burst of distinct cold keys makes the map grow, and a promise that never settles is never removed.
+
+## The same idea with getOrSet
+
+`getOrSet` does this for you. Callers for one missing key in a process share one loader call, and with Redis as L2 the first server to miss takes a lease while the others wait. You write the same call for one server or twenty.
+
+```ts title="products.ts"
+import { createCache } from 'lazy-layers-cache'
+import { db, type Product } from './db.ts'
+
+const cache = createCache<string, Product>({ ttlMs: 60_000 })
+
+export function getProduct(id: string): Promise<Product | undefined> {
+  return cache.getOrSet(`product:${id}`, (context) => db.products.find(id, { signal: context?.signal }))
+}
+```
+
+Behind that call:
+
+- **The promise is registered before the L2 read.** On a miss, concurrent callers join the in-flight promise, so the L2 read and the loader body run once per process. Each join emits an `inflight:reuse` event, so the collapse is something you can graph.
+- **The map is bounded.** `inflight.maxEntries` defaults to 1,024 (10,000 with `setupCache`). Past the cap the call still runs, without dedupe, and emits `inflight:bypass`. `inflight.maxWaiters` caps followers at 10,000 and throws `InflightOverloadError` past that.
+- **Entries expire.** An in-flight entry stays joinable for `inflight.ttlMs`, derived from the loader timeout: 10,050 ms without locking and 20,100 ms with Redis locking. Settled entries are removed immediately.
+- **The loader gets a signal.** It aborts on the loader timeout (10 seconds by default) or when a lease is lost, so pass it to your I/O, as the example does.
+- **Errors are shared and not cached.** In a check against the built package, five callers sharing one failing load all received the same error object, and the next call started a new load. A loader that throws is never recorded as a miss.
+- **Across servers, a Redis lease.** With Redis L2, a per-key lease lets one server load while the others wait. An event bus wakes them when the load finishes. Tune it with `distributedLock`.
+
+In the benchmark, 1,000,000 concurrent `getOrSet` calls for one missing key in one process ran the loader once, and all callers had the value in 293.8 ms (the loader stands in for a 25 ms query, and `inflight.maxWaiters` was raised for the run). With 10 processes sharing Redis, 100,000 callers each, it was still one loader call. In the fleet run, 1,200 concurrent callers on 6 servers asked for 20 cold keys and the origin ran 20 loads, one per key.
+
+See [prevent stampedes](/docs/guides/stampede-protection) for the defaults and lease settings, the [API reference](/docs/reference/api#getorset) for `getOrSet`, and [failure handling](/docs/guides/failure-handling) for what waiters get when the load fails. `getOrSetMany` batches the misses of many keys into one loader call, but it takes no cross-server lease.
+
+Next lesson: [Stale-while-revalidate](/docs/learn/stale-while-revalidate).
+
+## Further reading
+
+- [Go singleflight](https://pkg.go.dev/golang.org/x/sync/singleflight): a duplicate function call suppression mechanism, the Go name for request coalescing.
+- [Nishtala et al., Scaling Memcache at Facebook, NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala): leases bound to a key, a token handed out once per 10 seconds, and the measured drop from 17K to 1.3K queries per second.
+- [Cloudflare, Sometimes I cache](https://blog.cloudflare.com/sometimes-i-cache/): a cache lock called request collapsing, its latency and fallibility costs, and a lock-free probabilistic alternative.
+- [DataLoader](https://github.com/graphql/dataloader): batching of loads made in one tick of the event loop, with a cache meant for a single request.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): request coalescing as a fix for empty-cache and thundering-herd problems, with only one pending request out for an uncached resource.
+- [groupcache](https://github.com/golang/groupcache): coordinates cache fills so that only one load in one process of a replicated set populates the cache.

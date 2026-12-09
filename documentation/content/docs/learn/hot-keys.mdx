@@ -1,0 +1,236 @@
+---
+title: "Hot keys"
+description: "A hot key sends a big share of traffic to one Redis shard. Find hot keys with redis-cli --hotkeys, then fix them with a local L1, key splits or read replicas."
+icon: "flame"
+seoTitle: "Hot keys in Redis: how to find and fix them"
+faq:
+  - q: "What is a hot key in Redis?"
+    a: "A hot key is a single key that receives a disproportionate share of requests. In a Redis cluster every request for it goes to the one shard that owns the key, so that shard becomes a bottleneck while the other shards sit idle. Adding nodes does not help, because the key still lives on one."
+  - q: "How do I find hot keys in Redis?"
+    a: "Set maxmemory-policy to an LFU policy and run redis-cli --hotkeys, which samples the keyspace for the most accessed keys. You can also run MONITOR for a short time, though it costs throughput, or count reads in your own code. A sampled counter per process is the cheapest option."
+  - q: "How does a local cache fix hot keys?"
+    a: "A small in-process cache with a short TTL answers repeat reads from memory, so they never reach Redis. Each server then asks Redis for the key about once per TTL, not once per request. The price is that a server can serve a value up to one TTL old, unless an invalidation clears it."
+  - q: "What is the difference between a hot key and a big key?"
+    a: "A hot key is defined by traffic: too many requests for one key. A big key is defined by size: a huge value, or a collection with a very large number of elements. They need different fixes, and one key can be both. redis-cli has separate scans for them, --hotkeys and --bigkeys."
+  - q: "How do you handle a hot key in a system design interview?"
+    a: "Name the problem as one key saturating one shard. Then give layers of fixes: cache it in each application server with a short TTL, split it into several copies with suffixed names, add read replicas, and protect the moment it expires with request coalescing or early refresh. State the staleness each fix adds."
+---
+
+A **hot key** is one cache key that gets a disproportionate share of traffic, so the single Redis shard that owns it saturates while the rest of the cluster sits idle. Find it with `redis-cli --hotkeys`. Fix it with an in-process L1 cache, split copies of the key, read replicas, and protection for the moment it expires.
+
+**Level:** ten to a hundred · **You need:** [Distributed cache system design](/docs/learn/distributed-cache-system-design) and [In-memory vs distributed cache](/docs/learn/in-memory-vs-distributed-cache)
+
+Sharding spreads keys across servers. It cannot spread one key. If a single key is read far more than the rest, adding nodes does nothing for it.
+
+## What is a hot key?
+
+Redis Cluster decides where a key lives from its name: the key space is split into 16,384 hash slots, and a key's slot is `CRC16(key) mod 16384`. Redis's own anti-patterns guide describes the consequence: if you have a cluster of 99 nodes and one key gets a million requests a second, all million go to a single node, not spread across the other 98.
+
+Meta's memcache paper describes the same hazard, and gives a number. A single key can account for 20% of a server's requests, so whichever server becomes responsible for that key might become overloaded.
+
+Typical hot keys:
+
+- the front page, a pricing table or a feature flag document, read by every request
+- a celebrity profile or a trending post, read far more than any other
+- a global counter or config blob that every server polls
+- a key that was cheap and cold until a campaign or a news event
+
+## Why does a hot key hurt when the cluster has spare capacity?
+
+Two limits sit on one machine.
+
+- **The command rate.** The anti-patterns guide describes a single-threaded Redis process that can be overwhelmed. Every request for the hot key is queued behind the others on that one process.
+- **The network.** Bandwidth is rate times size. For example, 20,000 reads a second of a 100 KB value is about 2 GB a second leaving one server, whatever the cluster's total capacity.
+
+A cluster of 99 idle nodes does not change either number.
+
+## How do you find hot keys?
+
+Three ways, from cheapest to most expensive.
+
+**Count in your own code.** Sample reads and keep a small map of counts. It costs almost nothing and works with any store.
+
+```ts title="hot-key-counter.ts"
+const SAMPLE = 100 // count about 1 read in 100
+const MAX_KEYS = 10_000 // bound the map so a scan of distinct keys cannot grow it
+const counts = new Map<string, number>()
+
+export function recordRead(key: string): void {
+  if (Math.random() * SAMPLE >= 1) return
+  if (!counts.has(key) && counts.size >= MAX_KEYS) return
+  counts.set(key, (counts.get(key) ?? 0) + 1)
+}
+
+export function topKeys(n = 10): [string, number][] {
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([key, hits]): [string, number] => [key, hits * SAMPLE]) // estimated reads
+}
+
+setInterval(() => {
+  console.log(JSON.stringify(topKeys()))
+  counts.clear()
+}, 60_000).unref()
+```
+
+Log the result. Do not use a key as a metric label: keys are unbounded, and that is a way to overload a metrics backend.
+
+**Ask Redis.** `redis-cli --hotkeys` samples the keyspace for the most accessed keys. Its usage text says it only works when `maxmemory-policy` is an LFU policy. The `-i` option, which waits between batches of the scan, applies to it as it does to `--bigkeys`.
+
+```bash
+redis-cli CONFIG SET maxmemory-policy allkeys-lfu
+redis-cli -i 0.1 --hotkeys
+```
+
+Switching the eviction policy changes what Redis keeps, so do it in a quiet period. See [cache eviction policies](/docs/learn/cache-eviction-policies).
+
+**Watch the traffic.** `MONITOR` streams every command Redis processes. Its documentation shows a single `MONITOR` client cutting throughput by more than 50% in a small benchmark, so run it for seconds, not minutes, and never as a standing monitor.
+
+## Fix 1: put a short-lived L1 in front
+
+The most effective fix is to stop sending the reads to Redis. Keep a small cache inside each application process, with a TTL of a second or a few seconds.
+
+```ts title="local-cache.ts"
+import { Redis } from 'ioredis'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const LOCAL_TTL_MS = 1_000
+const MAX_LOCAL = 1_000
+
+type Local = { value: string; expiresAt: number }
+const local = new Map<string, Local>()
+
+export async function readHot(key: string): Promise<string | null> {
+  const hit = local.get(key)
+  if (hit && hit.expiresAt > Date.now()) return hit.value
+
+  const value = await redis.get(key)
+  if (value !== null) {
+    if (local.size >= MAX_LOCAL) local.delete(local.keys().next().value as string)
+    local.set(key, { value, expiresAt: Date.now() + LOCAL_TTL_MS })
+  }
+  return value
+}
+```
+
+The arithmetic is what makes it work. If every server refills a key once per TTL, Redis sees about servers divided by TTL reads for it, however many requests arrive. With 50 servers and a 1 second TTL that is about 50 reads a second, against 20,000 without the local layer.
+
+Redis's client-side caching reference makes the same case in general terms: reading from application memory is orders of magnitude faster than a network call, a small share of the data is accessed often, and the database receives fewer queries.
+
+The price is staleness. A server can return a value up to one TTL old. A one second TTL on a product page is usually fine, and on an account balance it is not. You can shorten that window by sending invalidations to every server, which Redis supports with client tracking and you can do yourself over Pub/Sub. See [cache invalidation with Pub/Sub](/docs/learn/cache-invalidation-pub-sub).
+
+When the local entry expires, every request on that server misses at once. Share one in-flight Redis read per key, as in [request coalescing](/docs/learn/request-coalescing).
+
+## Fix 2: split the key into several copies
+
+If a hot value is read often and changes rarely, store it under several names and read a random one. The Redis anti-patterns guide recommends this: write the data to multiple keys that live on different shards, so the same data can be read more.
+
+```ts title="split-key.ts"
+import { Redis } from 'ioredis'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const COPIES = 8
+
+const copyName = (key: string, copy: number) => `${key}#${copy}`
+
+export async function writeSplit(key: string, value: string, ttlSeconds: number): Promise<void> {
+  await Promise.all(
+    Array.from({ length: COPIES }, (_, copy) => redis.set(copyName(key, copy), value, 'EX', ttlSeconds)),
+  )
+}
+
+export function readSplit(key: string): Promise<string | null> {
+  return redis.get(copyName(key, Math.floor(Math.random() * COPIES)))
+}
+
+export async function deleteSplit(key: string): Promise<void> {
+  await Promise.all(Array.from({ length: COPIES }, (_, copy) => redis.del(copyName(key, copy))))
+}
+```
+
+With 8 copies, a key read 20,000 times a second becomes 2,500 reads a second on each copy. Do not put the shared name in a hash tag (`{...}`) in Redis Cluster. Only the text between the braces is hashed, so every copy would land in one slot again.
+
+The costs: every write and invalidation touches all copies, and for a moment during a write the copies disagree. Memory grows by the number of copies. Use this for the few keys that earn it.
+
+## Fix 3: add read replicas
+
+Replicas add read capacity. Meta's memcache paper describes replication within a pool for a category of keys when the application routinely fetches many keys together, the whole data set fits on one or two servers, and the request rate is much higher than one server can handle. Clients choose a replica, which cuts the load per server. The paper notes the cost: invalidations must be delivered to all replicas to keep them consistent.
+
+ElastiCache's documentation also notes that reading from replicas instead of the primary can significantly improve performance for its serverless caches. A replica does not shrink the hot key, it divides the reads among more machines. Combine it with a local L1 for the hottest keys.
+
+## Fix 4: stop the stampede when the hot key expires
+
+A hot key is also the worst key to lose. When it expires, every request that arrives before the first reload finishes misses. At 20,000 reads a second and a 100 ms query, about 2,000 loads start at once, from a key you chose to cache because the database could not take its traffic.
+
+Two fixes remove that moment. [Request coalescing](/docs/learn/request-coalescing) lets one caller load while the others wait. [Refresh-ahead caching](/docs/learn/refresh-ahead-caching) reloads the key in the background before it expires, so no request ever sees a miss. See also [cache stampede and the thundering herd](/docs/learn/cache-stampede).
+
+## How is a hot key different from a big key?
+
+They are often mixed up because both slow one shard.
+
+| | Hot key | Big key |
+| --- | --- | --- |
+| Defined by | Traffic: too many requests | Size: a huge value or a huge collection |
+| Hurts through | Command rate and bandwidth on one shard | Memory, slow commands and large transfers |
+| Found with | `redis-cli --hotkeys`, counters | `redis-cli --bigkeys`, `--memkeys` |
+| Fixed by | L1, copies, replicas | Splitting the value, smaller encodings, paging |
+
+A big key that is also hot is the worst case: the large value crosses the network on every request.
+
+## Which fix should you use?
+
+| Fix | Staleness | Cost to write | Complexity | What it does |
+| --- | --- | --- | --- | --- |
+| Local L1 with a short TTL | Up to the local TTL | None | Low | Keeps most reads off Redis |
+| Copies of the key | Short, during a write | One write per copy | Medium | Spreads reads over shards |
+| Read replicas | Depends on how fast writes reach them | Every write reaches every replica | Medium | Spreads reads over machines |
+| Coalescing and early refresh | None | None | Low | Protects the moment of expiry |
+
+Start with the local L1 and coalescing. They are the cheapest, and together they handle most hot keys. Reach for copies or replicas when one value must be fresh everywhere and still read very often.
+
+## The same idea with getOrSet
+
+A local L1 in front of Redis is how lazy-layers-cache is built. `getOrSet` checks L1 first, then Redis L2, then your loader, and writes the result to both.
+
+```ts title="cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+import { db, type Product } from './db.ts'
+
+export const cache = await setupCache<string, Product>({
+  namespace: 'catalog',
+  redis: { required: true },
+  levels: {
+    L1: { maxEntries: 10_000, ttlMs: 10_000, valueMode: 'reference' }, // treat values as read-only
+  },
+})
+
+export function getProduct(id: string): Promise<Product | undefined> {
+  return cache.getOrSet(`product:${id}`, (context) => db.products.find(id, { signal: context?.signal }), {
+    earlyRefresh: 0.8, // reload in the background after 80% of the lifetime
+  })
+}
+```
+
+How it helps a hot key:
+
+- **An L1 hit does not touch Redis.** In a check with a counting L2 store, 10,000 reads of a warm key made one L2 read, the fill, and no more.
+- **L1 is short by default under `setupCache`.** Its TTL is 10 seconds, so a key read constantly on every server costs Redis about one read per server per 10 seconds. L2 keeps a longer TTL.
+- **One load warms every server.** With an event bus, the value a `getOrSet` loader produces is published, and every other server writes it into its own L1. Values over 32 KiB (the `setupCache` ceiling) and values stored with `tags` are not broadcast. Peers read them from L2.
+- **Invalidation reaches the servers.** A `delete` or `invalidate` is published, so the local copy does not wait for its TTL.
+- **Concurrent misses share one load.** Callers in a process share one in-flight promise, and Redis L2 adds a lease across servers. `earlyRefresh` avoids the miss for a key that is read steadily. See [stale-while-revalidate and early refresh](/docs/guides/batches-and-freshness).
+- **Hits are fast.** In the benchmark a warm `getOrSet` hit took 187 ns in reference mode and 1,504 ns in encoded mode, both with LRU. Reference mode returns the stored object, so callers must not change it. Redis round trips over a real network are not timed in that benchmark.
+
+Pick the L1 TTL as the staleness you can accept for the hottest key. See [L1/L2 cache system design](/docs/concepts/layers) for sizing, [stampede protection](/docs/guides/stampede-protection) for the herd, and [multi-level cache](/docs/learn/multi-level-cache) for the general pattern.
+
+Next lesson: [Multi-level cache](/docs/learn/multi-level-cache).
+
+## Further reading
+
+- [Redis, Anti-patterns every developer should avoid](https://redis.io/learn/howtos/antipatterns): a hot key sends all requests to one node, with redis-cli --hotkeys and writing data to multiple keys on different shards as the remedy.
+- [Redis cluster specification](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/): 16,384 hash slots, the CRC16 of the key, and hash tags that make keys share a slot.
+- [Redis CLI](https://redis.io/docs/latest/develop/tools/cli/): --hotkeys, --bigkeys and --memkeys, with the LFU requirement for --hotkeys.
+- [Redis, MONITOR](https://redis.io/docs/latest/commands/monitor/): streams every command, and the page shows its cost in throughput.
+- [Redis, client-side caching reference](https://redis.io/docs/latest/develop/reference/client-side-caching/): keeping popular replies in application memory and invalidating them from the server.
+- [Nishtala et al., Scaling Memcache at Facebook, NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala): a single key accounting for 20% of a server's requests, and replication within a pool.
+- [AWS ElastiCache, caching strategies for Memcached](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html): reading from replicas instead of the primary, and lazy loading.

@@ -1,0 +1,227 @@
+---
+title: "Multi-level caching (L1 and L2)"
+description: "A multi-level cache puts an in-memory L1 in each process in front of a shared L2 like Redis. How reads, writes and invalidation flow, sizing, and the pitfalls."
+icon: "layers"
+seoTitle: "Multi-level cache: L1 memory, L2 Redis, near cache"
+faq:
+  - q: "What is a near cache?"
+    a: "A near cache is a small local copy of data that lives in the application process, in front of a larger shared cache or data grid. Hazelcast uses the term and describes it as keeping copies of distributed data in local memory for fast access. It is the same idea as an L1 in a two-level cache."
+  - q: "What is the difference between L1 and L2 cache in an application?"
+    a: "L1 is a cache inside each application process: fastest, private, lost on restart. L2 is a shared cache, such as Redis, that every instance reads over the network and that survives restarts. A read checks L1, then L2, then the origin, and fills the nearer layers on the way back."
+  - q: "How do you invalidate a local cache when Redis changes?"
+    a: "Publish a message when a key changes and have every instance subscribe to it. On receiving the message, each instance deletes its own L1 copy. Redis Pub/Sub can carry it, and Redis also offers server-assisted client-side caching. Keep a short L1 TTL as a backstop for messages that never arrive."
+  - q: "Should L1 have a shorter TTL than L2?"
+    a: "Yes. L1 is a private copy that can go stale between invalidation messages, so a short L1 TTL bounds how wrong it can be, while L2 holds the longer-lived shared copy. A value promoted from L2 into L1 should also never outlive its remaining L2 lifetime."
+  - q: "Is a two-level cache worth the complexity?"
+    a: "It pays when the same keys are read many times per instance and a network hop per read is the cost you want to remove. It is not worth it when every read must see the latest write, when reads are rarely repeated, or when you run one process, where a single in-memory layer is enough."
+---
+
+A **multi-level cache** puts a small in-process cache, called L1, in front of a larger shared cache, called L2, such as Redis. A read checks L1, then L2, then the origin, and copies the value into the nearer layers on its way back. A write updates the shared layer and tells every instance to drop its own L1 copy.
+
+**Level:** ten to a hundred · **You need:** [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache) and [Cache invalidation](/docs/learn/cache-invalidation)
+
+You may also see it called a two-level cache, a hybrid cache, a tiered cache, or an L1/L2 cache. A local copy in front of a distributed store is sometimes called a **near cache**. This lesson builds one in plain TypeScript, shows what breaks, and ends with how `getOrSet` does it.
+
+## What is a multi-level cache?
+
+It is the same data held in more than one place, ordered by distance from the code that reads it. The nearest layer is the fastest and smallest. The farthest is the slowest and the biggest, and it is the one every instance shares.
+
+| Layer | Where it lives | Shared? | Survives a restart? | Typical size |
+| --- | --- | --- | --- | --- |
+| L1 | The process heap | No, one per process | No | Thousands of entries |
+| L2 | Redis, or another shared store | Yes, one for the fleet | Yes | Much larger |
+| Origin | The database or API | Yes | Yes | Everything |
+
+Two layers is the common case. Some systems add a third, for example a regional cache in front of a global one, and the same rules apply to each step.
+
+## Why put a local cache in front of Redis?
+
+A read from Redis is fast, but it is not free. Each one is a network round trip: the "Latency Numbers Every Programmer Should Know" table puts a round trip inside one datacenter at about 500 microseconds, against about 100 nanoseconds for a main memory reference. Redis's own client-side caching reference gives the same two reasons for keeping data in application memory: the data is available with a very small latency, and the database receives fewer queries.
+
+For a key that one instance reads hundreds of times a second, L1 removes almost all of those round trips. It also protects Redis. Only the first read per instance per L1 TTL reaches it. That is how a hot key is kept from hammering a single Redis node.
+
+## How does a read flow through L1 and L2?
+
+```mermaid
+flowchart TB
+  R["read(key)"] --> L1{"L1 memory"}
+  L1 -->|"hit"| OUT["Return the value"]
+  L1 -->|"miss"| L2{"L2 Redis"}
+  L2 -->|"hit"| P["Copy into L1"] --> OUT
+  L2 -->|"miss"| O["Load from the origin"]
+  O --> W["Write L2, then L1"] --> OUT
+```
+
+Copying a value from L2 into L1 is called **promotion**. Here is the whole idea in plain TypeScript with `ioredis`:
+
+```ts title="two-level-cache.ts"
+import { Redis } from 'ioredis'
+
+type Entry = { value: unknown; expiresAt: number }
+
+export class TwoLevelCache {
+  private readonly l1 = new Map<string, Entry>()
+
+  constructor(
+    private readonly redis: Redis,
+    private readonly l1TtlMs = 10_000, // short: a private copy can go stale
+    private readonly l2TtlMs = 300_000, // long: the shared copy
+    private readonly maxEntries = 1_000,
+  ) {}
+
+  async get<V>(key: string, load: () => Promise<V>): Promise<V> {
+    const local = this.l1.get(key)
+    if (local && local.expiresAt > Date.now()) return local.value as V // L1 hit
+
+    const raw = await this.redis.get(key) // L1 miss: ask L2
+    if (raw !== null) {
+      const value = JSON.parse(raw) as V
+      this.remember(key, value) // promote into L1
+      return value
+    }
+
+    const value = await load() // both missed: go to the origin
+    await this.redis.set(key, JSON.stringify(value), 'PX', this.l2TtlMs)
+    this.remember(key, value)
+    return value
+  }
+
+  private remember(key: string, value: unknown): void {
+    this.l1.delete(key)
+    this.l1.set(key, { value, expiresAt: Date.now() + this.l1TtlMs })
+    if (this.l1.size > this.maxEntries) {
+      const oldest = this.l1.keys().next().value
+      if (oldest !== undefined) this.l1.delete(oldest)
+    }
+  }
+}
+```
+
+A real implementation also caps the promoted TTL at what is left of the L2 TTL, so L1 never outlives the shared copy. This version leaves that out to stay short.
+
+## What happens on a write?
+
+The origin is the source of truth, so a write goes there first. After it commits, you remove the cached copies: L2, the writing instance's L1, and, through a message, every other instance's L1.
+
+```ts title="two-level-invalidate.ts"
+import { Redis } from 'ioredis'
+
+const CHANNEL = 'cache:invalidate'
+
+// Called after the database write has committed.
+export async function invalidate(redis: Redis, l1: Map<string, unknown>, key: string): Promise<void> {
+  l1.delete(key) // this instance's copy
+  await redis.del(key) // the shared copy
+  await redis.publish(CHANNEL, key) // tell every other instance
+}
+
+// Run once per instance, on a connection used only for subscribing.
+export async function listen(subscriber: Redis, l1: Map<string, unknown>): Promise<void> {
+  await subscriber.subscribe(CHANNEL)
+  subscriber.on('message', (channel, key) => {
+    if (channel === CHANNEL) l1.delete(key)
+  })
+}
+```
+
+Deleting is safer than updating for the same reason as in [cache-aside](/docs/learn/cache-aside-pattern): two concurrent writes can reach the database in one order and the cache in the other, while a delete always leaves the next read to load the committed row.
+
+## How do you keep every L1 in sync?
+
+An L1 is a private copy, so something has to tell it that the original changed. There are three tools, and strong systems use more than one.
+
+1. **A short L1 TTL.** The cheapest tool, and the backstop for everything else. An L1 entry is wrong for at most its TTL.
+2. **A message on every change.** The code above uses Redis Pub/Sub. Any bus works, including NATS, RabbitMQ and a database change feed. See [cache invalidation with Pub/Sub](/docs/learn/cache-invalidation-pub-sub) for the details.
+3. **Server-assisted client-side caching.** Redis 6 and later can track which keys a client has read and send it an invalidation message when one changes. Its documentation describes a default mode, where the server remembers keys per client, and a broadcasting mode, where clients subscribe to key prefixes and the server remembers nothing. Redis notes that the Pub/Sub approach can be tricky and costly in bandwidth because messages go to every client.
+
+Whichever you pick, the hand-written version has three traps that the Redis documentation also warns about:
+
+- **A message that never arrives.** If the connection drops, the instance can keep stale data. Redis's guidance is to flush the local cache when the invalidation connection is lost.
+- **A read racing an invalidation.** A slow read can finish after the delete message and put the old value back. Redis suggests marking the key as "caching in progress" so a message in between cancels the store.
+- **Your own write echoing back.** Redis has a NOLOOP option because a client that caches its own writes locally would otherwise receive an invalidation for them and evict what it just stored.
+
+## How do you size L1 and set its TTL?
+
+Keep L1 small and short-lived, and L2 large and long-lived.
+
+- **L1 TTL.** It is your staleness bound for instances that were not the writer. Start at seconds, not minutes. A shorter L1 TTL means more reads reach L2, and a longer one means more staleness when a message is missed.
+- **L2 TTL.** Set by how long the data stays correct without an invalidation. It can be much longer, because L2 is invalidated directly.
+- **Entry and byte limits.** An L1 sized by entry count alone can hold far more memory than you planned if values vary in size. Limit bytes too, and leave room for the rest of the process.
+- **A promoted value should not outlive L2.** An L1 copy should expire no later than the L2 copy it came from.
+
+## What if L2 is down?
+
+Treat the shared layer as optional. If a Redis read fails, count it as a miss and go to the origin, and stop calling a failing Redis for a while with a circuit breaker, so a dead dependency does not queue up your requests. An L1 that still holds the value keeps answering during the outage. This is the "fail open" rule from [resilience](/docs/concepts/resilience): a cache problem should slow a request, not fail it.
+
+## Near cache, HybridCache, FusionCache, bentocache: the same idea by other names
+
+| Name | Ecosystem | L1 | L2 | How copies stay in sync |
+| --- | --- | --- | --- | --- |
+| Near cache | Hazelcast | Local memory | The distributed map | Asynchronous invalidation, eventually consistent; invalidation events can be lost |
+| `HybridCache` | .NET | `MemoryCache` (primary) | `IDistributedCache` (secondary) | Removal by key or tag reaches this server and the secondary store, but not other servers' memory |
+| FusionCache | .NET | Memory (L1) | Any `IDistributedCache` (L2) | An optional backplane, for realtime sync between nodes |
+| bentocache | Node.js | In-memory LRU | Redis, Upstash, databases | A bus such as Redis or RabbitMQ synchronizes local caches |
+| Client-side caching | Redis | The client's memory | Redis | Tracking or broadcasting invalidation messages from the server |
+| lazy-layers-cache | Node.js | Bounded in-process store | Redis, Cloudflare KV, Durable Objects | An event bus: Redis, RabbitMQ, NATS, Durable Objects or MongoDB |
+
+Two details from the Microsoft documentation are worth knowing even if you never use .NET. A `HybridCache` instance makes concurrent callers for one key share a single factory call, but that coordination does not extend to other `HybridCache` instances, even when they share the same secondary cache. And removing an entry by key or tag clears it on the current server and in the secondary store, but not in the in-memory caches of other servers. Both are the problems this lesson builds toward: one load per fleet needs a lease, and peer L1s need a bus.
+
+## When is a two-level cache a bad idea?
+
+- **Every read must see the latest write.** L1 is a copy, and a copy is stale for some time. If that time cannot be zero, read the shared layer or the origin every time, or accept the cost of invalidation messages and still keep a gap.
+- **Reads are rarely repeated.** If most keys are read once per instance, L1 holds entries that are never used again and costs memory and CPU for nothing.
+- **You run one process.** A second layer adds nothing to a single in-memory cache.
+- **Values are huge or unique per user.** L1 fills with data that no other request wants.
+
+## The same idea with getOrSet
+
+lazy-layers-cache is a two-level cache by construction. `getOrSet` checks L1, then L2, then your loader, writes the result to both, and promotes an L2 hit into L1 with a TTL no longer than what is left on the L2 copy. `setupCache` with Redis wires L1, a Redis L2 and Redis Pub/Sub together.
+
+```ts title="cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export type Product = { id: string; name: string; priceCents: number }
+
+export const cache = await setupCache<string, Product>({
+  namespace: 'catalog-api',
+  redis: { required: true }, // Redis L2 and the Pub/Sub bus, from REDIS_URL
+  ttlMs: 300_000, // L2 lives 5 minutes
+  levels: { L1: { maxEntries: 10_000, ttlMs: 10_000 } }, // L1 is small and short
+})
+```
+
+```ts title="products.ts"
+import { cache, type Product } from './cache.ts'
+import { db } from './db.ts'
+
+export function getProduct(id: string): Promise<Product | undefined> {
+  return cache.getOrSet(`product:${id}`, () => db.products.find(id))
+}
+
+export async function renameProduct(id: string, name: string): Promise<void> {
+  await db.products.update(id, { name }) // commit first
+  await cache.invalidate(`product:${id}`) // then L1 here, L2, and L1 on every server
+}
+```
+
+What that gives you, compared with the hand-written class above:
+
+- **Bounded L1.** `maxEntries` counts entries, and a byte budget, `maxMemory`, defaults to 20% of the host or container memory. `setupCache` gives L1 a 10 second TTL if you do not set one.
+- **Invalidation on the bus.** `invalidate` removes the key from L1, L2 and in-flight loads, and publishes an event so peers drop their L1 copy. Single-key events carry a per-key generation, so a late older event cannot bring back a deleted value.
+- **One load per key for the fleet.** Callers in one process share one loader call, and a Redis lease lets one server load while the others wait.
+- **L2 is optional.** An L2 error is treated as a miss and the loader runs. After three consecutive failures a circuit breaker skips Redis, then probes again after one second, doubling the wait up to thirty seconds.
+
+Measured, not promised. In the one-million-request API run for 8.0.0 in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#one-million-api-requests) (one process, Redis 7 in Docker capped at 1 CPU, a simulated database, user IDs on a Zipf curve), reads were answered from L1 726,388 times, from Redis L2 104,384 times, by joining a load already in flight 70,683 times, and by the database 88,363 times. In the 9.0.0 fleet run, 1,200 concurrent callers on 6 servers asked for 20 cold keys and the origin ran 20 loads. Both runs are on one machine with a simulated database, so they describe the cache, not your network or your queries.
+
+If two levels are not enough, `createCache({ layers })` builds the cache from any number of ordered layers: a hot and a warm memory tier, Redis, Cloudflare KV or a store of your own. See [multi-tier layers](/docs/concepts/multi-tier), and [L1/L2 cache system design](/docs/concepts/layers) for sizing and TTLs. How it compares with other Node.js libraries is on the [comparison](/docs/comparison) page.
+
+Next lesson: [Cache invalidation with Pub/Sub](/docs/learn/cache-invalidation-pub-sub).
+
+## Further reading
+
+- [Microsoft Learn, HybridCache library in ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/performance/caching/hybrid): a primary in-process cache plus a secondary distributed cache, with stampede protection per instance.
+- [FusionCache](https://github.com/ZiggyCreatures/FusionCache): a .NET cache that works as a memory cache or an L1 plus L2 cache, with an optional backplane.
+- [Redis, Client-side caching reference](https://redis.io/docs/latest/develop/reference/client-side-caching/): tracking and broadcasting modes, and the race conditions to avoid.
+- [BentoCache](https://github.com/Julien-R44/bentocache): a Node.js cache with an in-memory first level, a distributed second level and a bus to synchronize instances.
+- [Hazelcast, Near Cache](https://docs.hazelcast.com/hazelcast/5.4/cluster-performance/near-cache): local copies of distributed data, with eventually consistent invalidation.
+- ["Latency Numbers Every Programmer Should Know"](https://gist.github.com/jboner/2841832): the approximate figures for a memory reference and a datacenter round trip.
