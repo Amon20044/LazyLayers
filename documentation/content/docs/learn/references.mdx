@@ -15,28 +15,31 @@ Papers and standards, with authors, title, venue and year.
 
 - **Nishtala, Fugal, Grimm, Kwiatkowski, Lee, Li, McElroy, Paleczny, Peek, Saab, Stafford, Tung and Venkataramani. "Scaling Memcache at Facebook." NSDI 2013.** [Paper page](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala) · [PDF](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf) · [Meta post](https://engineering.fb.com/2013/04/15/core-infra/scaling-memcache-at-facebook/)
   Describes memcache as a demand-filled look-aside cache and introduces leases against stale sets and thundering herds.
-  *Used in:* [The cache-aside pattern](/docs/learn/cache-aside-pattern), [Cache invalidation](/docs/learn/cache-invalidation), [Redis cache in Node.js](/docs/learn/redis-cache-nodejs), [Database caching with PostgreSQL](/docs/learn/database-caching-postgres), [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [The cache-aside pattern](/docs/learn/cache-aside-pattern), [Cache invalidation](/docs/learn/cache-invalidation), [Redis cache in Node.js](/docs/learn/redis-cache-nodejs), [Database caching with PostgreSQL](/docs/learn/database-caching-postgres), [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Request coalescing (singleflight)](/docs/learn/request-coalescing), [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back), [Cache consistency with a database](/docs/learn/cache-consistency), [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub), [Hot keys](/docs/learn/hot-keys), [Caching interview questions](/docs/learn/caching-interview-questions), [Cache warming](/docs/learn/cache-warming)
 - **Yang, Yue and Rashmi. "A large scale analysis of hundreds of in-memory cache clusters at Twitter." OSDI 2020.** [Paper page](https://www.usenix.org/conference/osdi20/presentation/yang) · [PDF](https://www.usenix.org/system/files/osdi20-yang.pdf)
   Analyzes traces from 153 Twemcache clusters and reports on write-heavy workloads, TTLs, popularity skew and FIFO against LRU.
-  *Used in:* [Caching strategies](/docs/learn/caching-strategies), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Caching strategies](/docs/learn/caching-strategies), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Cache eviction policies compared](/docs/learn/cache-eviction-policies)
 - **Yang, Zhang, Qiu, Yue and Rashmi. "FIFO queues are all you need for cache eviction." SOSP 2023.** [Paper](https://jasony.me/publication/sosp23-s3fifo.pdf) · [s3fifo.com](https://s3fifo.com/)
   Presents S3-FIFO, an eviction algorithm built from three static FIFO queues in which a hit only bumps a small counter and takes no lock.
-  *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache)
+  *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache), [Cache eviction policies compared](/docs/learn/cache-eviction-policies)
 - **Zhang, Yang, Yue, Vigfusson and Rashmi. "SIEVE is Simpler than LRU: an Efficient Turn-Key Eviction Algorithm for Web Caches." NSDI 2024.** [Paper page](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo) · [Project site](https://cachemon.github.io/SIEVE-website/)
   Presents SIEVE, an eviction algorithm with one queue, one pointer and one bit per object, where a hit only sets a bit.
-  *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache)
+  *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache), [Cache eviction policies compared](/docs/learn/cache-eviction-policies)
 - **Vattani, Chierichetti and Lowenstein. "Optimal Probabilistic Cache Stampede Prevention." Proceedings of the VLDB Endowment 8(8), VLDB 2015.** [PDF](https://www.vldb.org/pvldb/vol8/p886-vattani.pdf)
   Gives optimal algorithms for probabilistic early expiration, where a request randomly asks for a regeneration before the item expires.
-  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Refresh-ahead caching](/docs/learn/refresh-ahead-caching)
 - **Einziger, Friedman and Manes. "TinyLFU: A Highly Efficient Cache Admission Policy." arXiv, 2015.** [arXiv](https://arxiv.org/abs/1512.00727)
   Proposes admitting a new item only when recent access history says it is worth more than the eviction candidate, and presents the W-TinyLFU policy.
-  *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache)
+  *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache), [Cache eviction policies compared](/docs/learn/cache-eviction-policies)
 - **Karger, Lehman, Leighton, Panigrahy, Levine and Lewin. "Consistent Hashing and Random Trees: Distributed Caching Protocols for Relieving Hot Spots on the World Wide Web." STOC 1997.** [PDF](https://www.cs.princeton.edu/courses/archive/fall09/cos518/papers/chash.pdf)
   Introduces consistent hashing, a hash function that changes minimally as its range changes, for caching protocols that relieve hot spots.
-  *Used in:* [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Caching interview questions](/docs/learn/caching-interview-questions)
 - **Nottingham. "RFC 5861: HTTP Cache-Control Extensions for Stale Content." May 2010.** [RFC](https://www.rfc-editor.org/rfc/rfc5861)
   Defines the stale-while-revalidate and stale-if-error Cache-Control extensions, which allow a cache to use a stale response.
-  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Stale-while-revalidate](/docs/learn/stale-while-revalidate)
+- **Andrews. "RFC 2308: Negative Caching of DNS Queries (DNS NCACHE)." March 1998.** [RFC](https://www.rfc-editor.org/rfc/rfc2308)
+  Defines negative caching for DNS: NXDOMAIN and NODATA, the SOA minimum as the negative TTL, and a five minute limit for server failures.
+  *Used in:* [Negative caching](/docs/learn/negative-caching)
 
 ## Engineering blogs and production systems
 
@@ -56,10 +59,10 @@ What companies wrote about their own systems. A blog post describes one company'
   *Used in:* [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
 - **Cloudflare, "Sometimes I cache: implementing lock-free probabilistic caching".** [Post](https://blog.cloudflare.com/sometimes-i-cache/)
   Compares a cache lock with a probabilistic die-roll revalidation and relates it to the VLDB 2015 paper.
-  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
-- **AWS Builders' Library, "Caching challenges and strategies".** [Article](https://aws.amazon.com/builders-library/caching-challenges-and-strategies/)
+  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Request coalescing (singleflight)](/docs/learn/request-coalescing), [Refresh-ahead caching](/docs/learn/refresh-ahead-caching)
+- **AWS Builders' Library, "Caching challenges and strategies".** [Article](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies)
   Covers local and external caches, inline and side caches, expiration, soft and hard TTLs, negative caching and request coalescing.
-  *Used in:* [Redis cache in Node.js](/docs/learn/redis-cache-nodejs), [Caching in Node.js](/docs/learn/nodejs-caching), [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Redis cache in Node.js](/docs/learn/redis-cache-nodejs), [Caching in Node.js](/docs/learn/nodejs-caching), [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache), [Caching without Redis](/docs/learn/cache-without-redis), [Request coalescing (singleflight)](/docs/learn/request-coalescing), [Caching in serverless functions](/docs/learn/serverless-caching), [Negative caching](/docs/learn/negative-caching), [Refresh-ahead caching](/docs/learn/refresh-ahead-caching), [Read-through cache](/docs/learn/read-through-cache), [Choosing a cache TTL](/docs/learn/cache-ttl), [Caching interview questions](/docs/learn/caching-interview-questions), [Cache warming](/docs/learn/cache-warming)
 - **Netflix EVCache.** [Repository](https://github.com/Netflix/EVCache)
   A memcached-based caching solution whose name stands for Ephemeral, Volatile, Cache.
   *Used in:* [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
@@ -72,6 +75,15 @@ What companies wrote about their own systems. A blog post describes one company'
 - **Shopify IdentityCache.** [Repository](https://github.com/Shopify/identity_cache)
   Read-through ActiveRecord caching on Memcached that expires objects from an `after_commit` hook.
   *Used in:* [Cache invalidation](/docs/learn/cache-invalidation), [Database caching with PostgreSQL](/docs/learn/database-caching-postgres), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+- **Redis, "Cache consistency strategies".** [Post](https://redis.io/blog/cache-consistency-strategies/)
+  Compares cache-aside, write-through and write-behind, and places write-behind with counters and analytics events.
+  *Used in:* [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back), [Cache consistency with a database](/docs/learn/cache-consistency), [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub), [Choosing a cache TTL](/docs/learn/cache-ttl)
+- **Alibaba Cloud, "Exploring cache data consistency".** [Post](https://www.alibabacloud.com/blog/exploring-cache-data-consistency_600308)
+  Shows how two writers can leave the cache stale when both the database and the cache are updated.
+  *Used in:* [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back), [Cache consistency with a database](/docs/learn/cache-consistency)
+- **Meta Engineering, "Cache made consistent" (2022).** [Post](https://engineering.fb.com/2022/06/08/core-infra/cache-made-consistent/)
+  Walks through the invalidation race with x=42 and x=43, the version-field idea and its eviction gap, and TAO's measured consistency.
+  *Used in:* [Cache consistency with a database](/docs/learn/cache-consistency)
 
 ## Libraries that solve the same problems
 
@@ -82,23 +94,36 @@ The README of each library is the source for these sentences. They show how othe
   *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache)
 - **FusionCache (.NET).** [Repository](https://github.com/ZiggyCreatures/FusionCache)
   A hybrid L1 and L2 cache whose README lists cache stampede protection, a fail-safe that reuses an expired entry as a fallback, and eager refresh before expiration.
-  *Used in:* [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Multi-level caching (L1 and L2)](/docs/learn/multi-level-cache)
 - **BentoCache (Node.js).** [Repository](https://github.com/Julien-R44/bentocache)
   A multi-tier cache for Node.js with an in-memory L1, a distributed L2, a bus that synchronizes instances, grace periods and stampede protection.
-  *Used in:* [Caching in Node.js](/docs/learn/nodejs-caching)
+  *Used in:* [Caching in Node.js](/docs/learn/nodejs-caching), [Multi-level caching (L1 and L2)](/docs/learn/multi-level-cache)
 - **groupcache (Go).** [Repository](https://github.com/golang/groupcache)
   Coordinates cache fills so that only one load in one process of a replicated set populates the cache, then shares the loaded value with all callers.
-  *Used in:* [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Distributed cache system design](/docs/learn/distributed-cache-system-design), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Request coalescing (singleflight)](/docs/learn/request-coalescing)
 - **singleflight (Go).** [Package](https://pkg.go.dev/golang.org/x/sync/singleflight)
   Provides a duplicate function call suppression mechanism, so only one execution is in flight for a given key at a time.
-  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Cache stampede and the thundering herd](/docs/learn/cache-stampede), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Request coalescing (singleflight)](/docs/learn/request-coalescing)
 - **lru-cache (Node.js).** [Repository](https://github.com/isaacs/node-lru-cache)
   A cache that deletes the least recently used items. Its README says it is not primarily a TTL cache and requires at least one of `max`, `ttl` or `maxSize`.
   *Used in:* [LRU cache and eviction policies](/docs/learn/lru-cache), [Caching in Node.js](/docs/learn/nodejs-caching)
+- **DataLoader (JavaScript).** [Repository](https://github.com/graphql/dataloader)
+  Batches loads made in one tick of the event loop, with a cache meant for a single request.
+  *Used in:* [Request coalescing (singleflight)](/docs/learn/request-coalescing)
+- **SWR (React).** [Page](https://vercel.com/oss/swr)
+  A React data-fetching library named after stale-while-revalidate.
+  *Used in:* [Stale-while-revalidate](/docs/learn/stale-while-revalidate)
+- **cache-manager (Node.js).** [Repository](https://github.com/jaredwray/cacheable/tree/main/packages/cache-manager)
+  Documents `wrap` with `refreshThreshold`, and warns about slow loaders.
+  *Used in:* [Refresh-ahead caching](/docs/learn/refresh-ahead-caching), [NestJS caching with Redis](/docs/learn/nestjs-caching)
+- **apicache (Node.js).** [Repository](https://github.com/kwhitley/apicache)
+  A response-cache middleware for Express, with its Redis option and key and group clearing.
+  *Used in:* [Cache API responses in Express](/docs/learn/express-api-caching)
 
 ## Documentation
-
 Vendor and project documentation for the commands and patterns the lessons use.
+
+### Redis
 
 - **Redis, SCAN.** [Docs](https://redis.io/docs/latest/commands/scan/)
   Iterates the keyspace incrementally, and a given element may be returned more than once.
@@ -111,22 +136,175 @@ Vendor and project documentation for the commands and patterns the lessons use.
   *Used in:* [Delete Redis keys by pattern](/docs/learn/redis-delete-keys-by-pattern)
 - **Redis, client-side caching reference.** [Docs](https://redis.io/docs/latest/develop/reference/client-side-caching/)
   Explains keeping replies in application memory and receiving invalidation messages from the server.
-  *Used in:* [Redis cache in Node.js](/docs/learn/redis-cache-nodejs), [Delete Redis keys by pattern](/docs/learn/redis-delete-keys-by-pattern), [Caching in Node.js](/docs/learn/nodejs-caching)
+  *Used in:* [Redis cache in Node.js](/docs/learn/redis-cache-nodejs), [Delete Redis keys by pattern](/docs/learn/redis-delete-keys-by-pattern), [Caching in Node.js](/docs/learn/nodejs-caching), [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache), [Multi-level caching (L1 and L2)](/docs/learn/multi-level-cache), [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub), [Hot keys](/docs/learn/hot-keys)
+- **Redis, Key eviction.** [Docs](https://redis.io/docs/latest/develop/reference/eviction/)
+  Documents the maxmemory policies, approximated LRU and the LFU counter with its decay settings.
+  *Used in:* [Cache eviction policies compared](/docs/learn/cache-eviction-policies), [Caching interview questions](/docs/learn/caching-interview-questions)
+- **Redis, Pub/Sub.** [Docs](https://redis.io/docs/latest/develop/pubsub/)
+  Documents at-most-once delivery, subscriber mode, and Streams as the option with stronger guarantees.
+  *Used in:* [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub)
+- **Redis, Bloom filter.** [Docs](https://redis.io/docs/latest/develop/data-types/probabilistic/bloom-filter/)
+  Documents BF.RESERVE, BF.ADD and BF.EXISTS, the error rate, and sizing in bits per item.
+  *Used in:* [Negative caching](/docs/learn/negative-caching)
+- **Redis, Anti-patterns every developer should avoid.** [Docs](https://redis.io/learn/howtos/antipatterns)
+  A hot key sends all requests to one node, with redis-cli --hotkeys and writing data to multiple keys on different shards as the remedy.
+  *Used in:* [Hot keys](/docs/learn/hot-keys)
+- **Redis cluster specification.** [Docs](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/)
+  Specifies 16,384 hash slots, the CRC16 of the key, and hash tags that make keys share a slot.
+  *Used in:* [Hot keys](/docs/learn/hot-keys)
+- **Redis CLI.** [Docs](https://redis.io/docs/latest/develop/tools/cli/)
+  Documents --hotkeys, --bigkeys and --memkeys, with the LFU requirement for --hotkeys.
+  *Used in:* [Hot keys](/docs/learn/hot-keys)
+- **Redis, MONITOR.** [Docs](https://redis.io/docs/latest/commands/monitor/)
+  Streams every command, and the page shows its cost in throughput.
+  *Used in:* [Hot keys](/docs/learn/hot-keys)
+- **Redis, prefetch cache.** [Docs](https://redis.io/docs/latest/develop/use-cases/prefetch-cache/)
+  Describes preloading reference data with a sync pipeline, a different pattern from read-triggered refresh.
+  *Used in:* [Refresh-ahead caching](/docs/learn/refresh-ahead-caching)
+- **Redis, EXPIRE.** [Docs](https://redis.io/docs/latest/commands/expire/)
+  Documents the semantics of expiry, what clears a TTL, the `NX`, `XX`, `GT` and `LT` options, and passive and active expiration.
+  *Used in:* [Choosing a cache TTL](/docs/learn/cache-ttl)
+- **Redis, TTL.** [Docs](https://redis.io/docs/latest/commands/ttl/)
+  Returns the remaining time of a key, with `-1` for no expiry and `-2` for a missing key.
+  *Used in:* [Choosing a cache TTL](/docs/learn/cache-ttl)
+- **Redis, cache-aside with node-redis.** [Docs](https://redis.io/docs/latest/develop/use-cases/cache-aside/nodejs/)
+  A hand-built Redis cache-aside layer with a single-flight lock and delete on write.
+  *Used in:* [Cache API responses in Express](/docs/learn/express-api-caching)
+
+### Cloudflare
+
+- **Cloudflare, What are Durable Objects?** [Docs](https://developers.cloudflare.com/durable-objects/what-are-durable-objects/)
+  Describes globally addressable objects with strongly consistent storage, used to coordinate clients.
+  *Used in:* [Caching without Redis](/docs/learn/cache-without-redis), [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching)
+- **Cloudflare, How KV works.** [Docs](https://developers.cloudflare.com/kv/concepts/how-kv-works/)
+  An eventually consistent store for read-heavy data, with changes taking 60 seconds or more to propagate.
+  *Used in:* [Caching without Redis](/docs/learn/cache-without-redis), [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching)
+- **Cloudflare, Revalidation.** [Docs](https://developers.cloudflare.com/cache/concepts/revalidation/)
+  Explains when Cloudflare serves stale content, the `UPDATING` status, and the headers that disable it.
+  *Used in:* [Stale-while-revalidate](/docs/learn/stale-while-revalidate)
+- **Cloudflare, Cache API.** [Docs](https://developers.cloudflare.com/workers/runtime-apis/cache/)
+  Documents per-data-center storage, `Cache-Control` handling and the methods' limits.
+  *Used in:* [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching)
+- **Cloudflare, How Workers works.** [Docs](https://developers.cloudflare.com/workers/reference/how-workers-works/)
+  Notes that isolates are not necessarily long-lived, and global state may not persist.
+  *Used in:* [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching)
+- **Cloudflare, KV limits.** [Docs](https://developers.cloudflare.com/kv/platform/limits/)
+  Lists one write per second per key, 25 MiB values and a 30 second minimum `cacheTtl`.
+  *Used in:* [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching)
+- **Cloudflare changelog, KV minimum cacheTtl reduced to 30 seconds.** [Docs](https://developers.cloudflare.com/changelog/post/2026-01-30-kv-reduced-minimum-cachettl/)
+  Records the January 2026 change from 60 to 30 seconds.
+  *Used in:* [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching)
+- **Hono, Cache Middleware.** [Docs](https://hono.dev/docs/middleware/builtin/cache)
+  A Cache API middleware that works on Workers with custom domains.
+  *Used in:* [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching)
+
+### AWS and Vercel
+
 - **AWS ElastiCache, caching strategies for Memcached.** [Docs](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html)
   Covers lazy loading, write-through and adding a TTL, with the advantages and disadvantages of each.
-  *Used in:* [Caching strategies](/docs/learn/caching-strategies), [The cache-aside pattern](/docs/learn/cache-aside-pattern)
+  *Used in:* [Caching strategies](/docs/learn/caching-strategies), [The cache-aside pattern](/docs/learn/cache-aside-pattern), [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back), [Hot keys](/docs/learn/hot-keys), [Read-through cache](/docs/learn/read-through-cache), [Choosing a cache TTL](/docs/learn/cache-ttl), [Cache warming](/docs/learn/cache-warming)
+- **AWS Prescriptive Guidance, cache write behavior.** [Docs](https://docs.aws.amazon.com/prescriptive-guidance/latest/dynamodb-elasticache-integration/cache-write.html)
+  Explains why a DynamoDB read-through cache invalidates on write instead of writing through.
+  *Used in:* [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back)
+- **AWS Lambda, Understanding the Lambda execution environment lifecycle.** [Docs](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html)
+  Covers freeze and thaw, objects outside the handler, `/tmp` as a transient cache, and environments recycled every few hours.
+  *Used in:* [Caching in serverless functions](/docs/learn/serverless-caching)
+- **Vercel, Runtime Cache.** [Docs](https://vercel.com/docs/runtime-cache)
+  A regional, ephemeral cache for Functions with TTLs, tags and LRU eviction.
+  *Used in:* [Caching in serverless functions](/docs/learn/serverless-caching)
+- **Vercel, Fluid compute.** [Docs](https://vercel.com/docs/fluid-compute)
+  Describes multiple invocations sharing one function instance.
+  *Used in:* [Caching in serverless functions](/docs/learn/serverless-caching)
+- **Upstash, @upstash/redis.** [Docs](https://upstash.com/docs/redis/howto/connectwithupstashredis)
+  A connectionless HTTP client for serverless and edge environments.
+  *Used in:* [Caching in serverless functions](/docs/learn/serverless-caching)
+- **Upstash, TTL jitter.** [Docs](https://upstash.com/kb/redis-ttl-jitter)
+  Measures peak misses and database queries at 0, 10, 25 and 50 percent jitter.
+  *Used in:* [Choosing a cache TTL](/docs/learn/cache-ttl)
+
+### Microsoft and Java
+
 - **Microsoft Azure Architecture Center, Cache-Aside pattern.** [Docs](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside)
   Loads data on demand into a cache from a data store, and contrasts this with caches that provide read-through and write-through.
-  *Used in:* [Caching strategies](/docs/learn/caching-strategies), [The cache-aside pattern](/docs/learn/cache-aside-pattern)
+  *Used in:* [Caching strategies](/docs/learn/caching-strategies), [The cache-aside pattern](/docs/learn/cache-aside-pattern), [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back), [Cache consistency with a database](/docs/learn/cache-consistency), [Read-through cache](/docs/learn/read-through-cache), [Choosing a cache TTL](/docs/learn/cache-ttl)
+- **Microsoft Learn, Distributed caching in ASP.NET Core.** [Docs](https://learn.microsoft.com/en-us/aspnet/core/performance/caching/distributed)
+  Defines a distributed cache as one shared by multiple app servers and lists its advantages.
+  *Used in:* [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache)
+- **Caffeine, Efficiency.** [Docs](https://github.com/ben-manes/caffeine/wiki/Efficiency)
+  Explains how Caffeine's Window TinyLfu policy works and how it compares with LRU and ARC.
+  *Used in:* [Cache eviction policies compared](/docs/learn/cache-eviction-policies)
+- **Ehcache, caching patterns.** [Docs](https://www.ehcache.org/documentation/3.10/caching-patterns.html)
+  Defines cache-aside, read-through, write-through and write-behind, with write-behind queueing writes at the cost of some lag.
+  *Used in:* [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back), [Read-through cache](/docs/learn/read-through-cache)
+- **Microsoft Learn, HybridCache library in ASP.NET Core.** [Docs](https://learn.microsoft.com/en-us/aspnet/core/performance/caching/hybrid)
+  A primary in-process cache plus a secondary distributed cache, with stampede protection per instance.
+  *Used in:* [Multi-level caching (L1 and L2)](/docs/learn/multi-level-cache)
+- **Hazelcast, Near Cache.** [Docs](https://docs.hazelcast.com/hazelcast/5.4/cluster-performance/near-cache)
+  Describes local copies of distributed data, with eventually consistent invalidation.
+  *Used in:* [Multi-level caching (L1 and L2)](/docs/learn/multi-level-cache)
+- **Caffeine wiki, Refresh.** [Docs](https://github.com/ben-manes/caffeine/wiki/Refresh)
+  Explains that `refreshAfterWrite` starts a refresh only when the entry is read, and keeps the old value on failure.
+  *Used in:* [Refresh-ahead caching](/docs/learn/refresh-ahead-caching)
+- **Microsoft, Cache in-memory in ASP.NET Core.** [Docs](https://learn.microsoft.com/en-us/aspnet/core/performance/caching/memory)
+  Compares sliding and absolute expiration, and warns about a sliding expiration that never ends.
+  *Used in:* [Choosing a cache TTL](/docs/learn/cache-ttl)
+
+### Databases
+
 - **PostgreSQL, resource consumption.** [Docs](https://www.postgresql.org/docs/current/runtime-config-resource.html)
   Documents `shared_buffers`, which defaults to about 128 MB, and notes that PostgreSQL also relies on the operating system cache.
   *Used in:* [Database caching with PostgreSQL](/docs/learn/database-caching-postgres)
+- **MongoDB, TTL indexes.** [Docs](https://www.mongodb.com/docs/manual/core/index-ttl/)
+  Says the expiry monitor runs every 60 seconds and does not delete expired data immediately.
+  *Used in:* [Caching without Redis](/docs/learn/cache-without-redis)
+- **MongoDB, Change streams.** [Docs](https://www.mongodb.com/docs/manual/changeStreams/)
+  Explains subscribing to data changes on replica sets and sharded clusters, with resumable tokens.
+  *Used in:* [Caching without Redis](/docs/learn/cache-without-redis)
+- **PostgreSQL, CREATE TABLE (UNLOGGED).** [Docs](https://www.postgresql.org/docs/current/sql-createtable.html)
+  Says unlogged tables skip the write-ahead log, are faster, and are truncated after a crash.
+  *Used in:* [Caching without Redis](/docs/learn/cache-without-redis)
+
+### Node.js frameworks
+
+- **Express, Performance best practices.** [Docs](https://expressjs.com/en/advanced/best-practice-performance.html)
+  Recommends caching the result of requests and putting a caching reverse proxy in front.
+  *Used in:* [Cache API responses in Express](/docs/learn/express-api-caching)
+- **Express, Migrating to Express 5.** [Docs](https://expressjs.com/en/guide/migrating-5.html)
+  Notes that rejected promises in handlers go to the error handler, and the default query parser is now `simple`.
+  *Used in:* [Cache API responses in Express](/docs/learn/express-api-caching)
+- **Express 5 API, app settings.** [Docs](https://expressjs.com/en/5x/api/application)
+  Documents the `etag` setting, weak by default, and what it applies to.
+  *Used in:* [Cache API responses in Express](/docs/learn/express-api-caching)
+- **NestJS, Caching.** [Docs](https://docs.nestjs.com/techniques/caching)
+  Documents the current `CacheModule`, `CacheInterceptor`, decorators, Keyv stores and the error-listener warning.
+  *Used in:* [NestJS caching with Redis](/docs/learn/nestjs-caching)
+- **NestJS v9, Caching.** [Docs](https://docs.nestjs.com/v9/techniques/caching)
+  Shows the old `cache-manager-redis-store` setup and the seconds versus milliseconds note.
+  *Used in:* [NestJS caching with Redis](/docs/learn/nestjs-caching)
+- **NestJS, Request lifecycle.** [Docs](https://docs.nestjs.com/faq/request-lifecycle)
+  Shows that guards run before interceptors.
+  *Used in:* [NestJS caching with Redis](/docs/learn/nestjs-caching)
+- **Keyv, v5 to v6.** [Docs](https://keyv.org/docs/v5-to-v6/)
+  Explains why mixing Keyv 5 and Keyv 6 packages breaks quietly.
+  *Used in:* [NestJS caching with Redis](/docs/learn/nestjs-caching)
+- **Keyv, Redis storage adapter.** [Docs](https://keyv.org/docs/storage-adapters/redis/)
+  Documents `createKeyv`, namespaces, and attaching an `error` listener.
+  *Used in:* [NestJS caching with Redis](/docs/learn/nestjs-caching)
+
+### HTTP, CDNs and messaging patterns
+
 - **Varnish, grace mode and keep.** [Docs](https://varnish-cache.org/docs/trunk/users-guide/vcl-grace.html)
   Explains serving an object for some time after its TTL has expired while a new version is fetched, and request coalescing for concurrent requests.
   *Used in:* [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
 - **microservices.io, Transactional outbox.** [Pattern](https://microservices.io/patterns/data/transactional-outbox.html)
   Stores the message in the database first, and a separate process then sends it to the message broker.
-  *Used in:* [Cache invalidation](/docs/learn/cache-invalidation), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache)
+  *Used in:* [Cache invalidation](/docs/learn/cache-invalidation), [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache), [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back), [Cache consistency with a database](/docs/learn/cache-consistency), [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub)
+- **MDN, Cache-Control.** [Docs](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control)
+  Defines the Cache-Control directives in plain language, including stale-while-revalidate and stale-if-error, and how `max-age` and `s-maxage` interact.
+  *Used in:* [Stale-while-revalidate](/docs/learn/stale-while-revalidate), [Cache API responses in Express](/docs/learn/express-api-caching)
+- **Google Cloud CDN, Negative caching.** [Docs](https://docs.cloud.google.com/cdn/docs/using-negative-caching)
+  Documents per-status TTLs, default TTLs for 404, 410 and 451, and a 1,800 second maximum.
+  *Used in:* [Negative caching](/docs/learn/negative-caching)
 
 ## Learning resources
 
@@ -137,7 +315,7 @@ Talks, tables and guides for going deeper.
   *Used in:* [What is caching?](/docs/learn/what-is-caching)
 - **"Latency Numbers Every Programmer Should Know."** [Gist](https://gist.github.com/jboner/2841832)
   A table of latencies from an L1 cache reference at 0.5 ns to a disk seek at 10 ms.
-  *Used in:* [What is caching?](/docs/learn/what-is-caching)
+  *Used in:* [What is caching?](/docs/learn/what-is-caching), [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache), [Multi-level caching (L1 and L2)](/docs/learn/multi-level-cache)
 - **Martin Fowler, "Two Hard Things."** [Page](https://martinfowler.com/bliki/TwoHardThings.html)
   Collects Phil Karlton's saying that there are only two hard things in computer science, cache invalidation and naming things, and its variations.
   *Used in:* [Cache invalidation](/docs/learn/cache-invalidation)
@@ -146,4 +324,22 @@ Talks, tables and guides for going deeper.
   *Used in:* [Caching strategies](/docs/learn/caching-strategies)
 - **Hello Interview, "Caching for System Design Interviews."** [Guide](https://www.hellointerview.com/learn/system-design/core-concepts/caching)
   Covers cache architectures, eviction policies, stampedes, consistency and hot keys from an interview angle.
-  *Used in:* [What is caching?](/docs/learn/what-is-caching), [Caching strategies](/docs/learn/caching-strategies), [Redis cache in Node.js](/docs/learn/redis-cache-nodejs)
+  *Used in:* [What is caching?](/docs/learn/what-is-caching), [Caching strategies](/docs/learn/caching-strategies), [Redis cache in Node.js](/docs/learn/redis-cache-nodejs), [Caching interview questions](/docs/learn/caching-interview-questions)
+- **Redis, Distributed caching.** [Article](https://redis.io/glossary/distributed-caching/)
+  Contrasts local and distributed caching and lists the benefits of the second.
+  *Used in:* [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache)
+- **Wikipedia, Cache replacement policies.** [Article](https://en.wikipedia.org/wiki/Cache_replacement_policies)
+  Defines Bélády's algorithm, FIFO, LRU, LFU, CLOCK, ARC, SIEVE and S3-FIFO.
+  *Used in:* [Cache eviction policies compared](/docs/learn/cache-eviction-policies)
+- **Wikipedia, Cache (computing).** [Article](https://en.wikipedia.org/wiki/Cache_(computing))
+  Gives the hardware definitions of write-through, write-back and write-around, and the dirty bit.
+  *Used in:* [Write-through, write-back and write-around caching](/docs/learn/write-through-vs-write-back)
+- **web.dev, Keeping things fresh with stale-while-revalidate.** [Article](https://web.dev/articles/stale-while-revalidate)
+  Explains the fresh, stale and too-old states for browsers, and the Chrome 75 and Firefox 68 support note.
+  *Used in:* [Stale-while-revalidate](/docs/learn/stale-while-revalidate)
+- **Wikipedia, Negative cache.** [Article](https://en.wikipedia.org/wiki/Negative_cache)
+  A cache that also stores negative responses, and why a failure should not be stored under a URL.
+  *Used in:* [Negative caching](/docs/learn/negative-caching)
+- **Hello Interview, Design a distributed cache.** [Article](https://www.hellointerview.com/learn/system-design/problem-breakdowns/distributed-cache)
+  Lists requirements and deep-dive questions, including hot keys and replication.
+  *Used in:* [Caching interview questions](/docs/learn/caching-interview-questions)

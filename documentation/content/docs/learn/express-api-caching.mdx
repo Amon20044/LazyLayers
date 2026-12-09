@@ -1,0 +1,232 @@
+---
+title: "Cache API responses in Express"
+description: "Cache Express API responses three ways: middleware, a data cache with Redis, and Cache-Control headers. Covers cache keys, invalidation and stampedes."
+icon: "server"
+seoTitle: "Cache API responses in Express with memory and Redis"
+faq:
+  - q: "How do I cache API responses in Express?"
+    a: "Cache the data behind the route, not the finished response. Read it through a cache with a key, such as `cache.getOrSet('product:42', loader)`, so the database runs only on a miss. Delete the key after each write. Add a Cache-Control header so browsers and CDNs can keep public responses too. A middleware that caches whole responses works only for public GET routes."
+  - q: "Is apicache still maintained?"
+    a: "As of December 2026 the newest apicache release on npm is 1.6.3, from June 2022. Check its open issues before you depend on it. Whatever the package, a middleware that caches whole responses keys on the request, so it has the per-user, size and invalidation problems listed in this lesson. For new code, cache the data under a key you control and set Cache-Control yourself."
+  - q: "Should I cache responses or data in Express?"
+    a: "Cache data when several routes, users or response shapes share the same underlying read, or when the response depends on who is asking. Cache whole responses when every caller gets the same bytes, such as a public catalogue. A reverse proxy like Nginx or Varnish is the usual place for whole-response caching, as the Express performance guide recommends."
+  - q: "How do I clear the Express cache after an update?"
+    a: "Commit the database write, then delete the key the route read, for example `cache.invalidate('product:42')`. For cached list pages that share no key prefix, give them a tag when you store them and call `invalidateTags` once. Do not update the cached value in place, because two writers can reach the cache in the opposite order from the database."
+  - q: "How do I cache per user in Express?"
+    a: "Put the user, or the tenant, in the cache key, taken from your authentication middleware and never from a header the client controls. Send `Cache-Control: private` for personalized responses so a CDN does not store them for everyone. Prefer caching the shared data under a user-free key and building the personal part on each request."
+---
+
+To cache API responses in Express, cache the data behind the route, not the finished response, unless the response is the same for everyone. Put the loaded value in a cache keyed by everything that changes the output, delete that key after each write, and add `Cache-Control` headers so browsers and CDNs can help too.
+
+**Level:** one to ten · **You need:** [Caching in Node.js](/docs/learn/nodejs-caching) and [The cache-aside pattern](/docs/learn/cache-aside-pattern)
+
+## Should you cache the response or the data?
+
+There are three places to cache in an Express API, and they solve different problems.
+
+| | Response cache (middleware) | Data cache (`getOrSet`) | HTTP headers (`Cache-Control`, ETag) |
+| --- | --- | --- | --- |
+| What is stored | The finished JSON body | The loaded value | Nothing on your server |
+| Where | Your process or Redis | Your process, Redis, or both | The browser and CDN |
+| Saves | Query and serialization work | The query or API call | The whole request |
+| Safe for per-user data | Only with the user in the key | Yes, with the right key | Only with `private` |
+| Invalidate | Hard: you do not know which URLs a write touches | Delete the key or tag | Wait for expiry, or use a version in the URL |
+
+A response cache is the shortest code and the hardest to keep correct, because the cache key is the URL and a write rarely maps to one URL. A data cache is a line or two more per route, and a write deletes the key it knows about. Headers cost nothing and cover the part of the cache you do not control. Most APIs end up with the second and the third.
+
+The Express performance guide makes the same split. It says to cache the result of requests so the app does not repeat the operation, and it recommends a caching server like Varnish or Nginx in front of Express for that, because a reverse proxy takes work that does not need application state.
+
+## Option 1: a middleware that caches responses
+
+This is what the npm packages do, in about twenty lines. It saves the JSON body under the request URL and replays it.
+
+```ts title="response-cache.ts"
+import type { NextFunction, Request, Response } from 'express'
+
+type Stored = { body: unknown; expiresAt: number }
+const store = new Map<string, Stored>()
+
+export function cacheResponse(ttlMs: number) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (req.method !== 'GET') return next()
+
+    const key = req.originalUrl
+    const hit = store.get(key)
+    if (hit && hit.expiresAt > Date.now()) {
+      res.set('X-Cache', 'HIT').json(hit.body)
+      return
+    }
+
+    // Wrap res.json so the body is saved on its way out.
+    const send = res.json.bind(res)
+    res.json = (body: unknown) => {
+      if (res.statusCode === 200) store.set(key, { body, expiresAt: Date.now() + ttlMs })
+      res.set('X-Cache', 'MISS')
+      return send(body)
+    }
+    next()
+  }
+}
+```
+
+```ts title="server.ts"
+app.get('/catalogue', cacheResponse(30_000), async (_req, res) => {
+  res.json(await db.catalogue.list())
+})
+```
+
+It works for a public catalogue. It breaks in these ways, and all of them come from storing the response:
+
+- **The key is the URL.** If the response depends on who is asking, the first user's data is replayed to everyone. `Authorization` and cookies are not part of `originalUrl`.
+- **No size limit.** Every distinct URL adds an entry, including `?q=` values that a crawler invents.
+- **No invalidation.** A `PUT /products/42` cannot say which cached URLs contain product 42, so you wait for the TTL.
+- **No coalescing.** Fifty requests for an expired URL run the handler fifty times.
+- **Only `res.json`.** A route that calls `res.send` or streams is not cached, and nothing says so.
+
+The popular package is apicache, which also offers a Redis client option and a way to clear a key or group. The newest release on npm is 1.6.3 from June 2022, so read its open issues before relying on it. The problems above are about the approach, not any one package.
+
+## Option 2: cache the data with getOrSet
+
+Keep the route as it is and cache the value it loads. The key names the data, so a write knows what to delete.
+
+```ts title="cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+import type { Product, ProductPage } from './db.ts'
+
+export const cache = await setupCache<string, Product | ProductPage>({
+  namespace: 'shop-api',
+  redis: { required: true }, // reads REDIS_URL; use redis: false for memory only
+  ttlMs: 60_000,
+})
+```
+
+```ts title="server.ts"
+import express from 'express'
+import { cache } from './cache.ts'
+import { db } from './db.ts'
+
+const app = express()
+
+app.get('/products/:id', async (req, res) => {
+  const id = req.params.id
+  const product = await cache.getOrSet(`product:${id}`, () => db.products.find(id))
+  if (!product) {
+    res.status(404).json({ error: 'not found' })
+    return
+  }
+  res.json(product)
+})
+```
+
+The loader returns `undefined` for a product that does not exist. The cache remembers that for 10 seconds by default, so a flood of requests for a missing ID does not reach the database. The flip side is that a product created in the next 10 seconds can look missing. See [negative caching](/docs/learn/negative-caching).
+
+Express 5 forwards a rejected promise from an async handler to your error handler, as its migration guide says, so the route needs no `try` and `catch`. On Express 4, wrap async handlers or call `next(error)` yourself.
+
+The call does more than a `Map` would. Concurrent requests for one missing key share a single database call. With Redis, one server in the fleet loads and the rest wait for it. If the database call fails and an older copy exists, that copy is returned. See [request coalescing](/docs/learn/request-coalescing) and [prevent stampedes](/docs/guides/stampede-protection).
+
+## Option 3: Cache-Control and ETag for browsers and CDNs
+
+A header lets the client skip your server entirely. Add it where the response really is shareable.
+
+```ts title="server.ts"
+app.get('/products/:id', async (req, res) => {
+  const id = req.params.id
+  const product = await cache.getOrSet(`product:${id}`, () => db.products.find(id))
+  if (!product) {
+    res.status(404).json({ error: 'not found' })
+    return
+  }
+  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
+  res.json(product)
+})
+```
+
+That says any cache may keep the response for 30 seconds, and may serve it for up to 60 more while it revalidates. See [stale-while-revalidate](/docs/learn/stale-while-revalidate) for what the second directive does.
+
+Two things to know about Express:
+
+- **ETags are on by default.** The `etag` app setting defaults to `weak`, and it applies to dynamic responses such as `res.json`, not to files served by `express.static`. Express adds the `ETag` header and, when the request's `If-None-Match` matches, `res.send` and `res.json` send a `304` with no body. The JSON still runs through your handler, so the ETag saves bandwidth, not database work.
+- **Personal data needs `private`.** MDN says to add `private` for user-personalized content, because without it a shared cache can store the response and reuse it for several users, leaking personal data. A response to a request with an `Authorization` header is not stored in a shared cache unless `public`, `s-maxage` or `must-revalidate` allows it, so do not add `public` there.
+
+For a response that must never be stored, use `no-store`. MDN is explicit that `no-cache` does not mean that: it means a cache may store the response but must validate it before each reuse.
+
+## What goes in the cache key?
+
+Everything that changes the output, and nothing that does not. For an API that is usually the resource, the tenant, the language, and the query parameters that select or sort.
+
+```ts title="keys.ts"
+import type { Request, Response } from 'express'
+
+const LIST_PARAMS = ['category', 'page', 'sort'] as const
+
+/** One key per distinct response: tenant, language and the query params that change the result. */
+export function productListKey(req: Request, res: Response): string {
+  const tenant = res.locals.tenantId as string // set by your auth middleware, never a client header
+  const language = req.acceptsLanguages('en', 'de', 'fr') || 'en'
+  const query = LIST_PARAMS.flatMap((name) => {
+    const value = req.query[name]
+    return typeof value === 'string' ? [`${name}=${value}`] : []
+  })
+  return `products:list:${tenant}:${language}:${query.join('&')}`
+}
+```
+
+Rules that keep keys correct:
+
+- **Allow-list the query parameters.** If any `?x=` can enter the key, a client can create unlimited keys, and `?page=1&sort=a` and `?sort=a&page=1` become two entries. Reading a fixed list in a fixed order fixes both.
+- **Resolve the tenant and user from authentication.** A header the client can set lets one tenant read another's cache.
+- **Include the language or any `Vary` dimension.** If `Accept-Language` changes the body, it belongs in the key.
+- **Keep secrets and personal data out of the key.** Keys show up in Redis tools and logs.
+- **Use a prefix.** `shop-api:products:...` keeps two services on one Redis from clashing. `namespace` in `setupCache` does this for you.
+
+## How do you invalidate after a POST or PUT?
+
+Commit the write, then delete the key. For a list that spans many keys, tag the cached values when you store them and invalidate the tag.
+
+```ts title="server.ts"
+app.get('/products', async (req, res) => {
+  const page = Number(req.query.page ?? 1)
+  const category = typeof req.query.category === 'string' ? req.query.category : undefined
+
+  const result = await cache.getOrSet(
+    productListKey(req, res),
+    () => db.products.list({ category, page }),
+    { ttlMs: 30_000, tags: ['products:lists'] },
+  )
+  res.json(result)
+})
+
+app.put('/products/:id', express.json(), async (req, res) => {
+  const id = req.params.id
+  await db.products.update(id, req.body)
+  await cache.invalidate(`product:${id}`) // the one product
+  await cache.invalidateTags(['products:lists']) // every cached list page
+  res.status(204).end()
+})
+```
+
+Delete rather than rewrite the cached value. Two writers can reach the database in one order and the cache in the other, and a delete has no such problem. [Cache invalidation](/docs/learn/cache-invalidation) explains why. Keep the TTL short on lists anyway, as a backstop. `invalidate` and `invalidateTags` reach every layer and every server, and tagged values need the built-in L1 or an L2 such as Redis; see [invalidating by tag](/docs/concepts/invalidation#invalidating-by-tag).
+
+## What about several Express instances?
+
+Memory belongs to one process. Under PM2 in cluster mode, in several containers or on several servers, each Express process has its own cache, and a delete in one does not reach the others. Two fixes:
+
+- **Shared Redis only.** Every process reads and writes Redis. Deletes work, and every hit costs a network round trip.
+- **Memory in front of Redis, with an event bus.** Hot keys are served from memory, and a delete tells every process to drop its copy.
+
+The `setupCache` call above does the second when Redis is configured: same `namespace` and `REDIS_URL` on every instance, and it sets up Redis as L2 and Redis Pub/Sub as the bus. The [multiple instances setup](/docs/setups/multi-instance) shows the details, including why each server needs its own `source` identity when you build the bus by hand.
+
+## How do you measure the hit ratio?
+
+A cache you cannot measure cannot be tuned. The response-cache middleware above sets an `X-Cache` header, which is handy in a browser's network tab. For a data cache, count hits and misses over time. lazy-layers-cache exposes `lazycache_hits_total` and `lazycache_misses_total` by level, and a `lazycache_hit_ratio` gauge, through its Prometheus endpoint. See [observe the cache](/docs/guides/observability) for how to turn it on without exposing the dashboard, and why a cache key must never be a metric label.
+
+Next lesson: [NestJS caching with Redis](/docs/learn/nestjs-caching).
+
+## Further reading
+
+- [Express, Performance best practices](https://expressjs.com/en/advanced/best-practice-performance.html): caching the result of requests and putting a caching reverse proxy in front.
+- [Express, Migrating to Express 5](https://expressjs.com/en/guide/migrating-5.html): rejected promises in handlers go to the error handler, and the default query parser is now `simple`.
+- [Express 5 API, app settings](https://expressjs.com/en/5x/api/application): the `etag` setting, weak by default, and what it applies to.
+- [MDN, Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control): `public`, `private`, `no-store` and `no-cache`, and the warning about personalized responses in shared caches.
+- [Redis, cache-aside with node-redis](https://redis.io/docs/latest/develop/use-cases/cache-aside/nodejs/): a hand-built Redis cache-aside layer with a single-flight lock and delete on write.
+- [apicache on GitHub](https://github.com/kwhitley/apicache): the response-cache middleware discussed above, with its Redis option and key and group clearing.

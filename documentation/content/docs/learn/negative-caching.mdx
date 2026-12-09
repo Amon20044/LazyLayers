@@ -1,0 +1,203 @@
+---
+title: "Negative caching"
+description: "Negative caching stores \"not found\" results briefly so missing keys stop hitting your database. TTLs, sentinel values, Bloom filters and cache penetration."
+icon: "search-x"
+seoTitle: "Negative caching and cache penetration explained"
+faq:
+  - q: "What is negative caching?"
+    a: "Negative caching stores the fact that something does not exist, such as a 404 or a missing row, for a short time. Repeated lookups for it are answered from the cache instead of the origin. It protects a database from requests that keep asking for data that is not there."
+  - q: "Should I cache null or empty results?"
+    a: "Cache a \"not found\" answer, but briefly, and keep it distinct from a stored value so the two cannot be confused. An empty list that is a valid result can be cached like any value. Do not cache errors as absences, because a database outage would then look like missing data."
+  - q: "What is cache penetration?"
+    a: "Cache penetration is requests for keys that do not exist, so they miss the cache every time and always reach the database. A client walking random IDs can bypass a cache completely this way. Negative caching and a Bloom filter in front of the cache are the usual defences."
+  - q: "How does a Bloom filter prevent cache penetration?"
+    a: "A Bloom filter holds every valid key in a compact form and can say a key is definitely absent. Check it before the cache, and answer absent keys immediately. It can wrongly say a key might exist, which only costs a normal lookup. It must contain every real key, or real keys get rejected."
+  - q: "How long should a negative cache TTL be?"
+    a: "Seconds, and never longer than the positive TTL. The TTL is the window in which a newly created record still looks missing. Ten seconds is enough to absorb a retry storm. Also delete the negative entry when you create the record, so the window rarely matters."
+---
+
+**Negative caching** stores a "not found" answer for a short time, so repeated lookups for data that does not exist skip the database. The cache remembers the absence, not only the value. Keep the TTL short, seconds and not minutes, so a record created a moment later does not stay invisible.
+
+**Level:** one to ten · **You need:** [The cache-aside pattern](/docs/learn/cache-aside-pattern) and [Cache stampede and the thundering herd](/docs/learn/cache-stampede)
+
+A normal cache only helps with keys that exist. Ask for a key that does not, and the cache misses, the database finds nothing, and there is nothing to store. The next request does the same. Negative caching closes that gap.
+
+## What is negative caching?
+
+Wikipedia defines a negative cache as one that also stores "negative" responses, that is, failures. Two older systems show it in practice.
+
+- **DNS.** RFC 2308 defines negative caching of DNS queries. It covers NXDOMAIN, a name that does not exist, and NODATA, a name that exists but has no records of the requested type. The negative TTL comes from the zone's SOA minimum field. The RFC says a limit on negative answers should not be greater than the one on positive answers, that values of one to three hours have worked well, and that values over a day have been found to be problematic.
+- **CDNs.** Google Cloud CDN can cache error and redirect responses with a TTL for each status code. Its defaults are 120 seconds for 404, 410 and 451, and 60 seconds for 405 and 501. The maximum TTL is 1,800 seconds.
+
+The same idea works inside an application: remember that a key was not found, and answer from memory for a while.
+
+## What is cache penetration, and how is it different from a stampede?
+
+**Cache penetration** is requests for keys that never exist. They miss every time and always reach the database. It can be an accident, such as a client retrying a 404 in a loop. It can be an attack, such as someone requesting random IDs so that no request is ever a hit.
+
+A stampede is a different failure with a similar look.
+
+| | Cache stampede | Cache penetration |
+| --- | --- | --- |
+| The key | Exists, but is cold or just expired | Does not exist |
+| Why requests miss | Nobody has loaded it yet | There is nothing to load |
+| Stops when | One load finishes and stores the value | Never, on its own |
+| Fixes | Coalescing, a lease, early refresh | Negative caching, a Bloom filter, validation |
+
+## How do you cache a null result?
+
+The first problem is that a missing key and an absent cache entry look the same: both come back as `null` or `undefined`. You have to store something that means "we looked, and there is nothing".
+
+The simplest way with Redis is a sentinel value in the same key, with a shorter TTL.
+
+```ts title="negative-cache.ts"
+import { Redis } from 'ioredis'
+import { db, type NewUser, type User } from './db.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const NOT_FOUND = '__not_found__' // JSON.stringify never produces this
+
+export async function getUser(id: string): Promise<User | null> {
+  const key = `user:${id}`
+  const cached = await redis.get(key)
+  if (cached === NOT_FOUND) return null // a remembered absence
+  if (cached !== null) return JSON.parse(cached) as User
+
+  const user = await db.users.find(id)
+  if (user) await redis.set(key, JSON.stringify(user), 'EX', 300)
+  else await redis.set(key, NOT_FOUND, 'EX', 10) // a much shorter TTL
+  return user
+}
+
+export async function createUser(data: NewUser): Promise<User> {
+  const user = await db.users.insert(data)
+  await redis.del(`user:${user.id}`) // clear a remembered absence for this id
+  return user
+}
+```
+
+Two rules are in that code. A remembered absence gets a much shorter TTL than a value, 10 seconds against 300. And the write path deletes the key after the insert commits, so a record someone just created does not look missing.
+
+You could instead keep absences in a separate map or a separate Redis key. A sentinel in the same key costs one read. A separate store costs a second lookup, but cannot be mixed up with a value.
+
+## How long should a negative entry live?
+
+As short as your freshness needs, and no longer than a positive entry. The TTL is the window in which a newly created record still looks absent. If a user signs up and the profile page says "not found" for an hour, the TTL was too long.
+
+- **Seconds, not minutes.** A few seconds is enough to absorb a retry storm, because retries arrive close together.
+- **Shorter than the positive TTL.** The RFC says so for DNS, and the same reasoning applies to rows.
+- **Clear it on create.** When the code that creates the record also deletes the negative entry, the window rarely shows. That covers writes through your own API. It does not cover a record created by another system.
+
+## Should you cache errors?
+
+Not as absences. "Not found" is a real answer from the origin. A timeout or a 500 is not an answer, it is the origin failing. If you store a failure as "missing", a short database outage turns into minutes of "not found" for real records, and users cannot tell why.
+
+Wikipedia's page makes the same point with a browser that fails to load a page while offline: the error should not be stored under the page's URL, or it keeps appearing after the network returns. The AWS Builders' Library does recommend a negative cache with a distinct TTL to avoid repeatedly hitting a failing downstream resource, so the pattern exists, but it is a deliberate, separate decision. RFC 2308 treats caching a server failure as optional, and says a resolver must not keep one for longer than five minutes.
+
+For a failing loader, serve the last good value or back off with a circuit breaker. Do not record a miss.
+
+## How do Bloom filters help against cache penetration?
+
+A negative cache remembers a miss after it happens. It cannot help with a key nobody has asked for before. A client requesting a million different random IDs produces a million distinct misses, and each one reaches the database once.
+
+A **Bloom filter** answers "could this key exist?" before you touch the cache. Redis's documentation describes it as a probabilistic structure that can guarantee the absence of an item but only estimate its presence: a "no" is certain, and a "yes" is sometimes wrong. Put every valid key in the filter. Reject a key the filter says is absent. Pass the rest on to the normal read.
+
+```ts title="bloom-guard.ts"
+import { Redis } from 'ioredis'
+import { getUser } from './negative-cache.ts'
+import type { User } from './db.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const FILTER = 'bloom:user-ids'
+
+// Run once: an error rate of 0.1% and room for one million ids.
+export async function buildFilter(ids: AsyncIterable<string>): Promise<void> {
+  await redis.call('BF.RESERVE', FILTER, '0.001', '1000000')
+  for await (const id of ids) await redis.call('BF.ADD', FILTER, id)
+}
+
+// Call this from the code that creates a user, too.
+export async function addToFilter(id: string): Promise<void> {
+  await redis.call('BF.ADD', FILTER, id)
+}
+
+export async function getUserGuarded(id: string): Promise<User | null> {
+  const mightExist = (await redis.call('BF.EXISTS', FILTER, id)) === 1
+  if (!mightExist) return null // certainly absent: no cache read, no query
+  return getUser(id)
+}
+```
+
+These are the Bloom filter commands of Redis Open Source. `BF.RESERVE` takes the error rate and the expected capacity. The documentation gives the cost: an error rate of 1% needs 9.585 bits per item, and 0.1% needs 14.378, so a million ids at 0.1% is about 1.8 MB.
+
+The trade-offs are real:
+
+- **The filter must contain every real key.** An id that exists but was never added is rejected as absent. Add to the filter in the same code path that creates the record, and rebuild it from the table on a schedule.
+- **False positives are harmless.** They only mean a missing id gets through to the normal lookup, where the negative cache can catch it.
+- **A standard Bloom filter cannot delete.** Removing items needs a Cuckoo filter, which Redis's documentation says also allows deletions.
+- **It fits a fixed or slowly growing key set.** A filter sized for the wrong capacity either wastes memory or stacks sub-filters and slows checks.
+
+## Negative cache, Bloom filter or input validation?
+
+They stop different traffic. Use the cheapest one that does.
+
+| | Negative cache | Bloom filter | Input validation |
+| --- | --- | --- | --- |
+| Stops | Repeat lookups of the same missing key | First lookups of keys that do not exist | Keys that cannot be valid |
+| Random distinct keys | No, each one misses once | Yes | Only if the format is wrong |
+| Can be wrong | Stale for up to its TTL | May pass absent keys, rejects real ones if the filter is incomplete | No |
+| What you maintain | One TTL | A filter filled from every key and updated on every create | A schema or a pattern |
+| Removes itself | Yes, on expiry | No | Not applicable |
+
+Validate first: an id that is not a UUID should never reach the cache. Add a negative cache for repeated misses. Add a Bloom filter only if you see a stream of distinct made-up keys.
+
+## The same idea with getOrSet
+
+In lazy-layers-cache the loader signals "not found" by resolving to `undefined`. The cache records a negative entry and answers later reads for that key without calling the loader. It is on by default.
+
+```ts title="users.ts"
+import { createCache } from 'lazy-layers-cache'
+import { db, type User } from './db.ts'
+
+const cache = createCache<string, User>({
+  ttlMs: 5 * 60 * 1000,
+  negativeCache: { ttlMs: 10_000, maxEntries: 5_000 }, // the defaults are 10,000 ms and 10,000 entries
+})
+
+export function getUser(id: string): Promise<User | undefined> {
+  return cache.getOrSet(`user:${id}`, async () => {
+    const row = await db.users.find(id)
+    return row ?? undefined // undefined means "not found" and is remembered
+  })
+}
+
+// Per call, for a lookup that should forget a miss sooner:
+export function getInvite(code: string): Promise<User | undefined> {
+  return cache.getOrSet(`invite:${code}`, async () => (await db.invites.find(code)) ?? undefined, {
+    negativeCache: { ttlMs: 2_000 },
+  })
+}
+```
+
+What it does, checked against the source and the built package:
+
+- **Defaults.** `negativeCache.enabled` is true, `ttlMs` is 10,000 and `maxEntries` is 10,000. When the map is full, the oldest entry leaves, not the least recently used. Set `enabled: false` to turn it off, or pass `negativeCache` on a single call.
+- **A hit costs nothing.** A read for a key with a live negative entry returns `undefined` before any layer is touched, and emits `miss` with `level: 'negative'`. Recording one emits `negative:set` with the TTL.
+- **`undefined` is an absence, `null` is a value.** A loader that returns `null` is stored as a normal value for the full TTL and is not remembered as a miss. Return `undefined` for "not found".
+- **Cleared on a write.** `set`, `delete` and `invalidate` for the key remove the negative entry, and so does a `set` event arriving from another server, so writing through your own API stays consistent.
+- **A thrown error is not remembered.** In a check against the built package, a loader that threw ran again on the next call. Fail-safe, not negative caching, handles loader failures.
+- **Tagged calls skip it.** A call that stores its value with `tags` does not record a negative entry, because invalidating the tags could not clear it.
+- **It lives in the process.** Negative entries are held in memory in each server, not in Redis. With ten servers, a missing key can cost up to one load per server per window, not one in total.
+- **Batches.** With `getOrSetMany`, keys the batch loader leaves out are remembered as misses.
+
+The cache does not include a Bloom filter. For made-up keys, validate input and put a filter in front of `getOrSet`, as above. See [failure handling](/docs/guides/failure-handling#negative-caching) and [resilience](/docs/concepts/resilience#negative-caching) for the options, and the [configuration reference](/docs/reference/configuration#stampede-protection) for the defaults.
+
+Next lesson: [Cache invalidation](/docs/learn/cache-invalidation).
+
+## Further reading
+
+- [Wikipedia, Negative cache](https://en.wikipedia.org/wiki/Negative_cache): a cache that also stores negative responses, and why a failure should not be stored under a URL.
+- [RFC 2308, Negative Caching of DNS Queries](https://www.rfc-editor.org/rfc/rfc2308): NXDOMAIN and NODATA, the SOA minimum as the negative TTL, and a five minute limit for server failures.
+- [Google Cloud CDN, Negative caching](https://docs.cloud.google.com/cdn/docs/using-negative-caching): per-status TTLs, default TTLs for 404, 410 and 451, and a 1,800 second maximum.
+- [Redis, Bloom filter](https://redis.io/docs/latest/develop/data-types/probabilistic/bloom-filter/): BF.RESERVE, BF.ADD and BF.EXISTS, the error rate, and sizing in bits per item.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): recommends a negative cache with a distinct TTL for a failing downstream resource.

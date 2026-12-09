@@ -4,6 +4,15 @@ description: "A cache must never be the reason a request fails. What that stance
 seoDescription: "Why a cache failure should degrade a request instead of failing it, and the mechanisms lazy-layers-cache uses to keep answering when Redis or a layer breaks."
 icon: "shield-check"
 seoTitle: "Cache resilience: why a cache failure must not fail the request"
+faq:
+  - q: "What happens to getOrSet when Redis goes down?"
+    a: "It keeps answering. An L2 error is treated as a miss and the loader runs, so requests reach the origin instead of failing. After three consecutive failures the L2 circuit breaker opens and skips Redis, then probes again after one second, doubling the wait up to thirty seconds."
+  - q: "What is fail-safe stale serving?"
+    a: "Fail-safe keeps the last good value for a while after its TTL. If the loader fails or times out, `getOrSet` returns that stale value instead of an error. `failSafe.staleTtlMs` sets how long a value stays servable past expiry. A request can still fail when no usable value exists."
+  - q: "Why should a cache fail open?"
+    a: "A cache is an optimisation in front of a slower source. If its failure fails the request, the cache has become a dependency that can take the service down. Failing open turns a cache outage into slower requests against the origin, which breakers, coalescing and stale values then keep bounded."
+  - q: "What is negative caching?"
+    a: "Negative caching remembers that a key has no value, so repeated lookups for a missing row do not reach the database every time. In lazy-layers-cache a loader that returns undefined records a negative entry, kept for 10 seconds by default. Keep it short, because a newly created record looks absent until it expires."
 ---
 
 A cache is an optimisation. It sits in front of things that are slower than it, and when it is working nobody thinks about it. The dangerous property is the one it acquires the moment you rely on it: everything now goes through it, including the requests it was never meant to be load bearing for.

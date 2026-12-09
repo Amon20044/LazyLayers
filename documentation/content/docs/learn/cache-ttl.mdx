@@ -1,0 +1,302 @@
+---
+title: "Choosing a cache TTL"
+description: "How to choose a cache TTL: match it to how often data changes, add jitter so keys don't expire together, use sliding vs absolute expiry, and adapt TTLs per key."
+icon: "timer"
+seoTitle: "Cache TTL: how to choose expiration times"
+faq:
+  - q: "What is a good TTL for a cache?"
+    a: "The longest staleness your users can accept for that data, and never longer. Minutes for blog posts and catalogs, seconds for prices and stock, none for permissions and balances. Then add jitter, and delete the key when the data changes, so the TTL is only the backstop for a missed delete."
+  - q: "What is TTL jitter?"
+    a: "TTL jitter adds a small random offset to each key's lifetime, such as plus or minus 10 percent, so keys written together do not expire together. Without it, a deploy or batch job that caches thousands of keys with one TTL causes a wave of misses and database queries when they all expire at once."
+  - q: "What is the difference between sliding and absolute expiration?"
+    a: "Absolute expiration ends an entry a fixed time after it was written, whatever happens. Sliding expiration restarts the clock on every read, so an entry lives until it has been idle for the interval. Sliding alone can keep a hot entry forever, so combine it with an absolute cap."
+  - q: "Should the in-memory cache TTL be shorter than the Redis TTL?"
+    a: "Yes. Memory is private to each server, and an invalidation message to it can be lost, so a short TTL, seconds to a minute, limits how long a missed delete lasts. The shared Redis copy can live much longer, because it is deleted once for every server and it survives a deploy."
+  - q: "Does Redis delete expired keys immediately?"
+    a: "Not at the instant of expiry, but a read never returns an expired key. Redis removes a key passively when a client touches it after its time is up, and actively by periodically sampling keys with an expiry. So memory is reclaimed a little late, while reads see the key as gone."
+---
+
+A **cache TTL** (time to live) is how long an entry may be served before it expires. It bounds staleness, not freshness. Choose it from how often the data changes and how stale a read may be, add jitter so keys do not expire together, and delete on write so the TTL is only the backstop.
+
+**Level:** one to ten · **You need:** [What is caching?](/docs/learn/what-is-caching) and [Cache invalidation](/docs/learn/cache-invalidation)
+
+This is the hub for freshness in the course. It covers what a TTL does, how to pick one, and how to spread, adapt and layer TTLs. The lessons on [stale-while-revalidate](/docs/learn/stale-while-revalidate), [refresh-ahead caching](/docs/learn/refresh-ahead-caching) and [cache warming](/docs/learn/cache-warming) cover what to do at the moment a TTL ends.
+
+## What does a TTL actually guarantee?
+
+One thing: after the TTL, the entry is not served. It does not say the value is current before then. [AWS's ElastiCache documentation](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html) puts it plainly: a TTL "doesn't guarantee that a value isn't stale", but it "keeps data from getting too stale" and means values are occasionally refreshed from the database.
+
+So the TTL is your worst-case staleness. A 60 second TTL means a change can be invisible for up to 60 seconds. The same number sets your load: a key that is read all the time is reloaded at most once per TTL, so 60 seconds is up to 60 loads an hour for each place that holds a copy, and 5 seconds is up to 720. Staleness and origin load are the same dial turned in opposite directions. The [invalidation lesson](/docs/learn/cache-invalidation#ttl-expiry-let-it-age-out) walks through that trade.
+
+Two details about expiry in Redis. A read never returns a key past its time, because Redis removes a key when a client touches it after expiry. Redis also samples keys with an expiry in the background to reclaim memory ([EXPIRE documentation](https://redis.io/docs/latest/commands/expire/)). So memory, and the `expired` keyspace notification that fires on removal, can lag the TTL slightly. The [Redis consistency guide](https://redis.io/blog/cache-consistency-strategies/) draws the same conclusion: no cache deletes keys the instant their TTL hits zero.
+
+## How long should a cache TTL be?
+
+[Microsoft's cache-aside guide](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside) gives the rule in two sentences: do not make the expiration period so short that applications keep reloading data, and do not make it so long that cached data goes stale. [AWS's Builders' Library](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies) says the TTL is chosen from client requirements, such as how tolerant the client is of stale data.
+
+Work from the data, not from a default:
+
+1. How often does it change?
+2. What is the worst thing a user sees if it is that stale?
+3. How expensive is a reload?
+
+The numbers below are starting points to adjust with measurements, not recommendations from a benchmark:
+
+| Data | Starting TTL | Why |
+| --- | --- | --- |
+| Static assets named by content hash | Days to a year | The name changes when the content does |
+| Blog post, documentation page | 5 to 60 minutes | Changes rarely, staleness is harmless |
+| Product catalog, search facets | 1 to 5 minutes | Changes in bursts, a short lag is invisible |
+| User profile | 1 to 5 minutes, plus delete on write | The owner must see their own edit |
+| Feature flags, configuration | 10 to 60 seconds | A rollout should reach everyone quickly |
+| Price, stock count | 5 to 30 seconds, plus delete on write | Wrong values cost money |
+| "Not found" answers | About 10 seconds | A new row should appear soon, see [negative caching](/docs/learn/negative-caching) |
+| Permissions, balances, revoked sessions | Do not cache, or a few seconds with delete on write | A stale answer is a security or money problem |
+
+If a number feels arbitrary, measure it: count how often the key actually changes, and take a fraction of that interval. Adaptive TTL, below, does this automatically.
+
+## Why add jitter to TTLs?
+
+A deploy, a cache warmer or a batch job writes thousands of keys at the same moment with the same TTL. They expire at the same moment too, and the database takes every reload at once. This is the **cache avalanche** in the [stampede lesson](/docs/learn/cache-stampede).
+
+Jitter gives each key a slightly different lifetime. Upstash measured it with 5,000 keys, a 30 second base TTL and 2,000 reads a second in a cache-aside setup ([Upstash, TTL jitter](https://upstash.com/kb/redis-ttl-jitter)):
+
+| Jitter | Peak misses per second | Peak database queries at once | Total misses |
+| --- | --- | --- | --- |
+| None, fixed 30 s | 1,683 | 117 | 10,105 |
+| 10 percent (27 to 33 s) | 779 | 54 | 10,115 |
+| 25 percent (22.5 to 37.5 s) | 355 | 31 | 9,815 |
+| 50 percent (15 to 45 s) | 238 | 22 | 9,382 |
+
+The peak fell by more than half at 10 percent, and the total number of misses barely moved: the same work, spread over more seconds. Upstash suggests starting at 10 percent and going wider if the database cannot take the peak, at the price of staleness. At 50 percent on a 30 second TTL, data can live up to 45 seconds.
+
+Jitter helps when many keys expire together. It does nothing for one hot key, which expires at one moment whatever you add. That case needs [request coalescing](/docs/learn/request-coalescing), a lease, or [stale-while-revalidate](/docs/learn/stale-while-revalidate).
+
+```ts title="jitter.ts"
+import { Redis } from 'ioredis'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+
+/** Scale a TTL by a random factor from 1 - fraction to 1 + fraction. */
+export function withJitter(ttlMs: number, fraction = 0.1): number {
+  const factor = 1 + (Math.random() * 2 - 1) * fraction
+  return Math.max(1, Math.round(ttlMs * factor)) // milliseconds, so short TTLs keep their spread
+}
+
+export async function cacheProducts(products: { id: string }[]): Promise<void> {
+  const pipeline = redis.pipeline()
+  for (const product of products) {
+    pipeline.set(`product:${product.id}`, JSON.stringify(product), 'PX', withJitter(300_000))
+  }
+  await pipeline.exec()
+}
+```
+
+Working in milliseconds with `PX` matters on short TTLs: rounding a jittered 5 second TTL to whole seconds throws most of the spread away.
+
+## What is the difference between absolute and sliding expiration?
+
+- **Absolute**: the entry expires a fixed time after it was written, whatever happens in between. This is the normal choice for data that came from a database.
+- **Sliding**: every read restarts the clock, so an entry expires only after it has gone unread for the interval.
+
+[Microsoft's ASP.NET Core caching guide](https://learn.microsoft.com/en-us/aspnet/core/performance/caching/memory) states the risk: "A cached item set with only a sliding expiration is at risk of never expiring." If it is read repeatedly within the interval, it never expires, so the data can be arbitrarily stale. The guide's fix is to combine a sliding expiration with an absolute one, which sets an upper bound on how long the item can be cached while still letting it expire earlier when it goes unread.
+
+```ts title="sliding.ts"
+type Slot<V> = { value: V; createdAt: number; lastReadAt: number }
+
+export class SlidingCache<V> {
+  private readonly slots = new Map<string, Slot<V>>()
+  private readonly slideMs: number
+  private readonly maxAgeMs: number
+
+  /** An entry expires after `slideMs` without a read, and never lives longer than `maxAgeMs`. */
+  constructor(slideMs: number, maxAgeMs: number) {
+    this.slideMs = slideMs
+    this.maxAgeMs = maxAgeMs
+  }
+
+  set(key: string, value: V): void {
+    const now = Date.now()
+    this.slots.set(key, { value, createdAt: now, lastReadAt: now })
+  }
+
+  get(key: string): V | undefined {
+    const slot = this.slots.get(key)
+    if (!slot) return undefined
+    const now = Date.now()
+    if (now - slot.lastReadAt > this.slideMs || now - slot.createdAt > this.maxAgeMs) {
+      this.slots.delete(key)
+      return undefined
+    }
+    slot.lastReadAt = now // sliding: every read extends the entry's life
+    return slot.value
+  }
+}
+
+// Idle for 10 minutes ends it, and the absolute cap guarantees a reload within an hour.
+export const sessions = new SlidingCache<{ userId: string }>(10 * 60_000, 60 * 60_000)
+```
+
+Sliding expiry suits things where "recently used" is the point: sessions and carts. Redis documents the pattern under `EXPIRE`: call `EXPIRE` on each page view and the key lives while the user is active, because calling it on a key that already has a timeout updates the time to live. Do not use sliding expiry alone for cached database rows. A hot row would never be reloaded.
+
+## Should the in-memory TTL be shorter than the Redis TTL?
+
+Yes. A two-layer cache has an in-process layer (L1) and a shared one (L2) such as Redis. They have different jobs, so they get different TTLs:
+
+| | L1, in the process | L2, Redis |
+| --- | --- | --- |
+| Visible to | One server | Every server |
+| Survives a deploy | No | Yes |
+| Invalidation reaches it | By a message that can be lost | By one delete |
+| TTL | Seconds to a minute | Minutes to hours |
+
+Microsoft's cache-aside guide makes the point for private caches: each application instance can hold its own copy, which can quickly become inconsistent, so you might need to expire data in a private cache and refresh it more often. A short L1 TTL is also what bounds the damage when an invalidation message never arrives, as in [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub). Watch how the layers combine: in a naive two-layer cache, where a value promoted from L2 gets a full L1 TTL, the worst staleness can reach the sum of the two. See [multi-level cache](/docs/learn/multi-level-cache) for how layers combine.
+
+## How do Redis EXPIRE, PX and TTL work?
+
+| Command | What it does |
+| --- | --- |
+| `SET key value EX 300` | Store with a TTL in seconds |
+| `SET key value PX 300000` | Store with a TTL in milliseconds |
+| `EXPIRE key 300` / `PEXPIRE key 300000` | Set or replace the TTL of an existing key |
+| `TTL key` / `PTTL key` | Remaining time. `-1` means the key has no expiry, `-2` means it does not exist |
+| `PERSIST key` | Remove the TTL |
+
+Details from the [EXPIRE documentation](https://redis.io/docs/latest/commands/expire/) that bite in cache code:
+
+- **Overwriting a key with `SET` clears its TTL.** A write path that calls `SET key value` with no `EX` or `PX` turns an expiring entry into one that lives forever. Pass the TTL on every write.
+- Commands that alter a value without replacing it, such as `INCR`, `LPUSH` and `HSET`, leave the timeout untouched.
+- A non-positive timeout, or a time in the past, deletes the key.
+- `EXPIRE` takes `NX`, `XX`, `GT` and `LT` conditions since Redis 7.0.
+
+```ts title="redis-ttl.ts"
+import { Redis } from 'ioredis'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+
+await redis.set('user:42', '{"name":"Ada"}', 'EX', 300) // five minutes
+await redis.pexpire('user:42', 60_000) // shorten it to one minute
+const remainingMs = await redis.pttl('user:42') // -2 if gone, -1 if it has no expiry
+console.log(remainingMs)
+```
+
+## What is adaptive TTL?
+
+A fixed TTL is a guess about every key. A key that changes every 10 minutes and a key that changes every 10 seconds do not want the same number. Adaptive TTL learns each key's change rate and sets its TTL to a share of it: if a key changed 10 minutes after its last change, a factor of 0.5 gives it 5 minutes, and if it stays unchanged for 30 minutes, the TTL grows to match.
+
+The core of it, as a sketch you can run:
+
+```ts title="adaptive-ttl.ts"
+type History = { fingerprint: string; changedAt: number; intervalMs?: number }
+const history = new Map<string, History>()
+
+const FACTOR = 0.5 // share of the change interval to use as TTL
+const MIN_MS = 1_000
+const MAX_MS = 3_600_000
+
+/** The TTL for this write of `key`, given a fingerprint of the value being stored. */
+export function ttlFor(key: string, fingerprint: string, fallbackMs = 60_000, now = Date.now()): number {
+  const seen = history.get(key)
+  if (!seen) {
+    history.set(key, { fingerprint, changedAt: now })
+    return fallbackMs // nothing learned yet
+  }
+  if (seen.fingerprint !== fingerprint) {
+    const gap = now - seen.changedAt // how long the old value lasted
+    seen.intervalMs = seen.intervalMs === undefined ? gap : 0.7 * seen.intervalMs + 0.3 * gap
+    seen.fingerprint = fingerprint
+    seen.changedAt = now
+  }
+  const unchangedFor = now - seen.changedAt
+  const basis = Math.max(seen.intervalMs ?? fallbackMs, unchangedFor)
+  return Math.min(MAX_MS, Math.max(MIN_MS, Math.round(basis * FACTOR)))
+}
+```
+
+Called for a key first seen, then changed 10 minutes later, then left unchanged for 30 minutes, it returns 60 seconds, 5 minutes and 15 minutes. The trade-off is that a key that has been stable for a long time gets a long TTL, so when it finally changes, readers can be stale for up to that TTL. Pair adaptive TTL with delete on write. It also needs memory for the history, which must be bounded in real code.
+
+## Why do you want a TTL and invalidation?
+
+They cover different failures. Deleting on write gives freshness when your code makes the change. A TTL covers everything else: a delete that was lost, a server that missed a message, a change made by a batch job or a person with SQL access. The [Redis guide](https://redis.io/blog/cache-consistency-strategies/) describes systems at scale that rely on event-driven signals for most of the freshness work while the TTL stays on as the safety net.
+
+Choose the TTL for the case where the delete fails, and the delete for the case where it works. A reasonable pair for a profile is a 5 minute TTL and a delete on every write. See [cache consistency](/docs/learn/cache-consistency) for what the delete cannot cover.
+
+## The same idea with getOrSet
+
+lazy-layers-cache takes TTLs as options at the cache level, per layer and per call.
+
+```ts title="users.ts"
+import { setupCache } from 'lazy-layers-cache'
+import { db, type User } from './db.ts'
+
+export const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: { required: true }, // reads REDIS_URL
+  ttlMs: 300_000, // the cache-wide TTL: 5 minutes. Without it, one hour.
+  levels: {
+    L1: { ttlMs: 10_000 }, // memory: short, so a lost invalidation heals quickly
+    L2: { ttlMs: 300_000 }, // Redis: the shared copy
+  },
+  ttlJitter: 0.1, // scale each write's TTL by 0.9 to 1.1
+})
+
+export function getUser(id: string): Promise<User | undefined> {
+  return cache.getOrSet(`user:${id}`, async () => (await db.users.find(id)) ?? undefined)
+}
+
+// A per-call TTL beats the cache-wide one.
+export function getPrice(sku: string): Promise<User | undefined> {
+  return cache.getOrSet(`price:${sku}`, async () => (await db.users.find(sku)) ?? undefined, {
+    ttlMs: 15_000,
+    earlyRefresh: 0.8,
+  })
+}
+
+// Adaptive TTL: each key's TTL follows how often its value changes.
+export const adaptive = await setupCache<string, User>({
+  namespace: 'catalog',
+  redis: { required: true },
+  ttlMs: 60_000,
+  adaptiveTtl: {
+    minMs: 5_000,
+    maxMs: 3_600_000,
+    factor: 0.5,
+    fingerprint: (doc) => (doc as User).version, // change detection by version, not by bytes
+  },
+})
+```
+
+The options, from the [configuration reference](/docs/reference/configuration):
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `ttlMs` | 3,600,000 (one hour) | The cache-wide fallback. Set it on purpose: the default is long |
+| `levels.L1.ttlMs` | With `setupCache`, 10 seconds, or `ttlMs` when that is shorter | How long memory keeps a value |
+| `levels.L2.ttlMs` | The cache-wide `ttlMs`, then one hour | How long Redis keeps it. Keep it well above L1's |
+| `ttlMs` on a call | none | Overrides the cache-wide value for one `getOrSet` |
+| `ttlJitter` | 0 (off) | Scales each write's TTL by a random factor in `[1 - ttlJitter, 1 + ttlJitter]`, the same factor for L1 and L2. 0.1 is typical |
+| `adaptiveTtl` | off | Sets each key's TTL from its change rate: `factor` (0.5) times the change interval, clamped to `minMs` (1 s) and `maxMs` (1 h), for writes without their own TTL. History for `maxKeys` (10,000) keys |
+| `earlyRefresh` | off | After this fraction of a value's life, the next hit reloads it once in the background |
+| `staleWhileRevalidate` | false | An expired value is returned at once while one refresh runs, for `failSafe.staleTtlMs` (30 s) |
+| `negativeCache.ttlMs` | 10,000 | How long a loader's `undefined` is remembered |
+
+TTL resolution runs from the most specific setting to the least: the per-call level TTL, the per-call `ttlMs`, the constructor level TTL, the constructor `ttlMs`, then the store's own TTL, then one hour. Three behaviors to know:
+
+- **Jitter and adaptive TTL together.** A write with adaptive TTL gets jitter applied on top of the learned value. A call that passes its own `ttlMs` keeps it, and `ttlJitter` still applies.
+- **No sliding expiration.** There is no option that restarts a TTL on a read. TTLs run from the write. If you want an entry that lives while it is used, reload it with `earlyRefresh`, or keep session-like data in your own store.
+- **Each process learns on its own.** Adaptive TTL builds history from that process's writes and loads, so two servers can settle on slightly different TTLs for the same key.
+
+For `earlyRefresh`, `staleWhileRevalidate` and `keepFresh`, read [keeping keys fresh](/docs/concepts/freshness) and [batches and freshness](/docs/guides/batches-and-freshness). For layers, see [layers](/docs/concepts/layers).
+
+Next lesson: [Stale-while-revalidate](/docs/learn/stale-while-revalidate).
+
+## Further reading
+
+- [AWS ElastiCache, caching strategies](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html): adding a TTL to lazy loading and write-through, and what a TTL does and does not guarantee.
+- [Microsoft, Cache-Aside pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside): match the expiration policy to access patterns, neither too short nor too long, and expire private caches sooner.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): chooses the TTL from client tolerance for stale data and notes that cached data grows inconsistent with its source over time.
+- [Upstash, TTL jitter](https://upstash.com/kb/redis-ttl-jitter): measures peak misses and database queries at 0, 10, 25 and 50 percent jitter.
+- [Redis, EXPIRE](https://redis.io/docs/latest/commands/expire/): the semantics of expiry, what clears a TTL, the `NX`, `XX`, `GT` and `LT` options, and passive and active expiration.
+- [Redis, TTL](https://redis.io/docs/latest/commands/ttl/): the remaining time of a key, with `-1` for no expiry and `-2` for a missing key.
+- [Redis, Cache consistency strategies](https://redis.io/blog/cache-consistency-strategies/): TTL windows as a cause of drift, why no cache deletes at the instant of expiry, and TTL as the safety net beside event-driven invalidation.
+- [Microsoft, Cache in-memory in ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/performance/caching/memory): sliding against absolute expiration, and the risk of a sliding expiration that never ends.

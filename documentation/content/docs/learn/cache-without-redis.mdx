@@ -1,0 +1,273 @@
+---
+title: "Caching without Redis"
+description: "How to cache without Redis: an in-memory LRU for one server, Postgres or MongoDB as a shared cache, Durable Objects at the edge, and keeping copies in sync."
+icon: "server-off"
+seoTitle: "Caching without Redis: one server, many servers, edge"
+faq:
+  - q: "Can I cache in Node.js without Redis?"
+    a: "Yes. One process needs only a bounded in-memory cache with a TTL and a size limit, and nothing to install. With lazy-layers-cache that is setupCache with redis set to false. You only need a shared store or an event bus once several processes must agree on the same data."
+  - q: "Is MongoDB a good cache?"
+    a: "It works for modest read volume when you already run it, and its TTL index removes old documents. But expired documents can linger for more than 60 seconds, so reads must check the expiry themselves, and cache traffic competes with your real data. Many teams prefer MongoDB for coordination and invalidation, not for values."
+  - q: "Can PostgreSQL replace Redis as a cache?"
+    a: "For low or moderate traffic, yes. An UNLOGGED table with an expiry column and a cleanup job caches query results without a new server. It adds load to the database you wanted to protect, has no built-in TTL, and its contents are truncated after a crash, which is fine for a cache."
+  - q: "How do multiple servers share a cache without Redis?"
+    a: "Either they share a store, such as a Postgres table, MongoDB, Cloudflare Durable Objects or KV, or each server keeps its own in-memory copy and an event bus tells the others when a key changes. NATS, RabbitMQ, MongoDB change streams and Durable Object RPC can all carry those messages."
+  - q: "What is the best Redis alternative for caching?"
+    a: "It depends on what you already run. One server: an in-memory cache. A fleet with MongoDB or Postgres: use that for coordination or a simple shared table. On Cloudflare Workers: KV for read-heavy data and Durable Objects for locks. Memcached, Valkey and Dragonfly replace Redis with another server, not with less infrastructure."
+---
+
+You can **cache without Redis** until more than one process has to share cached data. One process needs a bounded in-memory cache. Many processes need a shared store, such as a database table or a Durable Object, or an event bus that tells each server's own copy when a key changed. Redis is one choice among several.
+
+**Level:** one to ten · **You need:** [Caching in Node.js](/docs/learn/nodejs-caching) and [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache)
+
+People ask "how do I cache without Redis" for different reasons: a small app that does not justify another server, a platform where Redis is awkward (edge runtimes, serverless), or a team that already runs MongoDB or Postgres. The answer changes with how many processes you have, so this lesson goes from one server to a fleet to the edge.
+
+## Do you need Redis for caching?
+
+Not for one process. Redis solves two problems: sharing data between processes, and keeping data when a process restarts. If you run one process and a cold start after a deploy is acceptable, there is nothing to share and nothing to keep, so a Redis server only adds a network hop and an operational burden.
+
+You start to need something shared when you run more than one process against the same data, because each process then has its own copy and the copies disagree. Everything below is a way to solve that without Redis.
+
+## How do you cache on one server without Redis?
+
+Keep a `Map` in the process, with a time limit and a size limit. The size limit is not optional: an unbounded `Map` is a memory leak with a nicer name. This version evicts the least recently used entry, by moving a key to the end of the `Map` whenever it is read.
+
+```ts title="lru-cache.ts"
+type Entry<V> = { value: V; expiresAt: number }
+
+export class LruCache<V> {
+  private readonly entries = new Map<string, Entry<V>>()
+
+  constructor(private readonly maxEntries: number) {}
+
+  get(key: string): V | undefined {
+    const entry = this.entries.get(key)
+    if (!entry) return undefined
+    this.entries.delete(key)
+    if (entry.expiresAt <= Date.now()) return undefined
+    this.entries.set(key, entry) // most recently used goes to the end
+    return entry.value
+  }
+
+  set(key: string, value: V, ttlMs: number): void {
+    this.entries.delete(key)
+    this.entries.set(key, { value, expiresAt: Date.now() + ttlMs })
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value
+      if (oldest === undefined) break
+      this.entries.delete(oldest)
+    }
+  }
+}
+```
+
+An entry count is a proxy for memory. Ten thousand 200 byte sessions and ten thousand 20 KB pages are very different caches, so a production cache also limits bytes. The [LRU lesson](/docs/learn/lru-cache) covers eviction policies and [Caching in Node.js](/docs/learn/nodejs-caching) covers the libraries.
+
+## What breaks when several servers have no shared cache?
+
+Each server holds its own copy. AWS's Builders' Library names three consequences of in-process caches: the cached data "will be inconsistent from server to server across its fleet", a new server "launches with a completely empty cache", and the load on the dependency becomes "proportional to the service's fleet size". A rename on one server stays invisible on the others until their TTLs end.
+
+You have three ways out without Redis:
+
+1. **Accept it.** If every server may be a minute out of date, a TTL is the whole solution.
+2. **Share a store.** Put the values somewhere every server can read, such as a database table.
+3. **Share the news, not the values.** Each server keeps its own memory copy, and an event bus tells the others to drop a key when it changes.
+
+## Can you use PostgreSQL as a cache?
+
+Yes, for modest traffic. PostgreSQL has no TTL, so you add an expiry column and treat an expired row as a miss. An `UNLOGGED` table skips the write-ahead log. The PostgreSQL documentation says this makes such tables considerably faster than ordinary ones, but they are not crash-safe: an unlogged table is truncated after a crash or unclean shutdown, and its contents are not replicated to standby servers. Both are fine for a cache, whose rows can be rebuilt.
+
+```sql
+CREATE UNLOGGED TABLE cache_entries (
+  key        text PRIMARY KEY,
+  value      jsonb NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX cache_entries_expires_at ON cache_entries (expires_at);
+```
+
+```ts title="pg-cache.ts"
+// Matches the query() method of node-postgres, declared by hand so the example needs no types.
+type Db = { query<R>(sql: string, params?: unknown[]): Promise<{ rows: R[] }> }
+
+export async function pgGet<V>(db: Db, key: string): Promise<V | undefined> {
+  const { rows } = await db.query<{ value: V }>(
+    'SELECT value FROM cache_entries WHERE key = $1 AND expires_at > now()',
+    [key],
+  )
+  return rows[0]?.value
+}
+
+export async function pgSet<V>(db: Db, key: string, value: V, ttlMs: number): Promise<void> {
+  await db.query(
+    `INSERT INTO cache_entries (key, value, expires_at)
+     VALUES ($1, $2, now() + ($3 * interval '1 millisecond'))
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at`,
+    [key, JSON.stringify(value), ttlMs],
+  )
+}
+
+// Run this on a timer, for example once a minute, so the table does not grow forever.
+export async function pgSweep(db: Db): Promise<void> {
+  await db.query('DELETE FROM cache_entries WHERE expires_at <= now()')
+}
+```
+
+The `expires_at > now()` check in the read is what makes the TTL exact. The sweep only reclaims space. The trade-off is in the sentence people skip: the cache now lives in the database you were trying to protect, so every hit is a query, and a hot key is a hot row. The [PostgreSQL caching lesson](/docs/learn/database-caching-postgres) compares it with Redis.
+
+## Can you use MongoDB as a cache?
+
+Yes, and MongoDB has a built-in expiry. A TTL index on a date field removes documents some time after that date passes. The catch is in MongoDB's documentation: the background task that removes expired documents runs every 60 seconds, and "the TTL index does not guarantee that expired data is deleted immediately upon expiration". Expired documents can stay for longer than a minute under load. So, as with Postgres, the read must check the expiry itself.
+
+```ts title="mongo-cache.ts"
+// The part of a MongoDB collection this example uses, declared by hand so it needs no driver types.
+type CacheDoc<V> = { _id: string; value: V; expiresAt: Date }
+type CacheCollection<V> = {
+  findOne(filter: { _id: string }): Promise<CacheDoc<V> | null>
+  replaceOne(filter: { _id: string }, doc: CacheDoc<V>, options: { upsert: true }): Promise<unknown>
+  createIndex(spec: { expiresAt: 1 }, options: { expireAfterSeconds: 0 }): Promise<string>
+}
+
+export async function prepare<V>(cache: CacheCollection<V>): Promise<void> {
+  // expireAfterSeconds: 0 means "remove at the time stored in expiresAt"
+  await cache.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+}
+
+export async function mongoGet<V>(cache: CacheCollection<V>, key: string): Promise<V | undefined> {
+  const doc = await cache.findOne({ _id: key })
+  if (!doc || doc.expiresAt.getTime() <= Date.now()) return undefined // the TTL monitor may be behind
+  return doc.value
+}
+
+export async function mongoSet<V>(cache: CacheCollection<V>, key: string, value: V, ttlMs: number): Promise<void> {
+  await cache.replaceOne({ _id: key }, { _id: key, value, expiresAt: new Date(Date.now() + ttlMs) }, { upsert: true })
+}
+```
+
+MongoDB is more useful for the next two jobs than for holding values: it has a change feed, which solves invalidation, and atomic single-document writes, which solve locks.
+
+## What about Memcached, Valkey or Dragonfly?
+
+They replace Redis with another cache server. If your reason for avoiding Redis is the extra infrastructure, they do not help: you still run, secure and monitor a separate service, and your code still talks to it over the network. If your reason is licensing or performance, that is a product comparison, and the architecture in this lesson does not change.
+
+## How do you cache at the edge without Redis?
+
+On Cloudflare Workers there is no process that stays around, so the options are platform services:
+
+- **Workers KV** is a global key-value store for read-heavy data. It is eventually consistent: Cloudflare says a change "may take up to 60 seconds or more to be visible in other global network locations".
+- **The Cache API** stores HTTP responses in the data center where the Worker ran. It does not replicate.
+- **Durable Objects** are single, globally addressable instances with strongly consistent storage. They are the tool for locks and coordination.
+
+[Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching) puts them side by side.
+
+## How do you invalidate copies without Redis Pub/Sub?
+
+If each server keeps its own copy, something has to carry the message "drop `user:42`". Any message transport works:
+
+| Transport | How it carries the message | Notes |
+| --- | --- | --- |
+| NATS | A subject every server subscribes to | NATS Core delivers at most once to whoever is connected |
+| RabbitMQ | A shared exchange, with one queue per server | The queue holds events while a server is disconnected |
+| MongoDB change streams | A change feed on a collection of events | Needs a replica set; MongoDB Atlas is one |
+| Durable Object RPC | One call per peer object | For apps whose cache runs inside Durable Objects |
+
+MongoDB's documentation describes change streams as a way to subscribe to data changes without manually tailing the oplog, and says they are available for replica sets and sharded clusters. Because a message can be lost while a server is disconnected, a good cache also treats its memory as untrusted after a gap and keeps a TTL as a backstop. [Cache invalidation with Pub/Sub](/docs/learn/cache-invalidation-pub-sub) covers that part.
+
+## How do you lock a cache rebuild without Redis?
+
+A lock needs one operation that is atomic: "set this key only if it does not exist, and expire it". Redis offers `SET key token NX PX ttl` for this. Without Redis you can build the same on any store that has an atomic conditional write: a Mongo document with a unique `_id`, or a Durable Object, which runs one operation at a time for its keys.
+
+```ts title="lock.ts"
+import { randomUUID } from 'node:crypto'
+import type { Coordination } from 'lazy-layers-cache/coordination'
+
+// Runs `work` only if this caller wins the lock. Returns undefined if someone else holds it.
+export async function withLock<T>(
+  coordination: Coordination,
+  name: string,
+  ttlMs: number,
+  work: () => Promise<T>,
+): Promise<T | undefined> {
+  const token = randomUUID()
+  const won = await coordination.set(`lock:${name}`, token, { ifAbsent: true, ttlMs })
+  if (!won) return undefined
+  try {
+    return await work()
+  } finally {
+    await coordination.delIfEquals(`lock:${name}`, token) // release only our own lock
+  }
+}
+```
+
+The lock is a lease: it expires after `ttlMs` even if the work is still running, so it is not an exactly-once guarantee. For a cache rebuild, which should be safe to run twice, that is acceptable. See [cache stampede](/docs/learn/cache-stampede) for the full argument.
+
+## Which option fits? Comparison table
+
+| Option | Shared between servers | Read latency | TTL precision | Invalidation | Ops cost |
+| --- | --- | --- | --- | --- | --- |
+| In-process memory | No | Nanoseconds to microseconds | Exact, checked on read | Needs a bus, or a short TTL | None |
+| PostgreSQL UNLOGGED table | Yes | A database query | Exact if you filter on `expires_at` | You build it | A table, a sweep job and more load on the database |
+| MongoDB with a TTL index | Yes | A database round trip | Exact if you check on read; removal 60 s or later | Change streams (replica set) | None if you already run it |
+| Cloudflare Durable Objects | Yes, per object | An RPC to the object | Exact | Durable Object RPC | None on Workers |
+| Cloudflare KV | Yes, global | Fast for hot keys served from Cloudflare's edge cache | Logical TTL in the value | None built in, eventually consistent | None on Workers |
+
+## The same idea with getOrSet
+
+Without Redis, lazy-layers-cache is an in-memory cache by default. `redis: false` gives one process a bounded L1 with S3-FIFO eviction, one loader call per key for concurrent callers, negative caching and stale fallback, and nothing else to run.
+
+```ts title="cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export type User = { id: string; name: string }
+
+export const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: false, // no Redis, no broker: L1 only
+  levels: { L1: { maxEntries: 10_000, ttlMs: 30_000 } }, // setupCache's L1 TTL is 10 s if you leave it out
+})
+```
+
+To run several instances without Redis, `lazy-layers-cache/coordination` gives you locks, counters, rate limits, a shared L2 cache tier and invalidation between instances on Cloudflare Durable Objects or MongoDB. On MongoDB each instance keeps its own L1 and change streams carry the invalidations:
+
+```ts title="mongo-cache-setup.ts"
+import { LazyLayersCache } from 'lazy-layers-cache/cache'
+import { MongoChangeStreamEventBus, mongoCoordination } from 'lazy-layers-cache/coordination'
+
+// A MongoDB database handle from your driver, typed loosely here to keep the example short.
+declare const db: { collection(name: string): any }
+
+const keys = db.collection('coordination')
+await keys.createIndex({ exp: 1 }, { expireAfterSeconds: 0 }) // removes expired keys
+export const coordination = mongoCoordination({ collection: () => keys }) // locks, counters, rate limits
+
+const events = db.collection('cache_events')
+await events.createIndex({ at: 1 }, { expireAfterSeconds: 3600 })
+const bus = new MongoChangeStreamEventBus({ collection: () => events })
+
+export const cache = new LazyLayersCache<string, { id: string; name: string }>({
+  eventBus: bus, // a delete on one instance reaches every instance's L1
+  levels: { L1: { ttlMs: 30_000 } },
+})
+```
+
+On Cloudflare Workers the Durable Object backend also provides a shared L2 tier that is strongly consistent, shown in the [coordination setup](/docs/setups/coordination). Cloudflare KV can be a shared L2 for read-heavy data (`setupCache({ redis: false, kv: { namespace } })` on Node.js, or `CloudflareWorkerCache` in a Worker), as described in the [Cloudflare KV setup](/docs/setups/cloudflare-kv).
+
+These are the limits you accept without Redis:
+
+- **MongoDB has no shared L2.** Each instance keeps its own L1, and change streams carry invalidations. They need a replica set, and on a standalone server the bus stays `disconnected` and L1 is bypassed.
+- **No cross-instance load lease inside `getOrSet`.** That lease comes from a Redis L2. With KV, or with the Durable Object cache tier as L2, each instance can still run its own load for a cold key. You can use the `withLock` pattern above for the few loads where that matters.
+- **KV is eventually consistent.** A write or delete can stay invisible in another location for 60 seconds or more, and a Queue delivers an invalidation to one consumer, not to every isolate's L1.
+- **Delivery is at most once.** A peer that is unreachable when an event is sent keeps its L1 entry until it expires, which is why the TTL still matters.
+
+The [coordination reference](/docs/reference/coordination) lists every method, and the guides for [NATS Core](/docs/guides/buses/nats-core) and [RabbitMQ](/docs/guides/buses/rabbitmq) cover the other transports.
+
+Next lesson: [Multi-level caching](/docs/learn/multi-level-cache).
+
+## Further reading
+
+- [MongoDB, TTL indexes](https://www.mongodb.com/docs/manual/core/index-ttl/): the expiry monitor runs every 60 seconds and does not delete expired data immediately.
+- [MongoDB, Change streams](https://www.mongodb.com/docs/manual/changeStreams/): subscribing to data changes on replica sets and sharded clusters, with resumable tokens.
+- [PostgreSQL, CREATE TABLE (UNLOGGED)](https://www.postgresql.org/docs/current/sql-createtable.html): unlogged tables skip the write-ahead log, are faster, and are truncated after a crash.
+- [Cloudflare, What are Durable Objects?](https://developers.cloudflare.com/durable-objects/what-are-durable-objects/): globally addressable objects with strongly consistent storage, used to coordinate clients.
+- [Cloudflare, How KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/): an eventually consistent store for read-heavy data, with changes taking 60 seconds or more to propagate.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): the consistency, cold start and load downsides of in-process caches.

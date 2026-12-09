@@ -233,7 +233,7 @@ A write touches five things and, on its own, tells nobody.
 That is the whole write. It is what step six of the load above runs, and the broadcast that follows it there is a separate step performed by `getOrSet`, not by the write itself.
 
 <Warning>
-  A direct `cache.set()` runs exactly those five steps and stops. It never publishes to the bus, and it never advances a generation counter. Peers learn about the value only when they read L2 themselves, or when a later invalidation reaches them. If you want the fan-out, the write has to come from a `getOrSet` loader.
+  A direct `cache.set()` runs those five steps and then, when an event bus is configured, publishes a `del` invalidation for the key. It does not send the value and it never advances a generation counter. Peers drop their copy and read the new value from L2 on their next request. If you want peers primed with the value itself, the write has to come from a `getOrSet` loader.
 </Warning>
 
 ## Invalidation

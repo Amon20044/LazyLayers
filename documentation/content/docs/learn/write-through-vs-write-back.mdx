@@ -1,0 +1,287 @@
+---
+title: "Write-through, write-back and write-around caching"
+description: "Write-through, write-back (write-behind) and write-around caching compared: what each does on a write, the consistency and data-loss risk, and TypeScript code."
+icon: "git-compare"
+seoTitle: "Write-through vs write-back vs write-around caching"
+faq:
+  - q: "What is the difference between write-through and write-back cache?"
+    a: "Write-through updates the cache and the database in the same request, so the write is durable when it returns and the next read hits the cache. Write-back writes only the cache and flushes to the database later, usually in batches. It is faster, but anything still buffered is lost if the cache fails before the flush."
+  - q: "Is write-behind the same as write-back?"
+    a: "In application caches, yes: both acknowledge the write at the cache and update the database later. Ehcache and most Java caches say write-behind; CPU cache texts say write-back. The hardware version flushes a line when it is evicted, while an application cache usually flushes on a timer or when a batch fills."
+  - q: "When should you use write-around caching?"
+    a: "Use it when written data is rarely read soon after, or when you want the cache to hold only what readers asked for. The write goes to the database, the cached copy is deleted, and the next read loads the committed row. It is the safest write policy to pair with cache-aside or read-through."
+  - q: "Can write-back caching lose data?"
+    a: "Yes. Between the cache write and the flush, the only copy of the change is in the cache. A crash, a restart or an eviction before the flush loses it, and so does a flush that keeps failing. That is why write-back fits counters and analytics, and does not fit orders, balances or anything you must not lose."
+  - q: "Which is better for read-heavy apps, write-through or cache-aside?"
+    a: "Cache-aside with delete on write, for most read-heavy apps. It caches only rows that are read, avoids the write-ordering race that updating the cache can cause, and survives a cache outage. Choose write-through when a user must read their own write straight from the cache and you accept slower writes and some unread cache entries."
+---
+
+**Write-through** writes the cache and the database together before the write returns. **Write-back**, also called write-behind, writes only the cache and flushes to the database later, so buffered writes can be lost. **Write-around** writes only the database and skips the cache, so the next read loads the new value. Pick by the latency and data loss you can accept.
+
+**Level:** one to ten · **You need:** [Caching strategies](/docs/learn/caching-strategies) and [The cache-aside pattern](/docs/learn/cache-aside-pattern)
+
+The [strategies overview](/docs/learn/caching-strategies) gives each of these a paragraph. This lesson takes the write side apart: what happens on a write, what breaks when one of two writes fails, and what each policy costs.
+
+## What happens on a write in each pattern?
+
+Reads are the same in all three: a hit comes from the cache and a miss goes to the database. The patterns differ only in what a write touches, and when.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant Cache
+  participant DB as Database
+  Note over App,DB: Write-through
+  App->>DB: write
+  DB-->>App: committed row
+  App->>Cache: store the row
+  App-->>App: return
+  Note over App,DB: Write-back
+  App->>Cache: store the value
+  App-->>App: return at once
+  Cache-->>DB: flush later, in a batch
+  Note over App,DB: Write-around
+  App->>DB: write
+  App->>Cache: delete the key
+  App-->>App: return
+```
+
+| | Write-through | Write-back (write-behind) | Write-around |
+| --- | --- | --- | --- |
+| Touches on a write | Database and cache | Cache only, database later | Database only, then deletes the cached copy |
+| Write latency | Both writes, in order | A cache write | A database write plus a delete |
+| Next read of that key | A hit with the new value | A hit with the new value | A miss, then a load |
+| If the cache fails | The database is right, the cache may be old | Buffered writes are lost | The database is right, a stale copy may stay until its TTL |
+| Complexity | Low | High: buffer, flush, retry, shutdown | Lowest |
+| Fits | Data a user re-reads right after saving | Counters, metrics, analytics | Most read-heavy data |
+
+The names come from the way a cache treats a write. [Microsoft's cache-aside guide](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside) describes write-through as updating the data store and the cache in the same write operation, so that readers see the new value immediately after a successful write. [Ehcache](https://www.ehcache.org/documentation/3.10/caching-patterns.html) describes write-behind as queueing writes and applying them to the system of record later, at the cost of some lag.
+
+## How does write-through caching work?
+
+On every write, update the database first, then put the committed row in the cache. [AWS ElastiCache documentation](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html) describes the strategy as adding or updating data in the cache whenever data is written to the database, and names its costs: every write makes two trips, and most written data is never read, which it calls cache churn.
+
+```ts title="save-user.ts"
+import { Redis } from 'ioredis'
+import { db, type User } from './db.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const TTL_SECONDS = 300
+
+export async function saveUser(id: string, changes: Partial<User>): Promise<User> {
+  const user = await db.users.update(id, changes) // 1. the database commits first and returns the new row
+
+  try {
+    await redis.set(`user:${id}`, JSON.stringify(user), 'EX', TTL_SECONDS) // 2. then the cache
+  } catch {
+    // The row is committed. If Redis is down the old copy can stay until its TTL.
+    // Do not fail the request: the database is the source of truth.
+  }
+  return user
+}
+```
+
+Two details in that code matter. The cache gets the row the database returned, not the request body, so defaults and triggers are in the cached copy. And the entry keeps a TTL, so a value that nobody reads again leaves the cache on its own. AWS recommends the same pairing of write-through and TTL.
+
+### What happens when one of the two writes fails?
+
+| Failure | Result | What to do |
+| --- | --- | --- |
+| The database write fails | Nothing was written to the cache, because the database goes first | Throw, as you would without a cache |
+| The cache write fails after the commit | The database is right and the cache holds the old value | Return success, try to delete the key, and rely on the TTL if Redis is down |
+| You wrote the cache first and the database failed | The cache holds a value that never existed | Do not write in this order |
+
+The [Redis cache consistency guide](https://redis.io/blog/cache-consistency-strategies/) puts the problem this way: a partial failure between the two writes leaves an inconsistency you have to resolve yourself.
+
+### Does write-through guarantee the cache is never stale?
+
+No. Two writers can reach the database in the order A, B and the cache in the order B, A, which leaves A's value in the cache while the database holds B's. [Alibaba Cloud's write-up on cache consistency](https://www.alibabacloud.com/blog/exploring-cache-data-consistency_600308) shows this exact interleaving for "update the database, then update the cache". Deleting the key instead has no such problem, which is why the next sections lean on delete. The fix for write-through is a version check, covered in [cache consistency](/docs/learn/cache-consistency).
+
+## What is write-back (write-behind) caching?
+
+Write-back acknowledges a write as soon as the cache has it, and a background job writes to the database later. Two things make it fast. The write does not wait for the database. And many writes to one key collapse into one: a counter bumped 1,000 times in a second is one row write, not 1,000.
+
+This is a buffer that does that, with reads that see buffered values:
+
+```ts title="write-behind.ts"
+import { db } from './db.ts'
+
+type Flush<V> = (entries: [string, V][]) => Promise<void>
+
+export class WriteBehind<V> {
+  private pending = new Map<string, V>()
+  private flushing = new Map<string, V>()
+  private running: Promise<void> | undefined
+  private readonly timer: NodeJS.Timeout
+  private readonly flushBatch: Flush<V>
+
+  constructor(flushBatch: Flush<V>, intervalMs = 1_000) {
+    this.flushBatch = flushBatch
+    this.timer = setInterval(() => void this.flush(), intervalMs)
+    this.timer.unref()
+  }
+
+  /** Later writes to the same key replace earlier ones, so a burst becomes one row write. */
+  write(key: string, value: V): void {
+    this.pending.set(key, value)
+  }
+
+  read(key: string): V | undefined {
+    return this.pending.get(key) ?? this.flushing.get(key)
+  }
+
+  flush(): Promise<void> {
+    this.running ??= this.drain().finally(() => (this.running = undefined))
+    return this.running
+  }
+
+  private async drain(): Promise<void> {
+    if (this.pending.size === 0) return
+    this.flushing = this.pending
+    this.pending = new Map()
+    try {
+      await this.flushBatch([...this.flushing])
+    } catch {
+      // Put the batch back, unless a newer write for the same key arrived meanwhile.
+      for (const [key, value] of this.flushing) if (!this.pending.has(key)) this.pending.set(key, value)
+    } finally {
+      this.flushing = new Map()
+    }
+  }
+
+  async close(): Promise<void> {
+    clearInterval(this.timer)
+    await this.flush()
+  }
+}
+
+export const views = new WriteBehind<number>((entries) =>
+  db.views.upsertMany(entries.map(([key, count]) => ({ key, views: count }))),
+)
+
+export function recordView(pageId: string): void {
+  const key = `views:${pageId}`
+  views.write(key, (views.read(key) ?? 0) + 1)
+}
+
+process.once('SIGTERM', () => void views.close()) // flush what is buffered before the process exits
+```
+
+Run against a database that is down, then back up, this buffer keeps the latest value per key and writes it once the database returns. It still has the property that defines write-back: until `flush` succeeds, the only copy of the change is in this process's memory. A `kill -9`, an out-of-memory kill or a crash loses it. A `SIGTERM` handler narrows the window and does not close it.
+
+### Is write-behind the same as write-back?
+
+For application caches, yes. Ehcache and most Java caches say write-behind, and CPU cache texts say write-back. One difference is worth knowing. [Wikipedia's article on caches](https://en.wikipedia.org/wiki/Cache_(computing)) describes the hardware version as postponing the write until the modified block is about to be replaced, a lazy write, with the cache marking blocks as dirty. An application cache has no hardware doing that. You write the dirty tracking, the batch, the retry and the shutdown path, which is the code above.
+
+### When is write-behind safe?
+
+The Redis consistency guide places write-behind with write-heavy workloads and lower-risk data such as analytics events and counters, in exchange for a data-loss window if the cache fails. Apply that test to the data, not the system:
+
+| Data | Write-back? | Why |
+| --- | --- | --- |
+| Page view counts, "last seen" times | Yes | A lost second of views changes nothing |
+| Metrics, analytics events | Yes | Aggregates absorb a small loss |
+| Settings a user just saved | No | They expect it to be there after a restart |
+| Orders, payments, balances | No | A lost write is an incident |
+
+If you need asynchronous writes without a loss window, the usual answer is a durable queue, not a cache. The [transactional outbox pattern](https://microservices.io/patterns/data/transactional-outbox.html) stores the outgoing message in the database, inside the same transaction as the business change, and a relay sends it later.
+
+## When should you use write-around caching?
+
+Write only to the database, then delete the cached copy. The next read misses and loads the committed row. Nothing in the cache is written from the write path, so the cache holds only rows that readers asked for.
+
+```ts title="update-user.ts"
+import { Redis } from 'ioredis'
+import { db, type User } from './db.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+
+export async function updateUser(id: string, changes: Partial<User>): Promise<void> {
+  await db.users.update(id, changes) // write around the cache: only the database
+  await redis.del(`user:${id}`) // the next read misses and loads the committed row
+}
+```
+
+AWS's guide to caching DynamoDB reads takes this position. It says writing to the cache on write is wasteful, because nothing says the item will be read soon, and has writes invalidate the related entries instead. Facebook's memcache paper reaches the same choice for a different reason: writes go to the database and then delete the cached value, "because deletes are idempotent" (Nishtala et al., NSDI 2013). Running a delete twice leaves the same state. Running an update twice, or in the wrong order, may not.
+
+The cost is one miss after each write, and a window in which a slow reader can put the old value back. That race is the subject of [cache consistency](/docs/learn/cache-consistency).
+
+## Which write policy goes with cache-aside or read-through?
+
+| Read policy | Write policy | Notes |
+| --- | --- | --- |
+| Cache-aside | Write-around | The default. The application deletes after the commit |
+| Read-through | Write-around | The same, with the loader inside the cache. See [read-through cache](/docs/learn/read-through-cache) |
+| Read-through | Write-through | Reads right after a write hit. Ehcache models this as a loader and a writer on the cache |
+| Read-through | Write-back | Reads must also look in the write buffer, as `read` does above |
+
+A cache that has a writer component, as in Ehcache's description of write-through, calls your database code for you. A cache that only has a loader, such as Redis or lazy-layers-cache, does not: the write to the database stays in your code.
+
+## What is the difference between CPU caches and application caches?
+
+The names are borrowed from hardware, where the policies decide when a cache line reaches main memory. In a CPU cache the hardware tracks dirty lines. In an application cache your code does, and the backing store is a database that other services also write to. A lost buffered write there is a missing row, not a slower memory access. Use the hardware names as vocabulary, and decide with the application-level costs in the table above.
+
+## The same idea with getOrSet
+
+lazy-layers-cache is a read-through cache with write-around and a cache-side write-through. It does not write to your database and it has no write-back.
+
+```ts title="users.ts"
+import { setupCache } from 'lazy-layers-cache'
+import { db, type User } from './db.ts'
+
+const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: { required: true }, // reads REDIS_URL
+  ttlMs: 300_000,
+})
+
+export function getUser(id: string): Promise<User | undefined> {
+  return cache.getOrSet(`user:${id}`, async () => (await db.users.find(id)) ?? undefined)
+}
+
+// Write-around: commit, then drop the key everywhere.
+export async function renameUser(id: string, name: string): Promise<void> {
+  await db.users.update(id, { name })
+  await cache.invalidate(`user:${id}`)
+}
+
+// Write-through into the cache layers: commit, then store the row you already have.
+export async function saveUser(id: string, changes: Partial<User>): Promise<User> {
+  const user = await db.users.update(id, changes)
+  await cache.set(`user:${id}`, user)
+  return user
+}
+```
+
+| Policy | In lazy-layers-cache |
+| --- | --- |
+| Read-through | `getOrSet(key, loader)` and `getOrSetMany`. See [`getOrSet`](/docs/reference/api#getorset) |
+| Write-around | `invalidate(key)`, `invalidateByPattern(pattern)` or `invalidateTags(tags)` after the commit |
+| Write-through, into the cache layers | `set(key, value)` after the commit |
+| Write-through, with the cache calling your database writer | Not provided: the database write stays in your code |
+| Write-back, write-behind | Not provided: there is no flush queue |
+
+What `set` does, from the source and its tests: it writes the value to memory and to Redis on this server, then publishes a delete for the key on the event bus. Other servers drop their memory copy and read the new value from Redis. A `getOrSet` load that started before the `set` cannot overwrite it when it finishes. That makes `set` a write-through to the cache layers, as long as you write the database first and pass it the committed row. `invalidate` has the same fencing, and it leaves the next read to load the value.
+
+For most data prefer `invalidate`: it needs no row, it cannot store a value the database would reject, and it avoids the write-ordering race above. Use `set` when the next read must hit and you hold the committed row.
+
+Two edges to know about:
+
+- **Do not build write-back on `set`.** Memory and Redis are caches, with TTLs, eviction limits and restarts. A change that exists only there has no durable copy. The library gives you nothing that flushes it.
+- **The transactions entry point is not a write-back mechanism.** `lazy-layers-cache/transactions` coordinates which worker may run one durable operation through a Redis primary. It does not cache a result, run your business callback or flush anything to a database, and its reference says the durable record, provider idempotency, reconciliation and outbox stay with your application. Read [transaction coordination](/docs/reference/transactions) before using it for anything that involves money.
+
+For how `invalidate` reaches other servers, read [invalidation](/docs/concepts/invalidation) and [event buses](/docs/guides/event-buses).
+
+Next lesson: [Cache consistency](/docs/learn/cache-consistency).
+
+## Further reading
+
+- [AWS ElastiCache, caching strategies](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html): write-through and lazy loading with their advantages and disadvantages, including the two-trip write and cache churn, and why to add a TTL.
+- [Ehcache, caching patterns](https://www.ehcache.org/documentation/3.10/caching-patterns.html): defines cache-aside, read-through, write-through and write-behind, with write-behind queueing writes at the cost of some lag.
+- [Microsoft, Cache-Aside pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside): notes that many caches provide read-through, write-through or write-behind, and contrasts cache-aside staleness after a write with write-through.
+- [Redis, cache consistency strategies](https://redis.io/blog/cache-consistency-strategies/): compares cache-aside, write-through and write-behind, and places write-behind with counters and analytics events.
+- [AWS Prescriptive Guidance, cache write behavior](https://docs.aws.amazon.com/prescriptive-guidance/latest/dynamodb-elasticache-integration/cache-write.html): explains why a DynamoDB read-through cache invalidates on write instead of writing through.
+- [Alibaba Cloud, Exploring cache data consistency](https://www.alibabacloud.com/blog/exploring-cache-data-consistency_600308): shows how two writers can leave the cache stale when both the database and the cache are updated.
+- [Nishtala et al., Scaling Memcache at Facebook, NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala): writes go to the database and then delete the cached value, because deletes are idempotent.
+- [Wikipedia, Cache (computing)](https://en.wikipedia.org/wiki/Cache_(computing)): the hardware definitions of write-through, write-back and write-around, and the dirty bit.
+- [microservices.io, Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html): saves outgoing messages in the same database transaction as the change, for reliable asynchronous delivery.
