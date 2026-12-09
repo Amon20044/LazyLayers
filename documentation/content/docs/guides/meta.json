@@ -1,6 +1,7 @@
 {
   "title": "Guides",
   "pages": [
+    "from-cacheable",
     "stampede-protection",
     "batches-and-freshness",
     "redis-lua-scripts",

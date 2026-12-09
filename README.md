@@ -329,6 +329,8 @@ A warm hit through `layers` costs the same as through `l1`/`l2` (380 ns against 
 
 Every library ran the loader once per key in the herd. Lazy Layers is fastest on a warm hit and misses least on skewed traffic; layered-loader and async-cache-dedupe are faster on a miss, where Lazy Layers spends time on its guards (in-flight dedupe across L2, mutation fencing, timeouts, fail-safe snapshots). The comparison covers in-process behaviour only; shared-tier and multi-instance behaviour are not measured there. If a number does not reproduce, open a [benchmark dispute](https://github.com/Amon20044/LazyLayers/issues/new?template=benchmark_dispute.yml).
 
+**Coming from cacheable?** `set`, `get`, `getOrSet`, LRU limits, `getMany` / `setMany` / `deleteMany`, tags, namespaces and a memory layer over a shared store all carry over. [Moving from cacheable](https://layerscache.com/docs/guides/from-cacheable) maps every option and method, and lists what lazy-layers-cache does not have (`wrap`, `take`, `getRaw`, Keyv adapters).
+
 
 ## Find the next answer
 
@@ -341,6 +343,7 @@ Every library ran the loader once per key in the herd. Lazy Layers is fastest on
 | Inspect cache behavior | [Observability](https://layerscache.com/docs/guides/observability) |
 | Look up a method or option | [API](https://layerscache.com/docs/reference/api) · [Configuration](https://layerscache.com/docs/reference/configuration) |
 | Compare it with other caches | [Comparison](https://layerscache.com/docs/comparison) · [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md) |
+| Move from cacheable | [Moving from cacheable](https://layerscache.com/docs/guides/from-cacheable) |
 | Find a short answer | [FAQ](https://layerscache.com/docs/faq) |
 | Learn caching from the start | [Learn caching](https://layerscache.com/docs/learn) |
 
