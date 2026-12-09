@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 const { createCache, MemoryStore, ObservabilityCollector } = await import('../dist/index.js');
 
-const statsOnly = { enabled: true, server: false, quiet: true, maxEvents: 0 };
+const statsOnly = { enabled: true, server: false, maxEvents: 0 };
 
 test('stats() is undefined while observability is off', async () => {
   const cache = createCache();
@@ -134,4 +134,17 @@ test('the event buffer stays within maxBufferBytes and keeps the newest events',
     'chronological',
   );
   assert.equal(collector.overview().totalEvents, 500);
+});
+
+test('counting only prints no dashboard notice and no generated token', async () => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    const cache = createCache({ observability: statsOnly });
+    await cache.close();
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(warnings, []);
 });

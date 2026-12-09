@@ -328,6 +328,14 @@ export interface OverviewSnapshot {
 export interface ConfigSnapshot {
   source: string;
   route: string;
+  /** The server and process this cache runs in. */
+  instance?: {
+    hostname?: string;
+    pid: number;
+    runtime: string;
+    platform: string;
+    rssBytes: number;
+  };
   layers: {
     l1: {
       enabled: boolean;
