@@ -41,6 +41,7 @@ export type {
   ObservabilityPrometheusOptions,
   ObservabilityServerOptions,
   OverviewSnapshot,
+  CacheStats,
   RecordedEvent,
   ResolvedObservabilityOptions,
 } from './types.js';
