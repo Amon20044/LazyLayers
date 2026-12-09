@@ -294,6 +294,7 @@ export type {
   ObservabilityServerHandle,
   ObservabilityServerOptions,
   OverviewSnapshot,
+  CacheStats,
   PrometheusGauges,
   RecordedEvent,
   ResolvedObservabilityOptions,
