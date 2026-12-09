@@ -3,13 +3,17 @@
   "version": "0.0.19",
   "private": true,
   "scripts": {
+    "prebuild": "node scripts/page-dates.mjs",
     "build": "next build",
+    "predev": "node scripts/page-dates.mjs",
     "dev": "next dev",
     "start": "next start",
     "types:check": "next typegen && tsc --noEmit",
     "lint": "eslint",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "postdeploy": "node scripts/submit-sitemap.mjs",
+    "sitemap:check": "node scripts/submit-sitemap.mjs --dry-run"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.100",

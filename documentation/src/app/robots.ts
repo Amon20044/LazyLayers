@@ -28,6 +28,7 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: '*', allow: '/', disallow: ['/api/'] },
       { userAgent: aiCrawlers, allow: '/', disallow: ['/api/'] },
     ],
-    sitemap: [`${siteUrl}/sitemap.xml`, `${siteUrl}/docs/sitemap.xml`],
+    // One sitemap for the whole origin; the site Worker joins the site and docs halves.
+    sitemap: `${siteUrl}/sitemap.xml`,
   };
 }
