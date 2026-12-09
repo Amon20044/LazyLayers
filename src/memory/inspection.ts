@@ -55,6 +55,11 @@ export function describeEncodedEntry(
   page: InspectionPage,
   decodeLimits: ResolvedDecodeLimits,
 ): KeyInspection {
+  const encoding = ENCODING_BY_TAG[buffer.toString('ascii', 0, 4)] ?? 'legacy';
+  // An uncompressed record decodes from its own bytes, so its size is known.
+  if (knownOriginalBytes <= 0 && (encoding === 'msgpack' || encoding === 'json')) {
+    knownOriginalBytes = buffer.byteLength;
+  }
   const originalBytes = knownOriginalBytes > 0 ? knownOriginalBytes : buffer.byteLength;
   const inspection: KeyInspection = {
     key,
@@ -62,7 +67,7 @@ export function describeEncodedEntry(
     serializedBytes: buffer.byteLength,
     deserializedBytes: originalBytes,
     compressionRatio: sizeSavings(buffer.byteLength, originalBytes),
-    encoding: ENCODING_BY_TAG[buffer.toString('ascii', 0, 4)] ?? 'legacy',
+    encoding,
   };
   if (!page.includeValues) return inspection;
 
