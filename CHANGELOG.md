@@ -1,5 +1,40 @@
 # Changelog
 
+## 9.2.0 (unreleased)
+
+No wire-format changes: 9.x servers can share Redis and an event bus.
+
+### Added
+
+- `cache.stats()`: `hits`, `misses`, `hitRate`, `hitsByLevel`, `negativeHits`, `loads`,
+  `loadErrors`, `loadTimeouts`, `coalesced`, `staleServed`, `originOffload`, `sets`, `deletes`
+  and `since`. A lookup counts once: a memory miss answered by the shared layer is one L2 hit.
+  `stats({ reset: true })` returns the window and starts a new one. It reads the observability
+  counters, so it returns `undefined` while observability is off and such a cache does no counting.
+- `observability.maxEvents: 0` counts without keeping any event: no copy per event, no dashboard
+  notice and no generated token when the server is also off. In a benchmark of memory hits its
+  extra cost (0 to 20 ns per hit) was within the run-to-run noise.
+- `observability.maxBufferBytes` (`LAZY_OBS_MAX_BUFFER_BYTES`, default 1 MiB) caps the bytes the
+  event buffer holds, whatever `maxEvents` is. Before, 1,000 events of up to 64 KiB each could
+  hold 64 MiB.
+- The dashboard is redesigned in the LazyLayers brand: a live layer stack where each request lands
+  on the layer that answered it, answers per second by layer, loader latency percentiles, memory
+  budget, circuit breakers and stale values served, a key explorer with a decoded value preview
+  and a tree view, a live feed with filters, light and dark themes, and a phone layout. It shows
+  only the layers the cache has, and names the host and process it runs in.
+- `scripts/demo-dashboard.mjs` runs a cache under simulated traffic with the dashboard on.
+- Docs: [Your own servers](https://layerscache.com/docs/setups/self-hosted) (EC2, VMs and bare
+  metal, with or without Redis) and [Moving from cacheable](https://layerscache.com/docs/guides/from-cacheable).
+
+### Fixed
+
+- The overview's `hitRatio` counted a lookup that missed memory and was answered by the shared
+  layer as both a hit and a miss, so a cache answering every read from Redis showed 50%.
+- The key explorer marked every uncompressed memory entry as truncated and never showed its value.
+- `emit()` allocated two closures per handler for every event while anyone listened.
+- The JSDoc example of `createCache` used `memory({ maxBytes })`, which is not an option;
+  it is `maxMemory`.
+
 ## 9.1.0 (2026-12-05)
 
 No API or wire-format changes: 9.0 and 9.1 servers can share Redis and an event bus.
