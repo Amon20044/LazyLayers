@@ -28,3 +28,4 @@ next-env.d.ts
 /.open-next/
 /.wrangler/
 .dev.vars*
+scripts/.indexnow-state.json
