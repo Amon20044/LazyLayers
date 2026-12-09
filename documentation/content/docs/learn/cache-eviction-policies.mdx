@@ -217,7 +217,7 @@ The `volatile-*` policies behave like `noeviction` when no key has a TTL, which 
 
 Redis approximates LRU by sampling a few keys and evicting the least recently used of them. `maxmemory-samples` defaults to 5 in `redis.conf`, and a value of 10 gets closer to true LRU at some CPU cost.
 
-```conf title="redis.conf"
+```text title="redis.conf"
 maxmemory 2gb
 maxmemory-policy allkeys-lru
 maxmemory-samples 5
