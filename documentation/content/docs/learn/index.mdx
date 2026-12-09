@@ -22,7 +22,7 @@ const user = await cache.getOrSet(`user:${id}`, () => db.users.find(id))
 
 The lessons explain what that call has to do for you: read the nearest copy, load once on a miss, expire, evict, invalidate, survive Redis going down, and keep many servers in agreement.
 
-The course has three levels. Each one starts where the previous one stops working.
+The course has three levels. Each one starts where the previous one stops working, and the patterns section between the first two fills in the ideas every cache needs.
 
 ```mermaid
 flowchart LR
@@ -42,7 +42,22 @@ Read these in order if caching is new to you. You need only Node.js.
 | [Caching strategies](/docs/learn/caching-strategies) | Cache-aside, read-through, write-through, write-back and write-around, and which to choose |
 | [The cache-aside pattern](/docs/learn/cache-aside-pattern) | How lazy loading works, written by hand and with one call |
 | [Cache invalidation](/docs/learn/cache-invalidation) | When to delete, when to expire, and how to clear a whole key family by pattern or tag |
-| [LRU cache and eviction policies](/docs/learn/lru-cache) | How to implement an LRU cache, and when LFU, SIEVE or S3-FIFO do better |
+| [LRU cache and eviction policies](/docs/learn/lru-cache) | How to implement an LRU cache with a Map and a linked list |
+
+## One to ten: patterns and freshness
+
+What happens around a cache-aside read: who writes, how long a value lives, what gets evicted, and how to answer while a value reloads.
+
+| Lesson | You will be able to answer |
+| --- | --- |
+| [Read-through cache](/docs/learn/read-through-cache) | How a read-through cache differs from cache-aside, and when callers should only talk to the cache |
+| [Write-through, write-back and write-around](/docs/learn/write-through-vs-write-back) | What each write policy does, and what it risks in consistency and lost writes |
+| [Choosing a cache TTL](/docs/learn/cache-ttl) | How long to cache each kind of data, TTL jitter, and sliding versus absolute expiry |
+| [Cache eviction policies compared](/docs/learn/cache-eviction-policies) | How LRU, LFU, FIFO, ARC, W-TinyLFU, SIEVE and S3-FIFO choose a victim, and which to pick |
+| [Negative caching](/docs/learn/negative-caching) | How to cache "not found" so missing keys stop reaching the database |
+| [Request coalescing (singleflight)](/docs/learn/request-coalescing) | How concurrent callers for one key share one in-flight load |
+| [Stale-while-revalidate](/docs/learn/stale-while-revalidate) | How to serve an expired value at once and refresh it in the background, in HTTP and in code |
+| [Cache warming](/docs/learn/cache-warming) | When to pre-warm a cache on deploy, which keys to load, and when lazy loading is enough |
 
 ## One to ten: Redis and a database
 
@@ -52,14 +67,26 @@ Read these in order if caching is new to you. You need only Node.js.
 | [Delete Redis keys by pattern](/docs/learn/redis-delete-keys-by-pattern) | Why `KEYS` blocks Redis, how `SCAN` and `UNLINK` work, and how to clear `user:42:*` safely |
 | [Database caching with PostgreSQL](/docs/learn/database-caching-postgres) | What PostgreSQL already caches, and how to cache query results in front of it |
 | [Caching in Node.js](/docs/learn/nodejs-caching) | In-memory versus Redis caching, and how node-cache, lru-cache, keyv and cache-manager differ |
+| [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache) | When one server's memory is enough, when you need a shared cache, and why most apps use both |
+| [Caching without Redis](/docs/learn/cache-without-redis) | How to cache with no Redis: in memory, in PostgreSQL or MongoDB, or with Durable Objects |
+| [Cache API responses in Express](/docs/learn/express-api-caching) | How to cache Express responses with middleware, a data cache and Cache-Control headers |
+| [NestJS caching with Redis](/docs/learn/nestjs-caching) | How to set up CacheModule with Keyv and Redis, and what it leaves to you |
+| [Caching in serverless functions](/docs/learn/serverless-caching) | What survives between Lambda, Vercel and Workers invocations, and when to add Redis |
 
 ## Ten to a hundred: a fleet of servers
 
 | Lesson | You will be able to answer |
 | --- | --- |
 | [Cache stampede and the thundering herd](/docs/learn/cache-stampede) | Why a popular key expiring can take a database down, and five ways to stop it |
+| [Refresh-ahead caching](/docs/learn/refresh-ahead-caching) | How to reload hot keys before they expire, and how it differs from stale-while-revalidate |
+| [Multi-level caching (L1 and L2)](/docs/learn/multi-level-cache) | How an in-memory L1 in front of a shared Redis L2 reads, writes, invalidates and is sized |
+| [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub) | How Pub/Sub invalidation keeps every server's memory in sync, and survives lost or reordered messages |
+| [Cache consistency with a database](/docs/learn/cache-consistency) | Delete versus update on write, the stale-set race, CDC, versions and leases |
+| [Hot keys](/docs/learn/hot-keys) | How to find a hot key in Redis and spread its load |
+| [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching) | How isolate memory, the Cache API, KV and Durable Objects compare, and how to layer them |
 | [Distributed cache system design](/docs/learn/distributed-cache-system-design) | How to answer "design a distributed cache" in an interview and build one for real |
 | [How Discord, Meta, Uber and others handle caching](/docs/learn/how-companies-cache) | Which caching patterns Discord, Meta, Uber, Twitter, Slack, Cloudflare, Netflix, Shopify and AWS wrote about, with a link to each source |
+| [Caching interview questions](/docs/learn/caching-interview-questions) | 30 caching questions asked in system design interviews, with short answers and a lesson for each |
 
 Every paper, engineering post and library cited in the course is listed, with the lessons that use it, on the [research papers and references](/docs/learn/references) page.
 

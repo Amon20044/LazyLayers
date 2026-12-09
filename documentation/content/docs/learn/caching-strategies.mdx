@@ -104,6 +104,8 @@ The data flow is the same. The difference is who writes the glue code.
 | Duplicate loads for one key | One per concurrent miss, unless you add locking | One, because the cache sees every miss |
 | Typical tool | Redis with hand-written code | A library such as lazy-layers-cache |
 
+The full lesson, with the loader contract and failure cases, is [read-through cache](/docs/learn/read-through-cache). The trick that runs 100 misses once is [request coalescing](/docs/learn/request-coalescing).
+
 ## Write-through
 
 On every write, update the database and then the cache in the same request. The next read is a guaranteed hit with the new value. The costs: every write is slower, and you cache data that may never be read.
@@ -129,6 +131,8 @@ The application writes only to the cache, and a background process flushes chang
 | If the cache fails | Nothing is lost | Buffered writes are lost |
 | Good for | Profiles, settings | Counters, metrics |
 
+The [write-through, write-back and write-around](/docs/learn/write-through-vs-write-back) lesson builds a write-back buffer with flush, retry and shutdown handling, and compares all three writes in one table.
+
 ## Write-around
 
 Write only to the database, then delete the cached copy. The next read misses and loads the committed value. This is the safest write strategy to pair with cache-aside or read-through, because the cache never holds a value the database rejected.
@@ -138,7 +142,7 @@ await db.users.update(id, changes)
 await cache.invalidate(`user:${id}`)
 ```
 
-Deleting is safer than updating the cache from the write path: two concurrent writers can update the cache in the opposite order from the database, but two deletes always leave the cache empty. Read more in [cache invalidation](/docs/learn/cache-invalidation).
+Deleting is safer than updating the cache from the write path: two concurrent writers can update the cache in the opposite order from the database, but two deletes always leave the cache empty. Read more in [cache invalidation](/docs/learn/cache-invalidation), and for the races that remain, [cache consistency with a database](/docs/learn/cache-consistency).
 
 ## Refresh-ahead
 
@@ -149,7 +153,7 @@ Reload a key in the background shortly before it expires, while callers keep rea
 const price = await cache.getOrSet(`price:${sku}`, () => pricing.get(sku), { earlyRefresh: 0.8 })
 ```
 
-The cost is reloading keys that nobody asks for again, so use it for a short list of hot keys, not everything.
+The cost is reloading keys that nobody asks for again, so use it for a short list of hot keys, not everything. The [refresh-ahead caching](/docs/learn/refresh-ahead-caching) lesson compares a fixed threshold with probabilistic early expiration, and [stale-while-revalidate](/docs/learn/stale-while-revalidate) covers the sibling that reloads after expiry.
 
 ## What are the Redis caching strategies?
 
@@ -174,6 +178,21 @@ Redis is a store, not a strategy. It does not call your database, so with Redis 
 | Serve stale while reloading | `staleWhileRevalidate: true` |
 
 For how the library keeps layers and servers in step after a write, read [invalidation](/docs/concepts/invalidation) and [lazy loading](/docs/concepts/lazy-loading).
+
+## Go deeper on each strategy
+
+| Topic | Lesson |
+| --- | --- |
+| Load on a miss through the cache | [Read-through cache](/docs/learn/read-through-cache) |
+| Writes that update, buffer or skip the cache | [Write-through, write-back and write-around](/docs/learn/write-through-vs-write-back) |
+| How long a value may live | [Choosing a cache TTL](/docs/learn/cache-ttl) |
+| What leaves when the cache is full | [Cache eviction policies compared](/docs/learn/cache-eviction-policies) |
+| Reload before expiry | [Refresh-ahead caching](/docs/learn/refresh-ahead-caching) |
+| Serve the old value while reloading | [Stale-while-revalidate](/docs/learn/stale-while-revalidate) |
+| Remember that something does not exist | [Negative caching](/docs/learn/negative-caching) |
+| One loader call for many concurrent misses | [Request coalescing](/docs/learn/request-coalescing) |
+| Fill the cache before traffic arrives | [Cache warming](/docs/learn/cache-warming) |
+| Memory in each server, a shared store, or both | [In-memory vs distributed cache](/docs/learn/in-memory-vs-distributed-cache) and [multi-level caching](/docs/learn/multi-level-cache) |
 
 Next lesson: [the cache-aside pattern](/docs/learn/cache-aside-pattern).
 

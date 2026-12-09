@@ -1,0 +1,264 @@
+---
+title: "Refresh-ahead caching"
+description: "Refresh-ahead reloads hot entries before they expire so readers never wait on a miss. How it works, how it differs from stale-while-revalidate, and XFetch."
+icon: "timer"
+seoTitle: "Refresh-ahead caching: reload keys before they expire"
+faq:
+  - q: "What is refresh-ahead caching?"
+    a: "Refresh-ahead caching reloads an entry in the background before it expires. When a read lands in the last part of the entry's lifetime, such as the final 20%, the cache returns the current value at once and starts one reload. The new value replaces the old one before the TTL ends, so a hot key never expires in front of a reader."
+  - q: "What is the difference between refresh-ahead and stale-while-revalidate?"
+    a: "Refresh-ahead acts before expiry and serves a value that is still valid. Stale-while-revalidate acts after expiry and serves a value that has already expired, inside a bounded window. Refresh-ahead keeps hot keys from expiring. Stale-while-revalidate covers the keys that did expire. Used together, a reader rarely waits for the origin."
+  - q: "Does refresh-ahead prevent cache stampedes?"
+    a: "For hot keys, mostly yes. A key that is reloaded before it expires is never missing, so there is no moment when many callers miss together. It does not help a cold key, a restarted process or a key deleted by an invalidation. Those still need request coalescing and, across servers, a lease."
+  - q: "What is XFetch?"
+    a: "XFetch is probabilistic early expiration, from a 2015 VLDB paper by Vattani, Chierichetti and Lowenstein. Each reader recomputes the value early with a probability that rises as the key nears expiry and as its load time grows. No lock or timer is needed, and the early recomputes are spread over time instead of all happening at once."
+  - q: "When should you not use refresh-ahead?"
+    a: "Skip it for keys read rarely, because each background reload is wasted if nobody reads the value again. Skip it for data that is cheap to load, where waiting on a miss costs little. Be careful where the origin is fragile, since refresh-ahead adds load at predictable moments, and where a reload failing quietly would hide a real outage."
+---
+
+**Refresh-ahead caching** reloads a cache entry before it expires, so readers never meet a miss on a hot key. When a read lands in the last part of an entry's lifetime, the cache returns the current value at once and starts one background reload. The new value replaces the old one before expiry arrives.
+
+**Level:** ten to a hundred · **You need:** [Cache stampede and the thundering herd](/docs/learn/cache-stampede) and [Stale-while-revalidate](/docs/learn/stale-while-revalidate)
+
+## What is refresh-ahead caching?
+
+Plain cache-aside waits for a miss. A key expires, the next reader finds nothing, loads the value and pays the full latency, and if the key is popular, so does everyone who arrives meanwhile. That is the cause of a [stampede](/docs/learn/cache-stampede).
+
+Refresh-ahead moves the load earlier. The cache does not wait for the key to disappear. It watches how old each entry is, and once an entry passes a threshold, a share of its TTL such as 80%, it reloads it. The entry never reaches zero while it is being read.
+
+The AWS Builders' Library describes the same idea with two TTLs. A **soft TTL** tells the client to attempt a refresh, and a **hard TTL** is when the entry is gone. Between them, the old data continues to be used while the refresh runs, and if the refresh fails the existing data stays usable until the hard TTL.
+
+## How does refresh-ahead work?
+
+An entry has three moments: written, refresh threshold, expiry. A read before the threshold is a plain hit. A read between the threshold and expiry is a hit that also starts one reload. A read after expiry is a miss.
+
+```mermaid
+sequenceDiagram
+  participant R as Reader
+  participant C as Cache
+  participant O as Origin
+  R->>C: get price (at 50% of the TTL)
+  C-->>R: current value
+  R->>C: get price (at 85% of the TTL)
+  C-->>R: current value, at once
+  C->>O: one background reload
+  O-->>C: new value, new TTL
+  R->>C: get price
+  C-->>R: new value
+```
+
+This is the whole mechanism in plain TypeScript.
+
+```ts title="refresh-ahead.ts"
+type Entry<V> = { value: V; expiresAt: number; refreshAt: number }
+
+export class RefreshAheadCache<V> {
+  private readonly entries = new Map<string, Entry<V>>()
+  private readonly loading = new Map<string, Promise<V>>()
+  private readonly ttlMs: number
+  private readonly fraction: number
+
+  constructor(ttlMs: number, fraction = 0.8) {
+    this.ttlMs = ttlMs
+    this.fraction = fraction // refresh once this share of the TTL has passed
+  }
+
+  async get(key: string, load: () => Promise<V>): Promise<V> {
+    const now = Date.now()
+    const entry = this.entries.get(key)
+
+    if (entry && now < entry.expiresAt) {
+      if (now >= entry.refreshAt) this.refreshInBackground(key, entry, load)
+      return entry.value // the reader never waits
+    }
+    return this.load(key, load) // missing or expired: this reader waits
+  }
+
+  private refreshInBackground(key: string, entry: Entry<V>, load: () => Promise<V>): void {
+    if (this.loading.has(key)) return // one reload at a time
+    // Next attempt halfway to expiry, so a failing origin is not retried on every read.
+    entry.refreshAt = (Date.now() + entry.expiresAt) / 2
+    this.load(key, load).catch((error: unknown) => console.error('refresh failed', key, error))
+  }
+
+  private load(key: string, load: () => Promise<V>): Promise<V> {
+    const running = this.loading.get(key)
+    if (running) return running
+
+    const promise = load()
+      .then((value) => {
+        const now = Date.now()
+        this.entries.set(key, {
+          value,
+          expiresAt: now + this.ttlMs,
+          refreshAt: now + this.ttlMs * this.fraction,
+        })
+        return value
+      })
+      .finally(() => this.loading.delete(key))
+
+    this.loading.set(key, promise)
+    return promise
+  }
+}
+```
+
+Three choices are worth noticing. The reload starts from a read, so a key nobody reads is never refreshed. The reload is shared per key, so a burst of reads in the window starts one load. And a failed reload leaves the current value in place and waits before trying again, so a down origin does not get a retry on every request.
+
+## Refresh-ahead, stale-while-revalidate or cache-aside?
+
+| | Cache-aside with a TTL | Stale-while-revalidate | Refresh-ahead |
+| --- | --- | --- | --- |
+| Reload starts | After a miss | On the first read after expiry | On the first read near the end of the lifetime |
+| The reader who triggers it gets | A wait for the origin | The expired value, at once | The current value, at once |
+| Value served can be expired | No | Yes, inside a window | No |
+| Handles a key nobody has read for a while | By loading it on the next read | Only if it is inside the window | No, it expires and the next read loads it |
+| Extra load | None | One reload per expiry | One reload per refresh, even if nobody reads the value again |
+
+Stale-while-revalidate and refresh-ahead do not compete. Refresh-ahead keeps popular keys away from expiry. Stale-while-revalidate catches the key that expired anyway, and covers a reload that failed. The [stale-while-revalidate lesson](/docs/learn/stale-while-revalidate) covers the second.
+
+## What is probabilistic early expiration (XFetch)?
+
+A fixed threshold has a flaw. With a 10 minute TTL and a threshold at 80%, every reader after minute 8 is eligible to start a reload, and you rely on a shared in-flight promise or a lease to make it one. Across many servers, each of which has its own in-flight map, many reloads can still start in the same moment.
+
+Vattani, Chierichetti and Lowenstein describe a different approach in "Optimal Probabilistic Cache Stampede Prevention" (VLDB 2015). They call the implementation XFetch. Each reader rolls a die. The closer the entry is to expiry, and the longer its last load took, the more likely this reader recomputes it early. No lock and no timer are involved. The paper's pseudocode, with the TTL, the last load time `delta` and a parameter `beta` that defaults to 1:
+
+```text
+function XFetch(key, ttl; beta = 1)
+  value, delta, expiry <- CacheRead(key)
+  if !value or Time() - delta * beta * log(rand()) >= expiry then
+    start <- Time()
+    value <- RecomputeValue()
+    delta <- Time() - start
+    CacheWrite(key, (value, delta), ttl)
+  end
+  return value
+end
+```
+
+`rand()` is between 0 and 1, so `log(rand())` is negative, and the expression adds a random head start to the current time. The paper says `beta` can be raised for stronger stampede protection if earlier expirations are not a concern.
+
+```ts title="xfetch.ts"
+type Entry<V> = { value: V; deltaMs: number; expiresAt: number }
+
+const entries = new Map<string, Entry<unknown>>()
+
+// beta = 1 is the paper's default. A larger beta refreshes earlier.
+export async function xfetch<V>(
+  key: string,
+  ttlMs: number,
+  load: () => Promise<V>,
+  beta = 1,
+): Promise<V> {
+  const entry = entries.get(key) as Entry<V> | undefined
+  const now = Date.now()
+
+  // Math.log(Math.random()) is negative, so this adds a random head start to "now".
+  const early = entry !== undefined && now - entry.deltaMs * beta * Math.log(Math.random()) >= entry.expiresAt
+
+  if (entry && !early) return entry.value
+
+  const started = Date.now()
+  const value = await load()
+  const finished = Date.now()
+  entries.set(key, { value, deltaMs: finished - started, expiresAt: finished + ttlMs })
+  return value
+}
+```
+
+A read that is `gap` milliseconds before expiry recomputes with probability `exp(-gap / (delta * beta))`. That follows from the formula: the condition holds when `-delta * beta * log(rand())` is at least `gap`, and for a uniform `rand()` that happens with this probability. For a load that took 100 ms and `beta = 1`:
+
+| Time before expiry | Chance a read recomputes |
+| --- | --- |
+| 500 ms | 0.7% |
+| 300 ms | 5% |
+| 100 ms | 37% |
+| 50 ms | 61% |
+
+A slow load makes `delta` larger and starts the chance earlier. A fast one waits until the last moment. Note that in the paper's version the reader who rolls "recompute" does the work itself and waits for it. If you want that reader to answer from the current value, start the reload in the background as the class above does.
+
+Cloudflare's post "Sometimes I cache" compares a cache lock with this die-roll revalidation and relates it to the same paper.
+
+## Which keys deserve refresh-ahead?
+
+Three properties together:
+
+- **Hot.** Reads arrive every few seconds, so the threshold window always contains a read, and the reload is never wasted.
+- **Expensive.** The load is slow or heavy on the origin, so a reader waiting for it hurts.
+- **Predictable.** The key set is small and known: a price list, feature flags, a home page, a leaderboard. You can say in advance which keys will be hot.
+
+For a long tail of rarely read keys, plain expiry is better. The reload costs the same as a miss, and nobody benefits from it.
+
+## What does refresh-ahead cost?
+
+It trades extra origin load for lower latency.
+
+- **Wasted reloads.** A reload that finishes just before the TTL and is never read again was pure cost. Keep the threshold late, such as 80% or 90%, so a key must still be read near the end of its life to trigger it.
+- **Synchronized refreshes.** Keys written together refresh together. Add TTL jitter so their thresholds differ.
+- **Silent failures.** The reload has no waiting caller, so its error only reaches a log. If the origin stays down, the value ages to expiry and then misses. Alert on refresh failures.
+- **Origin spikes at predictable times.** A fragile origin sees a burst every TTL. Jitter helps, and so does a limit on concurrent origin loads.
+
+## Scheduled refresh or read-triggered refresh?
+
+Refresh-ahead as described above is **read-triggered**: a read starts the reload. The other approach is **scheduled**: a timer, a job or a change signal reloads keys whether anyone reads them or not.
+
+| | Read-triggered | Scheduled or signal-driven |
+| --- | --- | --- |
+| Starts from | A read in the refresh window | A timer, a job or a change event |
+| Idle keys | Left to expire, no waste | Refreshed anyway, which costs load |
+| Cold start | The first read waits | Can be loaded before the first read |
+| Needs | Nothing but the cache | A key list, a scheduler or a change feed |
+
+Real systems use both ideas under different names. Caffeine, a Java cache, has `refreshAfterWrite`: its wiki says a refresh is only initiated when the entry is queried, the old value is still returned while the key is refreshed, and if the reload fails the old value is kept and the exception is logged. The `cache-manager` package has `refreshThreshold`, set in milliseconds of remaining TTL rather than a fraction of the lifetime, so `wrap('key', fn, 5000, 3000)` refreshes in the background once less than 3 seconds remain. Its README warns that if the threshold is low and the loader is slow, the key can expire and the refresh can race with the new write.
+
+Redis describes a related but different pattern as a **prefetch cache**: load the whole working set of reference data at startup, keep it in step with the database through a change pipeline, and treat a miss as an incident rather than falling back to the primary. That suits country codes and configuration, and it is scheduled and signal-driven, not read-triggered. See [cache warming](/docs/learn/cache-warming) for loading keys before the first read.
+
+## The same idea with getOrSet
+
+In lazy-layers-cache refresh-ahead is the `earlyRefresh` option of `getOrSet`: a fraction of the value's lifetime, above 0 and below 1. Any other value throws a `RangeError`.
+
+```ts title="prices.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+type Price = { sku: string; cents: number }
+
+const cache = await setupCache<string, Price>({ namespace: 'pricing', redis: false })
+
+export function getPrice(sku: string): Promise<Price | undefined> {
+  return cache.getOrSet(
+    `price:${sku}`,
+    async (context) => {
+      const res = await fetch(`https://pricing.example.com/${sku}`, { signal: context?.signal })
+      return (await res.json()) as Price
+    },
+    {
+      ttlMs: 600_000, // ten minutes
+      earlyRefresh: 0.8, // the first read after minute 8 reloads the key in the background
+      ttlJitter: 0.1, // spread expiry so keys written together do not refresh together
+    },
+  )
+}
+```
+
+How it behaves, from the source and the docs:
+
+- The lifetime is the L2 TTL when there is an L2, and the L1 TTL otherwise. A value read back from L2 keeps its age, so one written 9 minutes ago is refreshed on its first hit.
+- The reload is the key's in-flight load. A burst of hits starts one reload, callers that miss L1 meanwhile join it, and it goes through the origin gate and the distributed lock. When another server holds the lock, this one waits for its result instead of loading again.
+- A reload that fails or finds nothing keeps the current value and is retried halfway to expiry, not on every hit. This is the same choice as in the class above.
+- A delete or invalidation during the reload wins, and the reloaded value is discarded.
+- It applies to `getOrSet` with the built-in L1. `get` never reloads, because it has no loader.
+- It uses a fixed fraction. It is not XFetch, so add `ttlJitter` to keep many keys from refreshing together.
+- Reloads started are counted in `lazycache_early_refresh_total` and reported as `refresh:early` events.
+
+For the scheduled kind, `keepFresh(key, loader)` registers a key that reloads on a signal, such as `cache.refresh(key)` or a Redis expiry notification, and `prewarm` loads a key on demand from a deploy hook. See [keeping keys fresh](/docs/concepts/freshness) for those, and [batches, namespaces and freshness](/docs/guides/batches-and-freshness) for `earlyRefresh` next to `staleWhileRevalidate`. The option is listed in the [configuration reference](/docs/reference/configuration).
+
+Next lesson: [Cache warming](/docs/learn/cache-warming).
+
+## Further reading
+
+- [Vattani, Chierichetti and Lowenstein, Optimal Probabilistic Cache Stampede Prevention, VLDB 2015](https://www.vldb.org/pvldb/vol8/p886-vattani.pdf): the XFetch pseudocode and the role of `beta`.
+- [Cloudflare, Sometimes I cache](https://blog.cloudflare.com/sometimes-i-cache/): a cache lock against probabilistic revalidation, tied to the same paper.
+- [Caffeine wiki, Refresh](https://github.com/ben-manes/caffeine/wiki/Refresh): `refreshAfterWrite` starts a refresh only when the entry is read, and keeps the old value on failure.
+- [cache-manager README](https://github.com/jaredwray/cacheable/tree/main/packages/cache-manager): `wrap` with `refreshThreshold`, and its warning about slow loaders.
+- [Redis, prefetch cache](https://redis.io/docs/latest/develop/use-cases/prefetch-cache/): preloading reference data with a sync pipeline, a different pattern from read-triggered refresh.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): the soft TTL and hard TTL, with stale data kept until the hard TTL.

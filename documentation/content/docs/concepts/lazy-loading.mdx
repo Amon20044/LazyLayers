@@ -3,7 +3,7 @@ title: "Lazy loading"
 description: "Load late, load once, load small, and let one server's work warm the whole fleet."
 seoDescription: "How getOrSet lazy-loads a value on a cache miss: load late, load once with in-flight dedupe, store it small, and warm every other server's memory cache."
 icon: "bolt"
-seoTitle: "Lazy loading and read-through caching with getOrSet"
+seoTitle: "Lazy loading with getOrSet: load late, load once"
 ---
 
 Every cache has to decide when a value gets produced. LazyLayers answers as late as it can, exactly once, in as few bytes as it can, and then gives the result away to every other server. That is where the name comes from.
@@ -148,7 +148,7 @@ One server pays for the query. The whole fleet gets warm. The first request for 
 ### Two things you have to know about it
 
 <Warning>
-  **Only `getOrSet` broadcasts.** Lower-level writes do not publish loader results. See the [API comparison](/docs/reference/api#choosing-between-getorset-get-and-set). Peers find out about that value only when they read L2 themselves, or when a later invalidation reaches them. If you want the fan-out, the write has to come from a loader.
+  **Only `getOrSet` broadcasts a value.** A direct `cache.set()` publishes an invalidation for the key, not the value. See the [API comparison](/docs/reference/api#choosing-between-getorset-get-and-set). Peers drop their copy and read the new value from L2 on their next request. If you want peers primed without that read, the value has to come from a loader.
 </Warning>
 
 <Warning>

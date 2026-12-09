@@ -1,0 +1,235 @@
+---
+title: "Caching in Cloudflare Workers"
+description: "Caching in Cloudflare Workers: isolate memory, the Cache API, Workers KV and Durable Objects compared on scope, consistency and limits, and how to layer them."
+icon: "cloud"
+seoTitle: "Cloudflare Workers cache: Cache API vs KV vs Durable Objects"
+faq:
+  - q: "Do global variables persist between requests in Cloudflare Workers?"
+    a: "Sometimes. A global variable lives as long as its isolate does, and Cloudflare says isolates are not necessarily long-lived and that there is no guarantee two requests reach the same one. Use a global as an opportunistic, bounded cache that may be empty on any request, never as the only copy of anything."
+  - q: "What is the difference between the Cache API and Workers KV?"
+    a: "The Cache API stores HTTP responses in the data center where the Worker ran, and its contents do not replicate elsewhere. Workers KV stores values you choose, readable from any location, but it is eventually consistent. Use the Cache API for responses and KV for read-heavy data that many locations share."
+  - q: "How long does a Workers KV write take to propagate?"
+    a: "Cloudflare says a change may take up to 60 seconds or more to be visible in other global network locations, and that this is not a hard cap. The location that made the change usually sees it right away. Missing keys are cached too, so a new key faces the same delay."
+  - q: "Does the Cache API work on workers.dev?"
+    a: "Cloudflare documents functional cache operations for Workers deployed to custom domains, and the Hono cache middleware docs say caching works only with custom domains on Cloudflare. Do not rely on the Cache API on a workers.dev address. Test on the custom domain you will deploy to."
+  - q: "When should I use a Durable Object instead of KV?"
+    a: "Use a Durable Object when you need atomic operations, locks, counters or strong consistency, or when one key is written often. Cloudflare says updating the same key tens or hundreds of times per second is a poor fit for KV and points to Durable Objects. KV stays better for read-heavy values."
+---
+
+Caching in a Cloudflare Worker means choosing between four stores. **Isolate memory** lasts only while one isolate is reused. The **Cache API** keeps responses in one data center. **Workers KV** is global but eventually consistent. **Durable Objects** are single coordinators with strong consistency. Layer them: isolate memory first, KV behind it, Durable Objects for locks.
+
+**Level:** ten to a hundred · **You need:** [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache) and [Caching without Redis](/docs/learn/cache-without-redis)
+
+A Worker has no server that stays up and no Redis on the next rack, so the usual Node.js advice does not carry over. Cloudflare documents each option on a separate page. This lesson puts them side by side, with the limits that decide which one you can use.
+
+## Can a Worker keep an in-memory cache?
+
+Yes, for a while. Code that runs in a Worker runs inside an isolate, and a variable declared at the top of your module lives as long as that isolate does.
+
+```ts title="isolate-cache.ts"
+type Entry = { body: string; expiresAt: number }
+
+// Module scope: shared by every request this isolate serves, until the isolate is gone.
+const memory = new Map<string, Entry>()
+const MAX_ENTRIES = 500
+
+async function cached(key: string, ttlMs: number, load: () => Promise<string>): Promise<string> {
+  const hit = memory.get(key)
+  if (hit && hit.expiresAt > Date.now()) return hit.body
+
+  const body = await load()
+  if (memory.size >= MAX_ENTRIES) {
+    const oldest = memory.keys().next().value
+    if (oldest !== undefined) memory.delete(oldest)
+  }
+  memory.set(key, { body, expiresAt: Date.now() + ttlMs })
+  return body
+}
+
+export default {
+  async fetch(): Promise<Response> {
+    const body = await cached('products', 10_000, async () => {
+      const response = await fetch('https://api.example.com/products')
+      return response.text()
+    })
+    return new Response(body, { headers: { 'content-type': 'application/json' } })
+  },
+}
+```
+
+Cloudflare's documentation is direct about the limit. Isolates "are not necessarily long-lived", and "there is no guarantee that any two user requests will be routed to the same" instance, so it recommends against relying on mutable global state. Treat the map as a bonus: it makes some requests faster, and any request may find it empty. Each isolate has its own copy, so two requests in the same second can see different values. This is the in-process cache from [the first lesson](/docs/learn/in-memory-vs-distributed-cache), with a shorter life.
+
+## What is the Cache API, and what are its limits?
+
+The Cache API is the standard `caches` object, backed by Cloudflare's data center cache. You store a `Response` under a `Request` key and read it back with `match`.
+
+```ts title="cache-api.ts"
+type Context = { waitUntil(promise: Promise<unknown>): void }
+
+export default {
+  async fetch(request: Request, _env: unknown, ctx: Context): Promise<Response> {
+    const cache = await caches.open('products')
+
+    const hit = await cache.match(request)
+    if (hit) return hit
+
+    const origin = await fetch('https://api.example.com/products')
+    const response = new Response(origin.body, origin)
+    response.headers.set('Cache-Control', 'public, max-age=60') // put() respects Cache-Control
+
+    ctx.waitUntil(cache.put(request, response.clone())) // store without delaying the reply
+    return response
+  },
+}
+```
+
+From Cloudflare's reference, the limits that matter:
+
+- **Per data center.** "The contents of the cache do not replicate outside of the originating data center", and `cache.delete` only purges the data center where the Worker was invoked.
+- **Responses, keyed by requests.** `put` throws for any method other than `GET`, never caches a response with `Set-Cookie`, and rejects a `206` response or `Vary: *`.
+- **Headers decide the lifetime.** `Cache-Control` is respected, and `stale-while-revalidate` and `stale-if-error` are not supported.
+- **It does not collapse requests.** `match` never sends a subrequest to the origin, so a miss is your code's problem, and ten concurrent misses can be ten origin calls.
+- **Custom domains.** Cloudflare says Workers deployed to custom domains have access to functional cache operations. Operations in the dashboard editor and Playground previews have no effect.
+
+The Cache API is the right place for whole HTTP responses. It is the wrong place for "the user object for ID 42" that three different routes want.
+
+## When should you use Workers KV as a cache?
+
+KV is a global key-value store. Cloudflare describes it as suited to read-heavy, highly cacheable workloads, such as configuration, user preferences, allow-lists and caching. It is eventually consistent: a change "may take up to 60 seconds or more to be visible in other global network locations", and that figure is not a hard cap. Missing keys are cached as well, so a key you just created can look absent for the same time.
+
+```ts title="kv-read.ts"
+type Product = { id: string; name: string }
+type Env = {
+  CACHE: {
+    get(key: string, options: { type: 'json'; cacheTtl: number }): Promise<Product | null>
+    put(key: string, value: string, options: { expirationTtl: number }): Promise<void>
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const id = new URL(request.url).searchParams.get('id') ?? '1'
+
+    // cacheTtl: how long this location may keep serving the value it fetched from KV.
+    let product = await env.CACHE.get(`product:${id}`, { type: 'json', cacheTtl: 60 })
+    if (product === null) {
+      const origin = await fetch(`https://api.example.com/products/${id}`)
+      product = (await origin.json()) as Product
+      await env.CACHE.put(`product:${id}`, JSON.stringify(product), { expirationTtl: 300 })
+    }
+    return Response.json(product)
+  },
+}
+```
+
+Limits from Cloudflare's documentation:
+
+- **`cacheTtl`** defaults to 60 seconds, and its minimum was reduced from 60 to 30 seconds in a January 2026 change.
+- **Writes to the same key: 1 per second.** Cloudflare also warns that writing one key tens or hundreds of times per second is a poor fit, and points to Durable Objects.
+- **Values up to 25 MiB, keys up to 512 bytes.**
+
+KV also has no atomic set-if-absent, which the lazy-layers-cache docs give as the reason KV cannot be a lock. Two Workers can both see a key as missing, so a KV cache has no "one load per key" guarantee: each isolate that misses runs its own load.
+
+## What do Durable Objects add?
+
+A Durable Object is a single instance with a globally unique name. Cloudflare's documentation says it lets you address a specific object from anywhere, that its storage is "durable, transactional, and strongly consistent", and that it can coordinate multiple clients. An object runs one operation at a time, so "set this key only if it is absent" is atomic. That makes it the tool for the jobs KV cannot do: locks, counters, rate limits, and a shared cache that is strongly consistent. In-memory state in an object is reset when it hibernates, so anything that must last goes in its storage.
+
+The cost is that every operation is an RPC to one object, so a Durable Object is a coordinator, not a cache for hot reads. Spread keys over several objects to scale it.
+
+## Which Cloudflare cache should you use? Comparison table
+
+| | Isolate memory | Cache API | Workers KV | Durable Objects |
+| --- | --- | --- | --- | --- |
+| Scope | One isolate | One data center | Global | One named object, reachable from anywhere |
+| Consistency | Private copy | No replication between data centers | Eventually consistent, 60 seconds or more | Strongly consistent |
+| Stores | Anything in memory | HTTP responses | Values up to 25 MiB | Keys in SQLite, and memory |
+| Invalidation | Delete locally, or wait for the TTL | `cache.delete` in one data center only | Delete, visible elsewhere after propagation | Immediate, at the object |
+| Atomic operations | No | No | No | Yes |
+| Good for | A hot-path bonus | Whole responses on a custom domain | Read-heavy shared data | Locks, counters, a strongly consistent L2 |
+
+Prices change, so this table leaves cost out. Check Cloudflare's pricing for requests, duration and storage before choosing.
+
+## How do you layer them?
+
+The same shape as the [two-level cache](/docs/learn/multi-level-cache): a small private layer in front of a shared one in front of the origin.
+
+1. **Isolate memory as L1.** Short TTL, bounded size, may be empty on any request.
+2. **KV as L2.** Shared by every location, read-heavy, tolerates the propagation delay.
+3. **The origin** on a miss.
+4. **A Durable Object** where you need a lock or an exact counter.
+
+The weak point is stampedes. Neither isolate memory nor KV can stop many isolates from loading the same cold key together, because none of the three layers can hand out a lock. If that matters, ask a Durable Object for a lease before loading, as in the lock pattern from [Caching without Redis](/docs/learn/cache-without-redis).
+
+## Hono: cache middleware or a data cache?
+
+Hono's `cache` middleware is built on the Cache API. It stores whole responses, so the same rules apply, including that Hono's documentation says caching on Cloudflare works only with custom domains, and that per-user responses need `Cache-Control: private` or `no-store`, or `vary: 'Cookie'`. It caches pages. A data cache stores the values your handlers compute, such as a user or a price list, so several routes can reuse them. Use the middleware for responses that are the same for everyone, and a data cache for values.
+
+## How do you invalidate across isolates?
+
+You cannot reach into every isolate's memory, so the options are limited:
+
+- **A short isolate TTL.** Each copy is wrong for at most its TTL.
+- **No isolate layer.** If a stale second is not acceptable, skip the memory layer and read KV, accepting its own propagation delay.
+- **A Queue.** A consumer can repeat the KV delete and retry on failure. A Queue delivers each message to one consumer, so it is not a fan-out to every isolate.
+- **Durable Object RPC.** If your cache runs inside Durable Objects, one object can call its peers. Each peer drops its copy when the message arrives, but this works only for objects you can address, and a peer that is unreachable when the message is sent keeps its copy until the TTL.
+
+## The same idea with getOrSet
+
+`lazy-layers-cache/cloudflare` is the Workers-safe entry point. It loads no Redis or native compression code, so it bundles for Workers. `CloudflareWorkerCache` reads an optional isolate L1, then KV, then your loader.
+
+```ts title="worker.ts"
+import {
+  CloudflareWorkerCache,
+  CloudflareWorkerMemoryStore,
+  type CloudflareKVNamespace,
+} from 'lazy-layers-cache/cloudflare'
+
+type Env = { CACHE: CloudflareKVNamespace; ORIGIN_BASE_URL: string }
+type User = { id: string; name: string }
+
+// Module scope: kept only while this isolate is reused, bounded by entries and bytes.
+const l1 = new CloudflareWorkerMemoryStore<User>({ maxEntries: 1_000 })
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    // Create the cache inside the request so the KV binding belongs to it.
+    const cache = new CloudflareWorkerCache<User>(env.CACHE, {
+      prefix: 'users-api:',
+      ttlMs: 5 * 60_000, // the shared KV copy
+      l1,
+      l1TtlMs: 10_000, // the isolate copy (10 seconds is the default)
+    })
+    const id = new URL(request.url).searchParams.get('id') ?? '1'
+
+    const user = await cache.getOrSet(`user:${encodeURIComponent(id)}`, async () => {
+      const response = await fetch(new URL(`/users/${encodeURIComponent(id)}`, env.ORIGIN_BASE_URL))
+      if (response.status === 404) return undefined // undefined is not stored, so a 404 reaches the origin every time
+      if (!response.ok) throw new Error(`Origin returned HTTP ${response.status}`)
+      return (await response.json()) as User
+    })
+    return user === undefined ? new Response('Not found', { status: 404 }) : Response.json(user)
+  },
+}
+```
+
+After an authoritative write commits, call `cache.invalidate('user:42')`, or `invalidateByPattern('tenant:42:user:*')` for a family of keys. These behaviours come from the library's source and its [Cloudflare KV setup](/docs/setups/cloudflare-kv):
+
+- **KV's 60 second floor is handled.** KV needs at least 60 seconds of physical expiration, so the library writes the requested expiry inside each value and treats the entry as a miss after it. A 10 second TTL works on reads while KV keeps the bytes longer.
+- **The isolate L1 is bounded.** `CloudflareWorkerMemoryStore` holds 1,000 entries and 32 MiB by default, and does not keep a single value larger than an eighth of its byte limit.
+- **In-flight dedupe is local.** Concurrent callers inside one `CloudflareWorkerCache` share one load. KV has no atomic lease, so two isolates can still load the same cold key.
+- **Invalidation is not a broadcast.** `invalidate` removes the key from this isolate's L1 and from KV. Other isolates' L1 copies age out by their TTL, and KV may serve an old value from another location while a delete propagates. A Queue adds retries, not read-after-write consistency.
+- **Strict freshness means skipping L1.** Omit `l1` when the extra staleness is not acceptable. KV itself is still eventually consistent.
+
+For locks, counters, rate limits and a shared L2 that is strongly consistent, `lazy-layers-cache/coordination` keeps them in Durable Objects, and invalidates peers over Durable Object RPC, as described in the [coordination setup](/docs/setups/coordination) and its [reference](/docs/reference/coordination). Cloudflare KV is not a substitute for those: it has no atomic set-if-absent.
+
+Next lesson: [Caching in serverless functions](/docs/learn/serverless-caching).
+
+## Further reading
+
+- [Cloudflare, Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/): per-data-center storage, `Cache-Control` handling and the methods' limits.
+- [Cloudflare, How KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/): eventual consistency, 60 seconds or more of propagation and the read-heavy use cases.
+- [Cloudflare, What are Durable Objects?](https://developers.cloudflare.com/durable-objects/what-are-durable-objects/): globally addressable objects with strongly consistent storage.
+- [Cloudflare, How Workers works](https://developers.cloudflare.com/workers/reference/how-workers-works/): isolates are not necessarily long-lived, and global state may not persist.
+- [Cloudflare, KV limits](https://developers.cloudflare.com/kv/platform/limits/): one write per second per key, 25 MiB values and a 30 second minimum `cacheTtl`.
+- [Cloudflare changelog, KV minimum cacheTtl reduced to 30 seconds](https://developers.cloudflare.com/changelog/post/2026-01-30-kv-reduced-minimum-cachettl/): the January 2026 change from 60 to 30 seconds.
+- [Hono, Cache Middleware](https://hono.dev/docs/middleware/builtin/cache): a Cache API middleware that works on Workers with custom domains.

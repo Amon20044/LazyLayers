@@ -1,0 +1,235 @@
+---
+title: "Read-through cache"
+description: "A read-through cache loads missing data itself, so callers only talk to the cache. How it differs from cache-aside, its trade-offs, and a TypeScript version."
+icon: "download"
+seoTitle: "Read-through cache: how it works vs cache-aside"
+faq:
+  - q: "What is the difference between read-through and cache-aside?"
+    a: "The data flow is the same: check the cache, load on a miss, store, return. In cache-aside your application code does those steps. In read-through the cache does them, using a loader it was given. Because one component sees every miss, read-through can also make concurrent misses for one key share a single load."
+  - q: "Is lazy loading the same as read-through?"
+    a: "Lazy loading means data enters the cache only when a request first asks for it. Read-through says who does the loading: the cache. A read-through cache is lazy, and a cache-aside implementation is lazy too. AWS calls the application-driven version lazy loading, and the pattern is also called cache-aside."
+  - q: "Can Redis be a read-through cache?"
+    a: "Not by itself. Redis stores and returns values and does not call your database on a miss. You get read-through by putting a loader in front of it: a library, or a small wrapper in your code that runs GET, calls the loader on a miss, and then SET with a TTL. The wrapper is where request coalescing belongs."
+  - q: "What happens on a read-through cache miss?"
+    a: "The cache calls its loader for that key, waits for the result, stores it with a TTL and returns it. Other callers asking for the same key meanwhile can wait for that one load instead of starting their own. If the loader fails, the error reaches the callers and nothing is stored."
+---
+
+A **read-through cache** sits in front of a data source and loads missing values itself. On a hit it returns the stored value. On a miss it calls a loader, stores the result and returns it, so callers never query the database for reads. Cache-aside is the same flow written in the application.
+
+**Level:** one to ten · **You need:** [Caching strategies](/docs/learn/caching-strategies) and [The cache-aside pattern](/docs/learn/cache-aside-pattern)
+
+## What is a read-through cache?
+
+The defining feature is where the loader lives. [Ehcache's documentation](https://www.ehcache.org/documentation/3.10/caching-patterns.html) says that with read-through, the cache is configured with a loader component that knows how to load data from the system of record. A read for a missing key calls the loader, and later reads are served from the cache until the entry expires or is evicted.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant Cache
+  participant DB as Database
+  App->>Cache: get user:42
+  Cache->>DB: load user 42 (only on a miss)
+  DB-->>Cache: row
+  Cache-->>App: the user, stored with a TTL
+  App->>Cache: get user:42
+  Cache-->>App: the user (hit)
+```
+
+[Microsoft's cache-aside guide](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside) notes that many commercial caching systems provide read-through, write-through or write-behind operations, and that the application can emulate read-through by using cache-aside. [AWS's caching article](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies) calls this an inline cache: the cache logic sits behind the data access API, so clients do not change. A side cache is a generic store that application code reads and writes directly.
+
+## Read-through vs cache-aside: what actually changes?
+
+Nothing about the data flow changes. What moves is the code that does the loading, and with it a few properties.
+
+| | Cache-aside | Read-through |
+| --- | --- | --- |
+| Who calls the database on a miss | Your application | The cache, through a loader |
+| Code at each call site | Check, load, store, return | `cache.get(key)` |
+| Duplicate loads for one key | One per concurrent miss, unless you add locking | One, because the cache sees every miss |
+| Loader is written | At every call site | Once, where the cache is built |
+| If the cache is down | Your code can skip it and read the database | Reads fail or must be routed around, because the cache is in the read path |
+| Control over one call | Full | Limited to what the cache's API exposes |
+
+The AWS article makes the last two rows explicit: an inline cache becomes part of the dependency's availability, and clients cannot work around a failed cache, while a side cache gives clients more control.
+
+The [cache-aside lesson](/docs/learn/cache-aside-pattern) shows the hand-written version. Here is the same read once the loader moves into the cache.
+
+## How do you build a read-through cache in TypeScript?
+
+This class takes a loader at construction. Callers only call `get(key)`. It keeps a TTL, shares one load among concurrent callers, never stores an error or a missing value, and does not store a load that an `invalidate` overtook.
+
+```ts title="read-through-cache.ts"
+import { db, type User } from './db.ts'
+
+type Loader<K, V> = (key: K) => Promise<V | undefined>
+type Slot<V> = { value: V; expiresAt: number }
+type Run<V> = { promise: Promise<V | undefined>; stale: boolean }
+
+export class ReadThroughCache<K extends string | number, V> {
+  private readonly slots = new Map<K, Slot<V>>()
+  private readonly running = new Map<K, Run<V>>()
+  private readonly loader: Loader<K, V>
+  private readonly ttlMs: number
+
+  constructor(loader: Loader<K, V>, ttlMs: number) {
+    this.loader = loader
+    this.ttlMs = ttlMs
+  }
+
+  async get(key: K): Promise<V | undefined> {
+    const slot = this.slots.get(key)
+    if (slot && slot.expiresAt > Date.now()) return slot.value // hit
+
+    const joined = this.running.get(key)
+    if (joined) return joined.promise // a load for this key is already running: wait for it
+
+    const run: Run<V> = { promise: Promise.resolve(undefined), stale: false }
+    run.promise = this.loader(key)
+      .then((value) => {
+        // Cache only real values, and only if no invalidate() arrived during the load.
+        if (value !== undefined && !run.stale) {
+          this.slots.set(key, { value, expiresAt: Date.now() + this.ttlMs })
+        }
+        return value
+      })
+      .finally(() => {
+        if (this.running.get(key) === run) this.running.delete(key)
+      })
+    this.running.set(key, run)
+    return run.promise
+  }
+
+  invalidate(key: K): void {
+    this.slots.delete(key)
+    const run = this.running.get(key)
+    if (run) {
+      run.stale = true // its result may be the old row: do not store it
+      this.running.delete(key) // the next get starts a fresh load
+    }
+  }
+}
+
+export const users = new ReadThroughCache<string, User>(
+  async (id) => (await db.users.find(id)) ?? undefined,
+  60_000,
+)
+
+// The caller never touches the database or the cache's internals:
+const user = await users.get('42')
+export { user }
+```
+
+In a check with a slow loader, 100 concurrent `get('42')` calls ran the loader once. A call to `invalidate` while that load was running made the next `get` start a second load, and the first load's result was not stored.
+
+The call site is one line, and the loader is written once. This is what makes read-through attractive when many call sites read the same kind of data.
+
+## How do you make Redis a read-through cache?
+
+Redis stores and returns values. It does not call your database on a miss, so read-through over Redis is a wrapper you write, or a library. The wrapper below runs `GET`, calls the loader on a miss, and stores the result with `SET ... EX`. It treats a Redis error as a miss, so an outage slows reads and does not fail them, and it shares one lookup and one load per key within the process.
+
+```ts title="redis-read-through.ts"
+import { Redis } from 'ioredis'
+import { db, type User } from './db.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const running = new Map<string, Promise<unknown>>()
+
+export function readThrough<V>(key: string, ttlSeconds: number, loader: () => Promise<V | undefined>): Promise<V | undefined> {
+  const joined = running.get(key) as Promise<V | undefined> | undefined
+  if (joined) return joined // one lookup and one load per key in this process
+
+  const run = (async () => {
+    try {
+      const cached = await redis.get(key)
+      if (cached !== null) return JSON.parse(cached) as V // hit
+    } catch {
+      // Redis is down: treat it as a miss and fall through to the loader.
+    }
+    const value = await loader() // miss
+    if (value !== undefined) {
+      await redis.set(key, JSON.stringify(value), 'EX', ttlSeconds).catch(() => undefined)
+    }
+    return value
+  })().finally(() => running.delete(key))
+
+  running.set(key, run)
+  return run
+}
+
+export const getUser = (id: string): Promise<User | undefined> =>
+  readThrough(`user:${id}`, 300, async () => (await db.users.find(id)) ?? undefined)
+```
+
+This shares the load inside one process only. Ten servers still run ten loads for one cold key, and a delete does not fix the stale-set race. Both are covered in [cache consistency](/docs/learn/cache-consistency) and the [stampede lesson](/docs/learn/cache-stampede).
+
+## Why does read-through make stampede protection easier?
+
+When a hot key expires, every request that misses before the first load finishes also queries the database. That is the [cache stampede](/docs/learn/cache-stampede). The fix is to let the first miss start the load and everyone else wait for it, which means something has to see all misses for a key in one place.
+
+In cache-aside that place does not exist: each call site has its own miss path, and you add a shared in-flight map yourself. In read-through the cache already owns the miss path, so the `running` map above is three lines. That covers one process. Across several servers, a lease in Redis lets one server load while the others wait, which is described in [request coalescing](/docs/learn/request-coalescing) and in the [stampede lesson](/docs/learn/cache-stampede).
+
+## Can read-through be combined with write-through?
+
+Yes, and Ehcache models it as two components on one cache: a loader for reads and a writer for writes. With both, application code only talks to the cache. A read miss calls the loader, and a write calls the writer, which updates the database and the cache.
+
+Whether to do that is a separate decision from read-through. Most applications keep the write path in their own code and invalidate after the commit, which is write-around. The write-side options are compared in [write-through, write-back and write-around](/docs/learn/write-through-vs-write-back).
+
+## What are the drawbacks of read-through?
+
+- **The loader is coupled to the cache.** One loader per cache means one way to load a key. A call that needs a different projection, a different timeout or a different source needs its own cache or an override the cache's API allows.
+- **Cold misses are slower than a plain database read.** A miss pays the cache lookup and the store as well as the load. Start-up traffic and a restarted cache serve many misses at once, which is where [cache warming](/docs/learn/cache-warming) helps.
+- **Errors need a policy.** Decide what a failed load means. The class above lets the error reach every waiting caller and stores nothing. A cache that serves the last good value when the loader fails is a different, deliberate policy.
+- **A missing row needs a policy too.** The class above does not store `undefined`, so a request for an ID that does not exist reaches the database every time. A short-lived "not found" entry fixes that, and is covered in [negative caching](/docs/learn/negative-caching).
+- **The cache is in the read path.** Per the AWS article, clients cannot work around a failed inline cache. Make the cache fail open to the loader, so an outage is a slow read and not an error.
+
+## The same idea with getOrSet
+
+`getOrSet(key, loader)` in lazy-layers-cache is a read-through call. The difference from the class above is where the loader is passed: per call, not at construction. The cache still owns the miss path.
+
+```ts title="users.ts"
+import { setupCache } from 'lazy-layers-cache'
+import { db, type User } from './db.ts'
+
+const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: { required: true }, // reads REDIS_URL
+  ttlMs: 300_000,
+})
+
+// The cache calls the loader on a miss. The caller only names the key.
+export function getUser(id: string): Promise<User | undefined> {
+  return cache.getOrSet(`user:${id}`, async () => (await db.users.find(id)) ?? undefined)
+}
+
+// Several keys, one loader call for all the misses.
+export function getUsers(ids: string[]): Promise<(User | undefined)[]> {
+  return cache.getOrSetMany(
+    ids.map((id) => `user:${id}`),
+    async (missing) => {
+      const rows = await Promise.all(missing.map((key) => db.users.find(key.slice('user:'.length))))
+      return new Map(rows.flatMap((row) => (row ? [[`user:${row.id}`, row] as const] : [])))
+    },
+  )
+}
+```
+
+Put `getUser` in one module, as above, and call sites look like the class's `users.get('42')`. Here is how each point in this lesson works in the library, from its [API reference](/docs/reference/api#getorset) and [configuration](/docs/reference/configuration):
+
+- **Layers.** A hit is served from memory. A miss goes to Redis, then to your loader. The result is stored in every layer.
+- **One load per key.** Concurrent callers in a process share one loader call. With Redis as L2, a per-key lease lets one server load while the others wait for its value. In a recorded run, 1,200 concurrent callers on 6 servers asked for 20 cold keys and the origin ran 20 loads, one per key ([BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md#a-fleet-of-servers-under-faults)).
+- **Errors.** The loader runs under a hard timeout, 10 seconds by default, and receives an `AbortSignal`. If it throws or times out, `getOrSet` returns the stale copy when one exists (fail-safe is on by default, and keeps one for `failSafe.staleTtlMs`, 30 seconds by default) and rethrows otherwise.
+- **Missing rows.** A loader that returns `undefined` is remembered as a miss for 10 seconds by default, so the database is not asked again on every request.
+- **Cache outages.** A failing Redis reads as a miss and the loader runs, so the cache fails open.
+- **Batches.** `getOrSetMany` loads all the missing keys with one loader call.
+- **Loader per call.** Because the loader is an argument, one call can override `ttlMs`, `timeouts` and other options without a second cache.
+
+For the three rules behind this, load late, load once and load small, read [lazy loading](/docs/concepts/lazy-loading). To start using it, follow the [quickstart](/docs/quickstart).
+
+Next lesson: [Cache TTL](/docs/learn/cache-ttl).
+
+## Further reading
+
+- [Ehcache, caching patterns](https://www.ehcache.org/documentation/3.10/caching-patterns.html): defines read-through by a loader component on the cache, next to cache-aside, write-through and write-behind.
+- [Microsoft, Cache-Aside pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside): notes that many caches provide read-through and that cache-aside emulates it where they do not.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): inline and side caches, and the availability cost of putting the cache in the read path.
+- [AWS ElastiCache, caching strategies](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html): lazy loading step by step, with its advantages and disadvantages.

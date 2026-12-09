@@ -3,6 +3,15 @@ title: "Multiple instances"
 description: "Add a shared L2 and an event bus, give every server an identity, and bound the staleness window."
 seoDescription: "Share a cache across Node.js instances: one namespace, Redis as a shared L2 and Redis Pub/Sub as the invalidation bus, set up with one setupCache call."
 seoTitle: "Share a cache across Node.js instances with Redis"
+faq:
+  - q: "How do I share a cache across several Node.js servers?"
+    a: "Give every server the same namespace, a shared L2 and an event bus. `setupCache({ namespace, redis: { required: true } })` sets up Redis as L2 and Redis Pub/Sub as the bus in one call. Each server keeps its own in-memory L1, and the bus tells every peer about deletes and freshly loaded values."
+  - q: "How stale can a server's in-memory copy get?"
+    a: "When the bus delivers an invalidation, only as long as the event takes to arrive, which is milliseconds on Redis Pub/Sub. When an event is missed, the copy stays until its L1 TTL expires. That makes the L1 TTL your worst-case staleness, so keep it short (ten seconds is a reasonable start) and the L2 TTL long."
+  - q: "Does cache.set() update the other servers?"
+    a: "Yes, by invalidation. `cache.set()` writes L1 and L2, then publishes an invalidation for the key, so every peer drops its in-memory copy and reads the new value from Redis on its next request. It does not send the value itself. Only a value loaded through `getOrSet` is broadcast, so peers can warm their L1 without a Redis read."
+  - q: "Should a large value be sent to every server?"
+    a: "Usually not. A loaded value is broadcast so peers skip the load, which suits small records. Set `broadcastSetMaxBytes` to cap it. Over the limit the broadcast is skipped, `set:broadcast-skipped` is emitted, and peers read the value from L2 instead. The option has no default."
 ---
 
 To share a cache across several Node.js instances, give them the same namespace, a shared L2 and an event bus: `setupCache({ namespace, redis: { required: true } })` sets up Redis L2 and Redis Pub/Sub in one call. Each instance keeps its own L1; the bus tells every peer about deletes, and a freshly loaded value can warm their L1 without another database query.
@@ -234,7 +243,7 @@ A `set` event carries the loaded value so peers can fill their L1 without loadin
 Over the limit, the broadcast is skipped and `set:broadcast-skipped` is emitted with `reason: 'max-bytes'` and the size that triggered it. The value is still written to L1 and L2 normally. Peers simply fetch it from L2 instead of being handed it.
 
 <Warning>
-  Only `getOrSet` broadcasts a value. `cache.set()` writes L1 and L2 and emits a local event, but never publishes to the bus, so peers will not learn about it. Load through `getOrSet` and invalidate with `delete` or `deleteByPattern`.
+  Only `getOrSet` broadcasts a value. `cache.set()` writes L1 and L2 and publishes an invalidation for the key, so peers drop their copy and read the new value from L2 on their next request. Load through `getOrSet` when you want peers primed without that L2 read.
 </Warning>
 
 ## Versioned keys

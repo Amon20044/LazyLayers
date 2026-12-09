@@ -1,0 +1,329 @@
+---
+title: "Cache consistency with a database"
+description: "Keep a cache consistent with your database: delete vs update on write, the stale-set race, delayed double delete, CDC, versions and leases, with TypeScript."
+icon: "scale"
+seoTitle: "Cache consistency: keep the cache and database in sync"
+faq:
+  - q: "Should I update or delete the cache after a database write?"
+    a: "Delete it, after the database commit. Two writers can reach the database in one order and an update-the-cache step in the other, leaving the cache wrong until the TTL. Deletes are idempotent, so two of them leave the same empty key, and the next read loads whatever the database holds."
+  - q: "Why does my cache still return old data after an update?"
+    a: "Usual causes: the key was deleted before the commit and a reader re-cached the old row, a slow reader filled the cache after your delete, another server still holds a copy in its own memory, the change came from outside your app, or you only rely on a TTL that has not expired yet."
+  - q: "What is delayed double delete?"
+    a: "Delete the cache key, update the database, wait a short time, then delete the key again. The second delete removes a stale value that a slow reader put back in between. It narrows the race without closing it: the delay is a guess, and a lost second delete leaves stale data until the TTL."
+  - q: "Can a cache and a database be strongly consistent?"
+    a: "Not cheaply. They are two systems with no shared transaction, so a write can reach one and not the other. In practice you bound the gap: delete on write, fence slow readers with versions or leases, and keep a TTL as the backstop. That gives eventual consistency with a short stale window."
+  - q: "How do big companies keep caches consistent?"
+    a: "They combine mechanisms. Facebook's memcache deletes keys after a commit, with a daemon that reads the database commit log, and uses leases against stale sets. Meta's TAO adds versions and measures consistency continuously. Uber paired TTLs with change data capture, then added a write-through protocol where reads check freshness."
+---
+
+**Cache consistency** means cached values match the database. Updating a cache and a database atomically is expensive, so you bound the gap instead: delete the key after the database commit, fence slow readers with versions or leases, and keep a TTL as the backstop. The result is eventual consistency, with a stale window short enough for your data.
+
+**Level:** ten to a hundred · **You need:** [Cache invalidation](/docs/learn/cache-invalidation) and [Write-through, write-back and write-around](/docs/learn/write-through-vs-write-back)
+
+The [invalidation lesson](/docs/learn/cache-invalidation) covers how to remove a stale copy. This one covers why a correct-looking delete still sometimes leaves one, and the mechanisms that close each gap.
+
+## Why do the cache and database drift apart?
+
+The [Redis guide to cache consistency](https://redis.io/blog/cache-consistency-strategies/) names three causes, and every case in this lesson is one of them:
+
+1. **TTL windows.** With a TTL alone, a change made ten seconds into a five minute TTL is invisible for the remaining four minutes and fifty seconds.
+2. **Write-ordering races.** Two operations overlap and the result depends on which finishes first.
+3. **Multi-instance races.** Several servers fill the same key from the database at once, each with a different snapshot.
+
+A fourth cause comes from outside your code: a batch job, a manual SQL update or another service writes to the database directly, and nothing tells the cache. Delete-on-write cannot see those changes.
+
+## Should you update or delete the cache on write?
+
+Delete. Take two concurrent writes, A then B, to one row. They reach the database in the order A, B. If each then writes its value into the cache, they can reach the cache in the order B, A, and the cache ends with A's value while the database holds B's. [Alibaba Cloud's analysis of cache consistency](https://www.alibabacloud.com/blog/exploring-cache-data-consistency_600308) describes exactly this: the database has thread B's value and the cache has thread A's, until the entry expires.
+
+A delete has no order to get wrong. Two deletes leave the same empty key, and the next read loads whatever the database holds. Facebook's memcache paper states the reason in one line: "We choose to delete cached data instead of updating it because deletes are idempotent." ([Nishtala et al., NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala)).
+
+## What is the stale-set race?
+
+Deleting is not enough on its own, because a reader that began before your write can finish after your delete.
+
+```mermaid
+sequenceDiagram
+  participant A as Reader A
+  participant W as Writer
+  participant Cache
+  participant DB as Database
+  A->>Cache: get user:42
+  Cache-->>A: miss
+  A->>DB: select user 42
+  DB-->>A: old row
+  W->>DB: update user 42, commit
+  W->>Cache: delete user:42
+  A->>Cache: set user:42 with the old row
+  Note over Cache: stale until the TTL ends
+```
+
+Facebook's paper calls this a stale set: "a web server sets a value in memcache that does not reflect the latest value that should be cached", which "can occur when concurrent updates to memcache get reordered". Meta's write-up on TAO gives the same race with numbers: the cache reads x=42, x becomes 43, the invalidation arrives, then the stale fill lands, leaving, in its words, "'x=43' in the database and 'x=42' in the cache indefinitely."
+
+You can reproduce it without a database. This script runs the diagram and prints the result:
+
+```ts title="stale-set.ts"
+const db = new Map([['user:42', 'old']])
+const cache = new Map<string, string>()
+
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open!: () => void
+  const wait = new Promise<void>((resolve) => (open = resolve))
+  return { wait, open }
+}
+const slowNetwork = gate()
+
+// Cache-aside read. Reader A is slow between reading the database and filling the cache.
+async function read(key: string, slow: boolean): Promise<string | undefined> {
+  const cached = cache.get(key)
+  if (cached !== undefined) return cached
+  const row = db.get(key) // A reads the old row here
+  if (slow) await slowNetwork.wait // ...and stalls
+  if (row !== undefined) cache.set(key, row) // then fills the cache with what it read
+  return row
+}
+
+// Write-around: update the database, then delete the key.
+function write(key: string, value: string): void {
+  db.set(key, value)
+  cache.delete(key)
+}
+
+const readerA = read('user:42', true) // miss, reads 'old', stalls
+write('user:42', 'new') // commit, then delete
+slowNetwork.open()
+await readerA
+
+console.log('database:', db.get('user:42')) // new
+console.log('cache:   ', cache.get('user:42')) // old, until the TTL
+```
+
+The window is small: a reader has to start before the commit and finish after the delete. At low traffic it almost never happens, and at high traffic on a hot key it happens regularly. [Meta reports](https://engineering.fb.com/2022/06/08/core-infra/cache-made-consistent/) improving TAO's consistency from six nines to ten nines, as measured over a five minute window, which gives a sense of how much work the last fraction takes.
+
+## Delete before or after the database write?
+
+After. The reverse order opens a larger window. If you delete first and then update the database, any reader that misses in between loads the old row and caches it, and it stays until the TTL. [Microsoft's cache-aside guide](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside) gives the same advice: update the data store before removing the item from the cache.
+
+Delete-after leaves only the stale-set race above, which needs a reader to straddle the commit. Alibaba Cloud calls update-then-delete the standard pattern, imperfect but with a remaining race that is unlikely in practice.
+
+## What is delayed double delete, and does it work?
+
+Delayed double delete deletes the key twice: once around the write, and again after a short pause. The second delete removes a value that a slow reader put back in between. In the form Alibaba Cloud describes, you delete the cache, update the database, sleep, and delete again, and the sleep must be longer than a reader's database read plus its cache write.
+
+Deleting after the commit works better than before it, and the delay still goes at the end:
+
+```ts title="double-delete.ts"
+import { Redis } from 'ioredis'
+import { db, type User } from './db.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+const SECOND_DELETE_MS = 500 // longer than a typical read plus cache fill
+
+export async function updateUser(id: string, changes: Partial<User>): Promise<void> {
+  const key = `user:${id}`
+  await db.users.update(id, changes)
+  await redis.del(key) // first delete, right after the commit
+
+  // Second delete, after a pause, to remove a stale value a slow reader may have put back.
+  // A timer is lost if this process dies, so the TTL stays as the backstop.
+  setTimeout(() => void redis.del(key).catch(() => undefined), SECOND_DELETE_MS).unref()
+}
+```
+
+It narrows the race and does not close it:
+
+- **The delay is a guess.** Alibaba Cloud says it is difficult to evaluate the specific sleep duration, and does not recommend the scheme. A reader that stalls longer than the delay still wins.
+- **The second delete can fail.** A crash or a Redis error between the two deletes leaves the stale value in place.
+- **It does nothing for changes made outside your app.**
+
+Use it as a cheap extra layer on top of a TTL when you cannot adopt leases or versions. Do not rely on it for data that must not be stale.
+
+## How do leases and versions close the race?
+
+Both stop the stale fill itself, instead of cleaning up after it.
+
+### Leases
+
+Facebook's memcache gives a reader that misses a lease: a token bound to the key. The reader must present the token when it stores the value, and "verification can fail if memcached has invalidated the lease token due to receiving a delete request for that item." The paper compares this to load-link/store-conditional. In the diagram above, Reader A holds a lease, the writer's delete revokes it, and A's late set is refused.
+
+This is the same idea in Redis, with plain Lua. The reader takes a lease with `SET NX`, and may store only while its token is still the current lease. A write deletes the value and the lease in one command.
+
+```ts title="lease.ts"
+import { randomUUID } from 'node:crypto'
+import { Redis } from 'ioredis'
+import { db, type User } from './db.ts'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+
+// Store the value only if this reader still holds the lease. A delete removes the lease.
+const STORE_IF_LEASE = `
+if redis.call('get', KEYS[2]) ~= ARGV[1] then return 0 end
+redis.call('set', KEYS[1], ARGV[2], 'PX', ARGV[3])
+redis.call('del', KEYS[2])
+return 1`
+
+export async function getUser(id: string): Promise<User | null> {
+  const key = `user:${id}`
+  const leaseKey = `lease:${key}`
+
+  const cached = await redis.get(key)
+  if (cached !== null) return JSON.parse(cached) as User
+
+  const token = randomUUID()
+  const won = (await redis.set(leaseKey, token, 'PX', 5_000, 'NX')) === 'OK'
+
+  const user = await db.users.find(id) // the slow part, where a write can land
+  if (won && user) {
+    await redis.eval(STORE_IF_LEASE, 2, key, leaseKey, token, JSON.stringify(user), 300_000)
+  }
+  return user
+}
+
+export async function updateUser(id: string, changes: Partial<User>): Promise<void> {
+  await db.users.update(id, changes)
+  await redis.del(`user:${id}`, `lease:user:${id}`) // one command: the value and any lease
+}
+```
+
+A reader that loses the lease still returns the row it read, and does not cache it. The same lease also limits a stampede: only one reader per key may fill the cache. Facebook configures its servers to hand out a token once every 10 seconds per key, and reports that when waiting readers retry, the data is often already in the cache.
+
+### Versions
+
+If your rows carry a version number, the cache can refuse to go backwards. Store the version beside the value and replace the entry only when the new version is higher.
+
+```ts title="versioned-set.ts"
+import { Redis } from 'ioredis'
+
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+
+// Replace the cached row only if the new version is higher than the one stored.
+const SET_IF_NEWER = `
+local current = tonumber(redis.call('hget', KEYS[1], 'v'))
+if current and current >= tonumber(ARGV[1]) then return 0 end
+redis.call('hset', KEYS[1], 'v', ARGV[1], 'd', ARGV[2])
+redis.call('pexpire', KEYS[1], ARGV[3])
+return 1`
+
+export async function cacheRow(key: string, version: number, json: string): Promise<boolean> {
+  return (await redis.eval(SET_IF_NEWER, 1, key, version, json, 300_000)) === 1
+}
+```
+
+Meta's TAO write-up describes the idea in general terms: with versions, "older data should never overwrite newer data". It also names the gap. If the newer entry is evicted before the stale fill arrives, the cache host loses what it knew about the newer data. A version check guards only while the entry, or a record of its version, still exists.
+
+## How do change data capture and an outbox keep caches in sync?
+
+Delete-on-write misses changes your code did not make. Change data capture (CDC) watches the database itself. Facebook runs a daemon on every database that inspects the SQL statements the database commits, extracts the deletes and broadcasts them to memcache, so only committed changes cause deletes. The Redis guide describes log-based CDC tools such as Debezium reading the transaction log and turning committed row changes into events a consumer uses to invalidate or refresh entries. Delivery is at-least-once, so consumers must handle duplicates.
+
+Uber's CacheFront, as the Redis guide tells it, first paired TTLs with CDC and hit read-your-writes problems, then added a write-through protocol in which each node validates freshness with the database before serving.
+
+A lighter option is to send the invalidation from your own code reliably. The [transactional outbox pattern](https://microservices.io/patterns/data/transactional-outbox.html) saves the message in the same database transaction as the change, and a relay sends it afterwards. A crash between "commit" and "delete the key" then cannot lose the invalidation.
+
+## How do you read your own write?
+
+A user saves their profile and reloads. If the reload reads a stale cache entry, the app looks broken even though the data is correct.
+
+The simplest fixes:
+
+- **Return the written row** in the response to the write, so the client never needs to read it back.
+- **Bypass the cache briefly** for the user who wrote:
+
+```ts title="read-your-writes.ts"
+import { db, type User } from './db.ts'
+
+type Session = { lastWriteAt?: number }
+const BYPASS_MS = 5_000 // longer than the worst staleness you accept after a write
+
+declare function getUserCached(id: string): Promise<User | null>
+
+export function getProfile(userId: string, session: Session): Promise<User | null> {
+  const justWrote = session.lastWriteAt !== undefined && Date.now() - session.lastWriteAt < BYPASS_MS
+  return justWrote ? db.users.find(userId) : getUserCached(userId)
+}
+
+export async function saveProfile(userId: string, changes: Partial<User>, session: Session): Promise<User> {
+  const user = await db.users.update(userId, changes)
+  session.lastWriteAt = Date.now()
+  return user // the response already carries the new row
+}
+```
+
+The bypass window has to be longer than your worst case of stale data after a write, including the time another server needs to hear about the delete. Other users can still see the old value for that long, which is usually fine.
+
+The [Redis guide](https://redis.io/blog/cache-consistency-strategies/) lists write-through as the pattern that buys read-your-writes, at the cost of slower writes and a partial-failure case you must resolve yourself.
+
+## How much staleness is acceptable?
+
+Decide per kind of data, then pick the cheapest mechanism that meets it.
+
+| Data | Acceptable staleness | Mechanism |
+| --- | --- | --- |
+| Blog post, product description | Minutes | TTL, plus delete on write |
+| A profile the user just edited | None for that user | Return the row, or bypass the cache for a few seconds |
+| Price, stock count | Seconds | Delete on write, fenced reads, short TTL |
+| Permissions, balances | None | Do not cache, or cache with leases and a very short TTL, and read the source for decisions |
+
+## Which guarantee does each approach give?
+
+| Approach | Worst stale window | Closes the slow-reader race | Sees changes made outside your app | Cost |
+| --- | --- | --- | --- | --- |
+| TTL only | The whole TTL | Not needed | Yes, at expiry | None |
+| Delete on write | Until the next read after the delete, plus the race | No | No | One miss per write |
+| Write-through | Near zero for one writer | No, and two writers can reorder | No | Two writes per write |
+| Delayed double delete | Smaller | Narrows it | No | A timer and a second delete |
+| Leases or versions | Near zero | Yes | No | Lua or a library |
+| CDC or an outbox | The pipeline's lag | Needs ordering or versions as well | Yes (CDC) | A pipeline to run |
+
+None of these is a guarantee of strong consistency. Every row ends with a TTL as the backstop.
+
+## The same idea with getOrSet
+
+lazy-layers-cache applies the lease and version ideas for you, and leaves the database commit and the outbox to your code.
+
+```ts title="users.ts"
+import { setupCache } from 'lazy-layers-cache'
+import { db, type User } from './db.ts'
+
+const cache = await setupCache<string, User>({
+  namespace: 'users-api',
+  redis: { required: true }, // reads REDIS_URL
+  ttlMs: 300_000,
+  versioning: { enabled: true }, // optional: an old value becomes unaddressable after a delete
+})
+
+export function getUser(id: string): Promise<User | undefined> {
+  return cache.getOrSet(`user:${id}`, async () => (await db.users.find(id)) ?? undefined)
+}
+
+export async function updateUser(id: string, changes: Partial<User>): Promise<void> {
+  await db.users.update(id, changes) // commit first
+  await cache.invalidate(`user:${id}`) // then fence and delete, here and on every peer
+}
+```
+
+What happens in `invalidate` and `getOrSet` against the races above, from the source and the docs:
+
+- **A load already running cannot store its value after the delete.** `invalidate` drops the key's in-flight load. In a quick check, a loader that returned the old row after an `invalidate` handed it to the caller that was waiting, and nothing was cached. Because `set` fences the same way, a `set` made while a load is in flight also wins.
+- **On Redis, the lease is the fence.** A cold key is loaded under a lease, and the Redis store writes a loaded value only if the lease token is still the caller's. Its delete and set scripts remove the lease, which is the Facebook mechanism with the Lua above built in. See [stampede protection](/docs/guides/stampede-protection) for the lease settings.
+- **Every delete advances a per-key generation.** The published `del` carries it, and a peer drops a `set` event with a lower generation, so a late event cannot bring back a deleted value.
+- **`versioning: { enabled: true }`** adds `::v{generation}` to the storage key, so after a delete the old value is not addressable at all. The cost is that old versions stay in Redis until their TTL ends. It is read from the constructor options only.
+
+The limits are the same as for any bus, and the docs list them under [event ordering](/docs/architecture/event-ordering):
+
+- Generations are kept in memory per server, so a restart resets them.
+- `invalidateByPattern` events carry no generation, so they have no ordering protection.
+- Delivery on Redis Pub/Sub is at most once, so a server that was disconnected relies on its TTL.
+- Invalidation is separate from your database transaction. If you must retry a failed invalidation after a crash, you need your own durable delivery, such as an outbox. [Transaction coordination](/docs/reference/transactions) is a different tool for a different problem, and its reference says it does not make cache invalidation part of a business transaction.
+
+For how a set of servers hears about an invalidation, read [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub) and [invalidation](/docs/concepts/invalidation). For how large systems combine these mechanisms, see [how companies handle caching](/docs/learn/how-companies-cache).
+
+Next lesson: [Invalidate local caches across servers](/docs/learn/cache-invalidation-pub-sub).
+
+## Further reading
+
+- [Redis, Cache consistency strategies](https://redis.io/blog/cache-consistency-strategies/): why caches drift (TTL windows, write ordering, instance races), and how cache-aside, write-through, write-behind, keyspace notifications and CDC trade off.
+- [Meta, Cache made consistent](https://engineering.fb.com/2022/06/08/core-infra/cache-made-consistent/): the invalidation race with x=42 and x=43, the version-field idea and its eviction gap, and TAO's measured consistency.
+- [Nishtala et al., Scaling Memcache at Facebook, NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala): delete over update because deletes are idempotent, leases against stale sets, and the commit-log invalidation daemon.
+- [Alibaba Cloud, Exploring cache data consistency](https://www.alibabacloud.com/blog/exploring-cache-data-consistency_600308): the orderings of "update the database" and "delete or update the cache", the races each leaves, and delayed double delete.
+- [Microsoft, Cache-Aside pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside): update the data store before removing the cached item, and the consistency limits of cache-aside.
+- [microservices.io, Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html): saves outgoing messages in the same transaction as the change, so an invalidation is not lost after a commit.

@@ -276,9 +276,9 @@ await cache.set(`user:${user.id}`, user, { ttlMs: 30 * 1000 })
 |---|---|---|---|---|
 | `getOrSet` | yes | yes | yes | yes |
 | `get` | no | no | promotes an L2 hit into L1 | no |
-| `set` | no | no | yes | no |
+| `set` | no | no | yes | no (peers are invalidated) |
 
-Reach for `getOrSet` unless you have a specific reason not to. `get` is for the rare case where a miss is not yours to fill, such as a health probe or a debug endpoint. `set` is for a value that arrived from somewhere other than a loader, and it costs you the broadcast.
+Reach for `getOrSet` unless you have a specific reason not to. `get` is for the rare case where a miss is not yours to fill, such as a health probe or a debug endpoint. `set` is for a value that arrived from somewhere other than a loader. It publishes an invalidation, so peers drop their copy and read the new value from L2, but it does not prime their L1.
 
 <Note>
   This is the only page in these docs that uses `get` and `set` in an example. Everywhere else, a read is `getOrSet`, a warm-up is `prewarm`, and an invalidation is `invalidate` or `invalidateByPattern`.
