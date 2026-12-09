@@ -11,7 +11,7 @@ faq:
   - q: "What replaces useClones: false?"
     a: "`levels: { L1: { valueMode: 'reference' } }`. By default lazy-layers-cache stores values encoded, so every read returns a private copy, like `useClones: true`. In reference mode a read returns the stored object itself."
   - q: "How do I get a hit rate like cacheable's stats.hitRate?"
-    a: "Count `hit` and `miss` events with `cache.on`, or turn on `observability`, which reports hits, misses and `hitRatio` and exports Prometheus metrics."
+    a: "Call `cache.stats()`. It returns `hits`, `misses`, `hitRate`, hits by layer, loads and coalesced callers, counting each lookup once. It works while `observability` is on; `observability: { enabled: true, server: false, maxEvents: 0 }` turns on the counters alone, with no dashboard and no event buffer."
 ---
 
 cacheable and lazy-layers-cache solve the same first problem: a memory cache in front of a slower store, read through with `getOrSet`. They differ when you run more than one server. lazy-layers-cache makes one server in the fleet load a missing key (a Redis lease), keeps every server's memory correct after a write over an event bus that can replay what it missed, and bounds memory in bytes as well as entries.
@@ -35,7 +35,7 @@ This page maps each cacheable and `@cacheable/memory` feature to lazy-layers-cac
 | `take`, `takeMany` | not available | `get`, then `delete`. |
 | `getRaw`, `getManyRaw` | not available | Expiry metadata is not returned. |
 | `wrap(fn, options)` | not available | Use `getOrSet` with a key built from the arguments (below). |
-| `stats` (hits, misses, hitRate) | `cache.on` events, or `observability` | Observability reports hits, misses and `hitRatio`, and exports Prometheus metrics. |
+| `stats` (hits, misses, hitRate) | `cache.stats()` | Needs `observability` on, like cacheable's `stats.enabled`. Adds hits by layer, loads, coalesced callers and origin offload. `stats({ reset: true })` starts a new window. |
 | Hooks (`BEFORE_SET`, `AFTER_GET`, ...) | `cache.on(handler)` | Events observe; they cannot change a key, value or TTL before it is stored. |
 | Primary and secondary Keyv stores | `layers: [memory(), redisLayer(), storeLayer()]` | Any number of layers, each with its own deadline, concurrency limit and circuit breaker. |
 | Keyv storage adapters | `redisLayer`, Cloudflare KV, a Durable Object tier, `defineStore` | No Keyv adapter. `defineStore({ name, get, set, delete })` adapts any store. |
@@ -74,17 +74,23 @@ function memoize<A extends unknown[], R>(name: string, fn: (...args: A) => Promi
 const getUser = memoize('user', (id: string) => db.users.find(id), 60_000)
 ```
 
-A hit rate from events:
+A hit rate, like cacheable's `stats.hitRate`:
 
 ```ts
-let hits = 0
-let misses = 0
-cache.on((event) => {
-  if (event.type === 'hit') hits++
-  if (event.type === 'miss') misses++
+const cache = createCache({
+  // The counters alone: no dashboard server, no event buffer.
+  observability: { enabled: true, server: false, maxEvents: 0 },
 })
-const hitRate = () => hits / Math.max(1, hits + misses)
+
+const s = cache.stats()
+s.hitRate // hits / (hits + misses), each lookup counted once
+s.hitsByLevel // { L1, L2 }
+
+// A hit rate per minute: read the window and start a new one.
+setInterval(() => log(cache.stats({ reset: true })), 60_000)
 ```
+
+With observability off, `cache.stats()` returns `undefined` and the cache does no counting at all. Turning it on with `maxEvents: 0` adds about as much time per hit as the benchmark's noise and keeps no memory beyond the counters. The full [dashboard](/docs/guides/observability) is available on the same switch.
 
 A memory layer in front of Redis, with every server's memory kept correct after a write:
 
