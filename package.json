@@ -198,7 +198,13 @@
     "lua-scripts",
     "redis-streams",
     "outbox",
-    "cache-aside"
+    "cache-aside",
+    "distributed-caching",
+    "high-performance",
+    "memory-cache",
+    "in-memory",
+    "scalable-cache",
+    "lru-cache"
   ],
   "author": "Amon20044",
   "license": "MIT",
