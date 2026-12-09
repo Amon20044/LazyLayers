@@ -1,6 +1,8 @@
 ---
 title: "Transaction coordination"
 description: "Primary-only Redis coordination for durable operations, with explicit recovery boundaries."
+seoTitle: "Redis coordination for durable operations (transactions)"
+seoDescription: "lazy-layers-cache/transactions coordinates which worker may run one durable operation using Redis on the primary, and states what it does not guarantee."
 ---
 
 `lazy-layers-cache/transactions` coordinates who may work on one durable operation. It does not cache the result, run your business callback, or decide whether a payment or order succeeded.

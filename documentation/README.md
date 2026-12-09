@@ -6,9 +6,10 @@ The documentation site uses Fumadocs and Next.js. Public pages live in `content/
 
 Verify behavior against `../src/` and `../test/`, then edit the page in `content/docs/`. Navigation lives in `content/docs/**/meta.json`.
 
-Besides `title` and `description`, page frontmatter accepts three optional fields:
+Besides `title` and `description`, page frontmatter accepts four optional fields:
 
-- `seoTitle`: the document title and structured-data headline, when the sidebar title is too short to say what the page answers.
+- `seoTitle`: the document title and structured-data headline, when the sidebar title is too short to say what the page answers. Keep it to 60 characters; " | LazyLayers" is added only when it still fits.
+- `seoDescription`: the meta description, 130 to 160 characters, when the subtitle shown on the page is too short for a search result.
 - `faq`: a list of `{ q, a }`. The questions render at the end of the page and as FAQPage structured data, and are appended to the page's Markdown for `/llms-full.txt`.
 - `howto`: `{ name, description?, steps: [{ name, text }] }`, for HowTo structured data on pages that are a procedure.
 
