@@ -830,7 +830,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       }
     }
 
-    if (!resolved.quiet) {
+    // Counting only (no server, no event buffer) is for cache.stats(): no
+    // dashboard notice, and a credential printed to the logs would serve nobody.
+    const countingOnly = resolved.server === null && resolved.maxEvents === 0;
+    if (!resolved.quiet && !countingOnly) {
       const where = this.observabilityServer
         ? ` at ${this.observabilityServer.url}`
         : ' (mounted handler)';
@@ -843,7 +846,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           'Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.',
       );
     }
-    if (resolved.auth.generatedToken) {
+    if (resolved.auth.generatedToken && !countingOnly) {
       // Printed even when quiet: without it nobody can open the dashboard.
       const url = this.observabilityServer?.url ?? resolved.route;
       console.warn(
