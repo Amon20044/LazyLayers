@@ -433,3 +433,12 @@ function mockRes() {
 function tick() {
   return new Promise((resolve) => setImmediate(resolve));
 }
+
+test('MemoryStore.inspect previews a small uncompressed value', async () => {
+  const store = new MemoryStore();
+  await store.set('user:1', { name: 'Ada', plan: 'pro' });
+  const page = await store.inspect({ limit: 10 });
+  const entry = page.keys.find((k) => k.key === 'user:1');
+  assert.equal(entry.truncated, undefined);
+  assert.deepEqual(entry.value, { name: 'Ada', plan: 'pro' });
+});
