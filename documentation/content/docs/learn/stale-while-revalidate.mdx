@@ -1,0 +1,261 @@
+---
+title: "Stale-while-revalidate"
+description: "Stale-while-revalidate serves an expired cache entry at once and refreshes it in the background. How the Cache-Control directive works and how to do it in code."
+icon: "refresh-cw"
+seoTitle: "Stale-while-revalidate: HTTP header and app cache"
+faq:
+  - q: "What is stale-while-revalidate in Cache-Control?"
+    a: "It is a Cache-Control response directive from RFC 5861. Once a response is stale, a cache may keep serving it for up to the given number of seconds while it fetches a fresh copy in the background. With `max-age=600, stale-while-revalidate=30`, the response is fresh for 10 minutes and usable for 30 more seconds. After that, the next request waits for the origin."
+  - q: "What is the difference between stale-while-revalidate and stale-if-error?"
+    a: "Stale-while-revalidate is about latency: after expiry, the cache answers with the old copy and refreshes it in the background. Stale-if-error is about failure: the cache may reuse the old copy only when the origin answers with a 500, 502, 503 or 504 error. They are separate directives with separate time limits."
+  - q: "Does stale-while-revalidate prevent cache stampedes?"
+    a: "Partly. After expiry, the first request gets the old value and starts one refresh, so readers do not queue behind the origin. It does not help a key with no old copy, such as a cold start or a key idle past its stale window. Those callers all wait and all miss together, so you still need request coalescing."
+  - q: "Is it safe to serve stale data?"
+    a: "It is safe when the stale window is shorter than the age your product can tolerate, such as a product page or an exchange rate. It is unsafe for permissions, balances or prices at checkout. Always put a limit on the window, and make sure a delete or invalidation removes the stale copy too."
+  - q: "Does Cloudflare support stale-while-revalidate?"
+    a: "Yes, when your origin sends the directive. Cloudflare serves stale content during revalidation only if the origin response includes stale-while-revalidate. The first request after expiry gets the stale copy with status UPDATING while the refresh runs. With Origin Cache Control on, s-maxage, must-revalidate, proxy-revalidate and no-cache stop it."
+---
+
+**Stale-while-revalidate** is a caching rule: when a cached value has expired, return it anyway, right away, and refresh it in the background. The reader never waits on the origin, and a time limit bounds how old the answer can get. It exists as an HTTP `Cache-Control` directive (RFC 5861) and as an option in application caches.
+
+**Level:** one to ten · **You need:** [What is caching?](/docs/learn/what-is-caching) and [Caching strategies](/docs/learn/caching-strategies)
+
+## What does stale-while-revalidate mean?
+
+A cached value has a **fresh** period. When the period ends the value is **stale**, which means it may be out of date. A plain cache treats stale as a miss: the next reader waits while the value is loaded again.
+
+Stale-while-revalidate adds a second period after the fresh one. During it, a stale value is still usable. The cache returns it at once and **revalidates**, meaning it asks the origin for a current copy, in the background. The copy that arrives replaces the old one for the next reader.
+
+Take a response that is fresh for 60 seconds and usable stale for 300 more.
+
+| Age of the copy | State | What a request gets |
+| --- | --- | --- |
+| 0 to 60 seconds | Fresh | The copy. No work. |
+| 60 to 360 seconds | Stale, still usable | The copy at once, and one refresh starts in the background. |
+| Over 360 seconds | Too old | Nothing usable. The request waits for the origin. |
+
+The trade is simple. Some readers see a value that is up to one window old, and in exchange nobody waits for the origin after a value expires.
+
+## How does the Cache-Control directive work?
+
+RFC 5861, written by Mark Nottingham in 2010, defines two `Cache-Control` extensions for stale content. Here is the first, from the RFC's own example:
+
+```http
+Cache-Control: max-age=600, stale-while-revalidate=30
+```
+
+`max-age=600` makes the response fresh for 600 seconds. `stale-while-revalidate=30` lets a cache serve it stale for up to 30 more seconds, and the RFC says the cache should try to revalidate it while it does. MDN describes the effect as hiding the latency of revalidation from clients.
+
+Two details are easy to miss:
+
+- **Revalidation needs a request.** The RFC says revalidation happens only when a request arrives during the window. If nobody asks, the window closes and the next request waits as usual.
+- **The window ends.** web.dev walks through `max-age=1, stale-while-revalidate=59`: fresh for the first second, stale but usable until second 60, and after that the browser waits for the network. Whatever comes back both answers the request and refreshes the cache.
+
+Setting it in Express looks like this:
+
+```ts title="headers.ts"
+import express from 'express'
+
+const app = express()
+
+app.get('/api/products', (_req, res) => {
+  // Fresh for 60 s, then usable for 5 more minutes while a cache revalidates.
+  res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+  res.json([{ id: 1, name: 'Desk' }])
+})
+
+app.listen(3000)
+```
+
+This tells browsers and CDNs what to do. It does nothing for your own data cache, which is the second half of this lesson.
+
+## What is stale-if-error?
+
+The same RFC defines `stale-if-error`. It is about failure rather than speed. A cache may reuse a stale response when the origin returns an error, which the RFC defines as any situation that would give a 500, 502, 503 or 504 status.
+
+```http
+Cache-Control: max-age=600, stale-if-error=1200
+```
+
+In the RFC's example the response goes stale at 600 seconds. A revalidation at 900 seconds fails with a 500, so the cache serves the old copy. Once the copy is older than 1,800 seconds (the 600 of freshness plus the 1,200 of `stale-if-error`) the cache must pass the error on.
+
+| Directive | Triggered by | Purpose |
+| --- | --- | --- |
+| `stale-while-revalidate=N` | Any request for a response that has expired | Hide revalidation latency |
+| `stale-if-error=N` | An origin error (500, 502, 503, 504) | Keep answering while the origin is down |
+
+They are independent. Use the first for speed, the second for an outage, and set each window to what the data can tolerate.
+
+## Which browsers and CDNs support it?
+
+web.dev says support arrived in Chrome 75 and Firefox 68, and that a browser which does not support the directive silently ignores it and uses `max-age`. MDN says user agents that do not recognize the response directives should ignore them. Because ignoring is the fallback, adding the directive is safe: the worst case is the behavior you had before.
+
+For a CDN, read its own documentation. Cloudflare's is specific:
+
+- It serves stale content during revalidation only if your origin response includes `stale-while-revalidate`. Without it, visitors wait for the origin.
+- The first request after expiry triggers revalidation in the background and gets the stale copy with an `UPDATING` status. Later requests get the stale copy too until the origin answers, and then a fresh copy with a `HIT`.
+- With Origin Cache Control enabled, `must-revalidate`, `proxy-revalidate`, `s-maxage` and `no-cache` prevent stale serving, even when `stale-while-revalidate` is also present. For separate browser and edge lifetimes, Cloudflare suggests `max-age` with `stale-while-revalidate` and a separate Edge Cache TTL rule.
+
+## Stale-while-revalidate in an application cache
+
+The header covers HTTP responses. The same idea works for data you keep in your own cache: an exchange rate, a product, a feature-flag set. You store two deadlines with each value, one for fresh and one for usable.
+
+```mermaid
+sequenceDiagram
+  participant R as Reader
+  participant C as Cache
+  participant O as Origin
+  R->>C: get rates (stale, inside the window)
+  C-->>R: old value, at once
+  C->>O: one background refresh
+  O-->>C: new value stored
+  R->>C: get rates
+  C-->>R: new value
+```
+
+```ts title="swr-cache.ts"
+type Entry<V> = { value: V; freshUntil: number; staleUntil: number }
+
+export class SwrCache<V> {
+  private readonly entries = new Map<string, Entry<V>>()
+  private readonly loading = new Map<string, Promise<V>>()
+  private readonly freshMs: number
+  private readonly staleMs: number
+
+  constructor(freshMs: number, staleMs: number) {
+    this.freshMs = freshMs
+    this.staleMs = staleMs
+  }
+
+  async get(key: string, load: () => Promise<V>): Promise<V> {
+    const now = Date.now()
+    const entry = this.entries.get(key)
+
+    if (entry && now < entry.freshUntil) return entry.value // fresh: no work
+
+    if (entry && now < entry.staleUntil) {
+      // stale but usable: answer now, refresh once in the background
+      this.refresh(key, load).catch((error: unknown) => console.error('refresh failed', key, error))
+      return entry.value
+    }
+
+    return this.refresh(key, load) // missing or too old: the caller waits
+  }
+
+  private refresh(key: string, load: () => Promise<V>): Promise<V> {
+    const running = this.loading.get(key)
+    if (running) return running // one load per key
+
+    const promise = load()
+      .then((value) => {
+        const now = Date.now()
+        this.entries.set(key, {
+          value,
+          freshUntil: now + this.freshMs,
+          staleUntil: now + this.freshMs + this.staleMs,
+        })
+        return value
+      })
+      .finally(() => this.loading.delete(key))
+
+    this.loading.set(key, promise)
+    return promise
+  }
+}
+```
+
+```ts title="rates.ts"
+import { SwrCache } from './swr-cache.ts'
+
+type Rates = { usd: number; eur: number }
+
+const rates = new SwrCache<Rates>(60_000, 300_000) // fresh for 1 minute, usable for 5 more
+
+async function fetchRates(): Promise<Rates> {
+  const res = await fetch('https://rates.example.com/latest')
+  return (await res.json()) as Rates
+}
+
+export const getRates = () => rates.get('rates', fetchRates)
+```
+
+Three callers that arrive while the value is stale all get the old value immediately, and `loading` makes sure only one of them starts the refresh. The class has no size limit and no way to delete a key, and the next section says why those matter.
+
+## Stale-while-revalidate, refresh-ahead or plain TTL?
+
+Three rules decide what happens around expiry.
+
+| | Plain TTL expiry | Stale-while-revalidate | Refresh-ahead |
+| --- | --- | --- | --- |
+| When the reload starts | On the first read after expiry | On the first read after expiry | On the first read near the end of the lifetime |
+| What the first reader gets | A wait for the origin | The old value, at once | The current value, at once |
+| Can a reader see an expired value | No | Yes, within the window | No |
+| Cost | One slow request per expiry | An extra background load | An extra background load, sometimes for a key nobody reads again |
+| Fits | Data that is cheap to load | Data where a short stale window is fine | Hot keys that must never expire in front of a user |
+
+Refresh-ahead acts before expiry and stale-while-revalidate acts after it, so they combine well: the first keeps hot keys from expiring, the second covers the ones that did. See [refresh-ahead caching](/docs/learn/refresh-ahead-caching) for the first, and [cache TTL](/docs/learn/cache-ttl) for choosing the lifetime both build on.
+
+## What can go wrong?
+
+**Unbounded staleness.** A window you did not choose is a window you do not control. Always set the limit, and size it to the data: minutes for a product page, seconds or never for anything a user is charged by.
+
+**Cold keys get no protection.** Stale-while-revalidate needs an old value. At startup, after a deploy that restarts the process, or for a key that sat idle past its window, there is nothing to serve, so every caller waits. The [cache stampede lesson](/docs/learn/cache-stampede) covers coalescing and leases for that case.
+
+**A refresh herd.** Each process refreshes on its own. Twenty servers can start twenty refreshes of the same key in the same second, and a thousand different keys going stale together start a thousand. Spread expiry with TTL jitter, and let one server refresh for the rest with a lease.
+
+**Serving a value you deleted.** The class above has a race. A refresh starts, a writer deletes the key, then the refresh finishes and stores the old row. Fencing loads against deletes closes it, as the [cache-aside lesson](/docs/learn/cache-aside-pattern) shows. A delete must also remove the stale copy, not only the fresh one, or the next reader gets a value you meant to clear.
+
+**Errors vanish.** The refresh runs with nobody waiting for it, so a failure only reaches the log. Log it, count it, and decide how long a failing key may stay stale before it is treated as an outage.
+
+## Is it the same as the SWR library for React?
+
+It shares the name and the idea, not the layer. SWR, from Vercel, is a data-fetching library for user interfaces. Its page describes the pattern in the same terms: it serves cached data first and revalidates in the background. It manages what the browser has in memory. Stale-while-revalidate in this lesson is about HTTP caches and server-side data caches. A page can use all three: the SWR library in the browser, the header at the CDN, and a stale window in the server cache.
+
+## The same idea with getOrSet
+
+In lazy-layers-cache stale-while-revalidate is a per-call option of `getOrSet`. It is off by default. Turn it on, and set how long past expiry a value may still be served with `failSafe.staleTtlMs`.
+
+```ts title="rates.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+type Rates = { usd: number; eur: number }
+
+const cache = await setupCache<string, Rates>({ namespace: 'rates-api', redis: false })
+
+export async function getRates(): Promise<Rates | undefined> {
+  return cache.getOrSet(
+    'rates',
+    async (context) => {
+      const res = await fetch('https://rates.example.com/latest', { signal: context?.signal })
+      return (await res.json()) as Rates
+    },
+    {
+      ttlMs: 60_000, // fresh for one minute
+      staleWhileRevalidate: true, // then serve the old value while one refresh runs
+      failSafe: { staleTtlMs: 300_000 }, // for up to five more minutes
+    },
+  )
+}
+```
+
+What the library does with that, checked against the source and its tests:
+
+- Callers that find the key expired but a recent value held get that value immediately. One background refresh runs for any number of callers. In the repository's test, three concurrent callers all get the old value without waiting for the origin, and the loader runs once more, not three times.
+- The refresh goes through the ordinary load path, so it is deduplicated, limited by the origin gate and guarded by the distributed lock like any other load.
+- A key that was deleted or invalidated is never served this way.
+- The window is `failSafe.staleTtlMs`. Fail-safe is on by default with a 30 second window, and stale-while-revalidate needs fail-safe to be enabled. A tagged value is never kept as a fail-safe snapshot.
+- The same fail-safe copy also answers when the loader throws or times out, which is the application-cache version of `stale-if-error`. The [resilience page](/docs/concepts/resilience) covers it.
+- The old value is a snapshot held in each process's own memory, so a freshly started instance has none and its first read waits.
+- Each stale value served counts in `lazycache_stale_served_total{reason="revalidate"}` and emits a `stale:hit` event with that reason.
+
+Combine it with the other two freshness options when keys matter: `earlyRefresh` for keys that must not expire, and `ttlJitter` so keys written together do not go stale together. [Batches, namespaces and freshness](/docs/guides/batches-and-freshness) shows all three side by side, and the [configuration reference](/docs/reference/configuration) lists every default.
+
+Next lesson: [Refresh-ahead caching](/docs/learn/refresh-ahead-caching).
+
+## Further reading
+
+- [RFC 5861, HTTP Cache-Control Extensions for Stale Content](https://www.rfc-editor.org/rfc/rfc5861): defines `stale-while-revalidate` and `stale-if-error`, with the 600 second examples used above.
+- [MDN, Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control): plain-language definitions of both directives, and how `max-age` and `s-maxage` interact.
+- [web.dev, Keeping things fresh with stale-while-revalidate](https://web.dev/articles/stale-while-revalidate): the fresh, stale and too-old states for browsers, and the Chrome 75 and Firefox 68 support note.
+- [Cloudflare, Revalidation](https://developers.cloudflare.com/cache/concepts/revalidation/): when Cloudflare serves stale content, the `UPDATING` status, and the headers that disable it.
+- [Vercel, SWR](https://vercel.com/oss/swr): the React data-fetching library named after the strategy.

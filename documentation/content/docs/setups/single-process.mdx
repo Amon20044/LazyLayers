@@ -3,6 +3,15 @@ title: "Single process"
 description: "L1 only, no Redis and no event bus. The smallest configuration that is still worth having."
 seoDescription: "An in-memory cache for one Node.js process with no Redis: bounded by entries and bytes, S3-FIFO eviction, in-flight dedupe, negative caching and stale fallback."
 seoTitle: "In-memory cache for one Node.js process, without Redis"
+faq:
+  - q: "Can I use lazy-layers-cache without Redis?"
+    a: "Yes. `setupCache({ namespace, redis: false })` runs it as an in-memory cache for one Node.js process. You still get an L1 bounded by entries and bytes, S3-FIFO eviction, one loader call per key for concurrent callers, negative caching and stale fallback when the loader fails."
+  - q: "How much memory does the in-memory cache use?"
+    a: "By default the built-in L1 stores in one process share a byte budget of 20% of the host or container memory, and each L1 also has a `maxEntries` count guard (1,000 by default). Each entry is charged its encoded payload, its key and a fixed overhead, so plan the budget from your value sizes."
+  - q: "Does each Node.js cluster worker get its own cache?"
+    a: "Yes. L1 lives in one process heap, so every cluster worker, PM2 instance or container has its own copy. Writes in one worker do not reach the others. If they must agree, add Redis as a shared L2 and an event bus, as in the multiple instances setup."
+  - q: "How stale can a value get with one process and no Redis?"
+    a: "At most its L1 TTL for readers in other processes, and not at all for the process that wrote it, as long as it deletes the key after the write commits. With one layer and no bus, the L1 TTL is your only staleness control, so choose it per kind of data."
 ---
 
 For one Node.js process, lazy-layers-cache runs as an in-memory cache with no Redis and no broker: `setupCache({ namespace, redis: false })` gives an L1 bounded by entries and bytes, S3-FIFO eviction, in-flight deduplication, negative caching and stale fallback.

@@ -1,0 +1,170 @@
+---
+title: "Caching in serverless functions"
+description: "Does an in-memory cache survive between Lambda invocations? How caching works in AWS Lambda, Vercel Functions and Cloudflare Workers, and when to add Redis."
+icon: "cloud-lightning"
+seoTitle: "Serverless caching: Lambda, Vercel and Workers explained"
+faq:
+  - q: "Does AWS Lambda keep global variables between invocations?"
+    a: "Yes, while the execution environment is reused. AWS says objects declared outside the handler remain initialized when the function is invoked again. Lambda also terminates environments every few hours, even for functions invoked continuously, and a new environment starts empty. So global variables persist only on warm invocations, never by guarantee."
+  - q: "Is it safe to cache data in Lambda memory?"
+    a: "It is safe for data that may be stale for a bounded time and cheap to reload. The cache can be empty on any invocation, and each environment has its own copy, so two concurrent invocations can disagree. Use a short TTL, cache nothing that must be exact, and keep the real cache in a shared store."
+  - q: "How do I share a cache across Lambda functions?"
+    a: "Put it in a store that outlives and sits outside the functions, such as Redis. Module memory and /tmp belong to one execution environment and are not visible to other functions or other instances of the same function. A shared store gives every instance the same value and survives environment recycling."
+  - q: "What is Vercel Runtime Cache?"
+    a: "Runtime Cache is a regional, non-durable cache for Vercel Functions. You read and write it with getCache from @vercel/functions, with a TTL and tags. Each region has its own cache, entries are evicted least recently used when it fills, and items are limited to 2 MB. It is not for data that must be fresh on every request."
+  - q: "Should serverless functions use Redis over TCP or REST?"
+    a: "A TCP client created outside the handler reuses one connection per warm environment, but the number of connections grows with concurrency. HTTP clients such as Upstash's are connectionless and are built for serverless and edge runtimes. Choose by connection limits and measured latency. lazy-layers-cache's Redis L2 uses an ioredis client, which is TCP."
+---
+
+**Serverless caching** works only as far as the platform reuses an instance. In AWS Lambda, objects declared outside the handler survive warm invocations, but the environment can be discarded at any time. Treat memory as a best-effort first layer, and keep anything shared or lasting in Redis, KV or another store outside the function.
+
+**Level:** one to ten · **You need:** [In-memory cache vs distributed cache](/docs/learn/in-memory-vs-distributed-cache)
+
+A server process lives for days and a function instance may live for minutes, so the "keep a `Map` in memory" advice from [Caching in Node.js](/docs/learn/nodejs-caching) comes with an asterisk. This lesson covers what survives between invocations on AWS Lambda, Vercel Functions and Cloudflare Workers, what does not, and how the real cache ends up outside the function.
+
+## Does an in-memory cache survive between Lambda invocations?
+
+Sometimes. AWS's documentation on the execution environment says that after an invocation, Lambda freezes the environment and keeps it for some time in anticipation of another invocation. When the function is invoked again, Lambda thaws the environment, and "objects declared outside of the function's handler method remain initialized". That is where a cache goes.
+
+```ts title="handler.ts"
+type Entry = { body: string; expiresAt: number }
+
+// Outside the handler: runs once per execution environment and is reused when warm.
+const memory = new Map<string, Entry>()
+
+export async function handler(event: { id: string }): Promise<{ statusCode: number; body: string }> {
+  const hit = memory.get(event.id)
+  if (hit && hit.expiresAt > Date.now()) {
+    return { statusCode: 200, body: hit.body } // warm invocation, repeat key
+  }
+
+  const response = await fetch(`https://api.example.com/items/${encodeURIComponent(event.id)}`)
+  const body = await response.text()
+  memory.set(event.id, { body, expiresAt: Date.now() + 30_000 }) // short TTL: copies are private
+  return { statusCode: 200, body }
+}
+```
+
+Because the map is private to one execution environment, ten concurrent invocations can run in ten environments with ten empty maps. The hit rate depends on how often the platform reuses environments, which you do not control.
+
+## How long does a warm execution environment last?
+
+AWS does not give a number. It says Lambda keeps the environment "for some time", and that it "terminates execution environments every few hours to allow for runtime updates and maintenance, even for functions that are invoked continuously". It also tells you not to assume an environment persists indefinitely. A failed invocation resets the environment too. Design for the cache being empty on any invocation, and treat each hit as a bonus.
+
+## What about /tmp?
+
+Each Lambda execution environment has between 512 MB and 10,240 MB of disk in `/tmp`. According to AWS, the contents remain when the environment is frozen, "providing a transient cache that can be used for multiple invocations". It has the same limits as memory: one environment, gone when the environment is. It suits large files you do not want to fetch again, not values that other instances should see.
+
+## How does caching work on Vercel Functions?
+
+Two things apply: the instance, and Vercel's Runtime Cache.
+
+**The instance.** With Fluid compute, which Vercel says is enabled by default for new projects as of April 23, 2025, multiple invocations can share a single function instance on the Node.js and Python runtimes. So module-level state is shared by concurrent requests, and a `Map` at module scope helps more than it does in a one-request-per-instance model. The instance can still be shut down, and the state with it.
+
+**Runtime Cache.** Vercel describes it as "a regional, ephemeral cache" for Functions, Routing Middleware and builds. Each region has its own cache, entries expire on a TTL and can be invalidated by tag, and when a cache reaches its storage limit Vercel evicts entries that have not been accessed recently. Items are limited to 2 MB. It is not suited to user-specific data, to data that must be fresh on every request, or to data that must be retained for its full TTL.
+
+```ts title="runtime-cache.ts"
+import { getCache } from '@vercel/functions'
+
+export default {
+  async fetch(): Promise<Response> {
+    const cache = getCache()
+
+    const cached = await cache.get('products')
+    if (cached) return Response.json(cached)
+
+    const origin = await fetch('https://api.example.com/products')
+    const products: unknown = await origin.json()
+    await cache.set('products', products, { ttl: 3600, tags: ['products'] }) // seconds
+
+    return Response.json(products)
+  },
+}
+```
+
+In Next.js, Vercel notes that `use cache` is in memory by default, "ephemeral, and disappears when the instance that served the request is shut down", while `use cache: remote` stores the output in Runtime Cache. It also says a new deployment starts with an empty cache for `use cache: remote`, because Next.js includes the build ID in the key, and warns to expect a burst of traffic to your data sources after each deploy.
+
+## What about Cloudflare Workers?
+
+A Worker runs in an isolate that is not guaranteed to be reused. Workers KV, the Cache API and Durable Objects each fill a different gap, and they are compared in [Caching in Cloudflare Workers](/docs/learn/cloudflare-workers-caching).
+
+## Why do Redis connections hurt in serverless?
+
+A long-running server opens a few connections and keeps them. A function platform starts as many environments as it has concurrent requests, and each environment that talks to Redis over TCP opens its own connection. The count follows your concurrency, not your server count, and a burst of cold starts opens them all at once.
+
+The first defense is the one AWS recommends: create the client in static initialization, outside the handler, so a warm environment reuses its connection.
+
+```ts title="redis-client.ts"
+import { Redis } from 'ioredis'
+
+// Outside the handler: one connection per execution environment, reused while it is warm.
+export const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+  maxRetriesPerRequest: 2,
+})
+```
+
+The second is an HTTP client. Upstash's `@upstash/redis` is documented as a connectionless, HTTP-based client for environments where HTTP is preferred over TCP, with AWS Lambda and Cloudflare Workers among the listed targets. You trade a persistent socket for an HTTP request per command, so measure the latency you get.
+
+## What are the serverless cache options?
+
+| Option | Shared across instances? | Survives the instance? | Worth knowing |
+| --- | --- | --- | --- |
+| Module memory | No | No | Free, private, empty on any invocation |
+| Lambda `/tmp` | No | While the environment is reused | 512 MB to 10,240 MB per environment |
+| Vercel Runtime Cache | Yes, within a region | Yes, until evicted or expired | Regional, non-durable, 2 MB items |
+| Redis over TCP | Yes | Yes | One connection per environment, so connections follow concurrency |
+| Redis over HTTP | Yes | Yes | Connectionless, one HTTP request per command |
+| Cloudflare KV | Yes, globally | Yes | Eventually consistent, 60 seconds or more to propagate |
+
+## What happens to caches after a cold start or a deploy?
+
+A new instance starts with an empty cache, and a deploy starts many of them together. AWS's Builders' Library describes the effect: a new server launches with a completely empty cache, which "could cause a burst of requests to the dependent service", and the downstream load is proportional to the size of the fleet. In serverless the fleet is as large as your concurrency, so one hot key that expires can send every instance to the database at once. That is a [cache stampede](/docs/learn/cache-stampede). Share one load per key inside an instance, and use a shared store with a lease if you need one load across instances.
+
+## The same idea with getOrSet
+
+lazy-layers-cache treats serverless as "L2 is the real cache". In a short-lived function, in-flight deduplication still applies: concurrent callers inside one process share one loader call. L1 is either off or a bonus, and the shared layer is Redis, or Cloudflare KV on Workers. Here L1 is off and Redis is the only persistent layer:
+
+```ts title="cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export type Item = { id: string; name: string }
+
+export const cache = await setupCache<string, Item>({
+  namespace: 'items-api',
+  redis: { required: true }, // Redis L2 from REDIS_URL; fail at startup if it is missing
+  l1: false, // no per-instance copy to go stale
+  ttlMs: 5 * 60_000,
+})
+```
+
+```ts title="items.ts"
+import { cache, type Item } from './cache.ts'
+
+declare function loadItem(id: string): Promise<Item | undefined>
+declare function updateItem(id: string, name: string): Promise<void>
+
+export function getItem(id: string): Promise<Item | undefined> {
+  return cache.getOrSet(`item:${id}`, () => loadItem(id))
+}
+
+export async function renameItem(id: string, name: string): Promise<void> {
+  await updateItem(id, name) // commit first
+  await cache.delete(`item:${id}`) // with L1 off, deleting the shared key is enough
+}
+```
+
+Setting `l1: false` makes deleting the Redis key enough to invalidate for every function, so no event bus is needed. If you keep L1 on warm Lambda environments, treat it as a bonus: Lambda can freeze and resume on a different instance or evict the environment, so keep its TTL short and add a bus, or accept the TTL as your staleness window.
+
+The costs are on the [serverless setup](/docs/setups/serverless) page: every cold start pays a Redis round trip for the first read, and each new environment opens a Redis connection. On Workers, use the `lazy-layers-cache/cloudflare` entry point with a KV binding instead, as described in the [Cloudflare KV setup](/docs/setups/cloudflare-kv). KV has no atomic lease, so there is no cross-instance single load there.
+
+When you also want a warm L1 and fewer Redis reads, move to a long-running server, which is what [multi-level caching](/docs/learn/multi-level-cache) assumes.
+
+Next lesson: [Cache stampede and the thundering herd](/docs/learn/cache-stampede).
+
+## Further reading
+
+- [AWS Lambda, Understanding the Lambda execution environment lifecycle](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html): freeze and thaw, objects outside the handler, `/tmp` as a transient cache, and environments recycled every few hours.
+- [Vercel, Runtime Cache](https://vercel.com/docs/runtime-cache): a regional, ephemeral cache for Functions with TTLs, tags and LRU eviction.
+- [Vercel, Fluid compute](https://vercel.com/docs/fluid-compute): multiple invocations sharing one function instance.
+- [Upstash, @upstash/redis](https://upstash.com/docs/redis/howto/connectwithupstashredis): a connectionless HTTP client for serverless and edge environments.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): cold starts with empty caches and load proportional to fleet size.

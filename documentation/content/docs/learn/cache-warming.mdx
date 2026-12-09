@@ -1,0 +1,207 @@
+---
+title: "Cache warming"
+description: "Cache warming fills a cache before users need it. When to pre-warm on deploy, which keys to pick, how to spare the database, and when lazy loading is enough."
+icon: "thermometer"
+seoTitle: "Cache warming: how to pre-warm a cache after deploy"
+faq:
+  - q: "What is cache warming?"
+    a: "Cache warming, or pre-warming, is loading entries into a cache before users ask for them, so the first request for a key finds it already stored. It trades some up-front work for fewer slow first requests after a deploy, a restart, a flush or a failover. It works best for a small set of hot, expensive keys."
+  - q: "How do you warm a cache after a deploy?"
+    a: "Run a job from the deploy or at startup that loads your chosen hot keys through the same read path users use. Limit it to a few loads at a time, add jitter so many instances do not start together, and give it a deadline so a slow database cannot block startup. Keep the rest lazy."
+  - q: "Is cache warming necessary with Redis?"
+    a: "Often not. Redis runs apart from your app, so a deploy normally leaves its keys in place, and a restarted app refills its local memory from Redis on first read. Warm when the Redis cache is new, flushed or failed over, when a known spike is coming, or when a few first requests are too slow."
+  - q: "What is a cold cache?"
+    a: "A cold cache is an empty or recently emptied cache with a poor hit rate. Most requests miss and go to the database until the cache fills. It happens after a deploy that clears in-process memory, a new node, a flush or a failover. The risk is a burst of misses reaching a database sized for a warm cache."
+  - q: "How do you choose which keys to pre-warm?"
+    a: "Pick keys that are read often, expensive to load and stable for a while, using real data such as yesterday's access log or your top pages. Add reference data like plans and feature flags. Cap the list to what the cache can hold, because warming more than fits evicts the entries you just loaded."
+---
+
+**Cache warming** (or pre-warming) fills a cache with the entries you expect to be requested before users ask for them, so a cold start does not send every first request to the database. Warm the few keys that are hot and expensive, limit the rate of the load, and let normal lazy loading fill the rest.
+
+**Level:** one to ten · **You need:** [The cache-aside pattern](/docs/learn/cache-aside-pattern) and [Redis cache in Node.js](/docs/learn/redis-cache-nodejs)
+
+Lazy loading fills a cache from real traffic, so the first reader of every key pays full price. Warming moves that cost off the first reader. It is a tool for a few keys, not a default.
+
+## What is cache warming?
+
+A cache that is empty, or nearly so, is a **cold cache**. Its hit rate is poor, so most requests go to the origin. Three sources describe how that shows up:
+
+- AWS's ElastiCache documentation says that when a node fails and is replaced by an empty one, an application using lazy loading keeps working, but with increased latency: each miss queries the database, and the copy is then added to the cache.
+- The AWS Builders' Library notes that in-memory caches are susceptible to "cold start" issues.
+- Meta's memcache paper says that when a new cluster comes online, or an existing one fails, the caches will have very poor hit rates, which reduces their ability to insulate backend services.
+
+Warming is the deliberate version of what traffic would do slowly: load the entries yourself, in a controlled way, before the traffic arrives.
+
+## Do you need to warm a cache at all?
+
+Often not. Check where the cold part is.
+
+- **Your app restarts, Redis does not.** A shared Redis cache normally survives your deploy. The new process starts with an empty memory layer, and the first read of each key refills it from Redis, with no database query.
+- **The cache itself is new, flushed or failed over.** Now everything misses. This is the case warming is for, together with protecting the database.
+- **A known spike is coming.** A sale at noon, a launch, a scheduled email.
+- **The first request is slow and visible.** A 2 second report query that the first user always pays.
+
+Skip it when loads are cheap, when the keyspace is large and flat so nothing is clearly hot, and when a short ramp is acceptable. The library's [lazy loading page](/docs/concepts/lazy-loading) lists the costs of warming everything up front: you pay for keys nobody reads, the list of "probably hot" keys ages, startup gets slower and more fragile, and forty servers rolling out fire forty copies of the same warming queries at the same database.
+
+## Which keys should you warm?
+
+Few, and chosen from data.
+
+- **Read often and costly to load.** A key read once a day is not worth it. A key that takes 800 ms to build and is read every second is.
+- **Stable for a while.** A key that changes every few seconds is stale before it is used.
+- **Known ahead of time.** Yesterday's access log, your top pages, a sitemap, the current plans, feature flags and configuration.
+
+Count from real traffic, not from a guess:
+
+```ts title="pick-keys.ts"
+// Count reads per product from access-log lines such as "GET /products/42 200".
+export function topProductIds(lines: Iterable<string>, limit: number): string[] {
+  const counts = new Map<string, number>()
+  for (const line of lines) {
+    const id = /^GET \/products\/(\d+)/.exec(line)?.[1]
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([id]) => id)
+}
+```
+
+Cap the list to what the cache can hold. If it holds 1,000 entries and you warm 5,000, the last ones you load evict the first ones, and the work is wasted.
+
+## Should you warm on startup, on a schedule or on an event?
+
+| Trigger | Best for | Watch for |
+| --- | --- | --- |
+| Startup or deploy hook | A new instance, a new release, a new cache | Slows startup, and is repeated by every instance. Give it a deadline |
+| Schedule | Keys that expire on a known cycle, daily reports, sitemaps | Run it before the expiry, from one job and not from every server |
+| Event | After a flush, a failover or a change to hot data | Rate-limit it, and reload only what changed |
+
+For hot keys that never leave, you may not need to warm at all. Reloading them in the background before they expire, [refresh-ahead caching](/docs/learn/refresh-ahead-caching), keeps them warm without a job.
+
+## How do you avoid a warm-up stampede?
+
+Warming is a burst of origin queries you start yourself. Treat it like one.
+
+- **Limit concurrency.** Load a handful of keys at a time, not all of them at once.
+- **Add jitter.** When many instances start together, give each a random delay.
+- **Spread the TTLs.** Keys warmed together with the same TTL expire together. Add jitter to the TTL so they do not.
+- **Use one warmer where you can.** Forty instances each warming 2,000 keys is 80,000 queries, unless a shared store lets them share the work.
+
+A small worker pool does the first two:
+
+```ts title="warm.ts"
+type Options = { concurrency?: number; jitterMs?: number }
+
+export async function warm<K>(
+  keys: readonly K[],
+  load: (key: K) => Promise<unknown>,
+  { concurrency = 8, jitterMs = 0 }: Options = {},
+): Promise<{ ok: number; failed: number }> {
+  let next = 0
+  let ok = 0
+  let failed = 0
+
+  async function worker(): Promise<void> {
+    while (next < keys.length) {
+      const key = keys[next++] as K
+      try {
+        await load(key)
+        ok++
+      } catch {
+        failed++ // one failing key must not stop the rest
+      }
+    }
+  }
+
+  if (jitterMs > 0) await new Promise((resolve) => setTimeout(resolve, Math.random() * jitterMs))
+  await Promise.all(Array.from({ length: Math.min(concurrency, keys.length) }, worker))
+  return { ok, failed }
+}
+```
+
+## How do you warm a new cache from an old one?
+
+Meta's memcache paper describes the cleanest version. Its Cold Cluster Warmup lets clients in a cold cluster (one with an empty cache) retrieve data from a warm cluster instead of the database. A miss in the cold cluster is re-requested from the warm cluster, and the result is added into the cold one. The paper says this brings cold clusters back to full capacity in a few hours instead of a few days.
+
+It also names the risk: a race could leave a stale value in the cold cluster, so deletes sent to the cold cluster carry a two second hold-off that rejects an `add` in that time. The team turns warmup off once the cold cluster's hit rate stabilizes.
+
+The idea carries over to a smaller scale: fill a new cache from a warm one and not from the database, and switch the mechanism off when it has done its job.
+
+## Should a readiness probe wait for the warm-up?
+
+If a new instance should not take traffic until it is warm, make its readiness endpoint return an error until the warm-up ends, so a load balancer or orchestrator holds it back. Always give the warm-up a deadline. A slow database must not keep every instance out of rotation.
+
+```ts title="ready.ts"
+import { createServer } from 'node:http'
+import { warm } from './warm.ts'
+import { loadProduct, hotProductIds } from './products.ts'
+
+let ready = false
+
+createServer((req, res) => {
+  if (req.url === '/ready') {
+    res.statusCode = ready ? 200 : 503
+    res.end(ready ? 'ready' : 'warming')
+    return
+  }
+  res.statusCode = 404
+  res.end()
+}).listen(3000)
+
+const deadline = new Promise<void>((resolve) => setTimeout(resolve, 15_000))
+const warming = warm(await hotProductIds(), loadProduct, { concurrency: 8, jitterMs: 2_000 })
+
+await Promise.race([warming, deadline])
+ready = true // serve traffic after the warm-up or the deadline, whichever comes first
+```
+
+The warm-up keeps running after the deadline in this version, which is the point: readiness is about not blocking, not about waiting for every key.
+
+## The same idea with getOrSet
+
+In lazy-layers-cache the warm-up call is `prewarm`. It is `getOrSet` under another name: it checks the layers first, runs one protected loader on a miss, stores the result in every layer, and sends it to the other servers' memory. Use it from deploy hooks, schedulers and background jobs.
+
+```ts title="prewarm.ts"
+import { cache } from './cache.ts'
+import { warm } from './warm.ts'
+import { db } from './db.ts'
+
+// One key you know is slow and hot.
+await cache.prewarm('plans:active', (context) => db.plans.findActive({ signal: context?.signal }))
+
+// Many keys, with a bound on how many load at once.
+const ids = await db.products.topIds(500)
+await warm(
+  ids,
+  (id) =>
+    cache.prewarm(`product:${id}`, (context) => db.products.find(id, { signal: context?.signal }), {
+      ttlMs: 5 * 60_000,
+      ttlJitter: 0.1, // scale each TTL by 0.9 to 1.1 so these do not expire together
+    }),
+  { concurrency: 8 },
+)
+```
+
+Facts about it, from the source and the built package:
+
+- **A warm key is not loaded twice.** In a check, three calls for one key, two `prewarm` and one `getOrSet`, ran the loader once. A key already in L1 or L2 costs no origin query.
+- **A cold L1 over a warm L2 costs no loader.** A new process with an empty memory layer and a populated Redis found the value in L2 on first read and did not call the loader.
+- **One server warms all of them.** With an event bus, the loaded value is published and every other server writes it into its own L1. Values over 32 KiB under `setupCache`, and values stored with `tags`, are not broadcast. Peers read those from L2.
+- **Servers share the load.** With Redis L2, a per-key lease means servers warming the same key share one origin load.
+- **`prewarm` goes through the origin gate.** At most 32 loaders run at once and 1,024 queue, with a one second queue deadline, by default. A warm-up that floods the gate can get `OriginLoadOverloadError`, when the queue is full or a wait passes the deadline. Keep your own concurrency below the gate, as the example does.
+- **`getOrSetMany` loads many keys in one call.** Use it when the origin has a batch query: all misses in the batch go to one loader call. It takes one origin slot and no cross-server lease.
+- **The cache does not warm itself.** Nothing runs at startup unless you call it. That is the lazy-loading default.
+
+In the fleet run, 1,200 concurrent callers on 6 servers asked for 20 cold keys and the origin ran 20 loads, one per key. That is a cold start without any warm-up, and the lease kept it to one origin load per key. Warm the keys whose first read you cannot afford, and leave the rest lazy.
+
+For keys that are already hot, [`earlyRefresh`](/docs/guides/batches-and-freshness#early-refresh) reloads them before they expire, so they stay warm. See the [API reference](/docs/reference/api#prewarm) for `prewarm`, [lazy loading](/docs/concepts/lazy-loading) for why the default is to wait, and the [serverful setup](/docs/setups/serverful) for where a startup warm-up fits.
+
+Next lesson: [Refresh-ahead caching](/docs/learn/refresh-ahead-caching).
+
+## Further reading
+
+- [AWS ElastiCache, caching strategies for Memcached](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html): lazy loading, a replaced empty node, and the cache miss penalty.
+- [AWS Builders' Library, Caching challenges and strategies](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies): in-memory caches and "cold start" issues.
+- [Nishtala et al., Scaling Memcache at Facebook, NSDI 2013](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala): Cold Cluster Warmup, with a two second hold-off on deletes.

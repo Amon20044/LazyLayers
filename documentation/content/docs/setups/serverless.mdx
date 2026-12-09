@@ -3,6 +3,15 @@ title: "Serverless"
 description: "L2 caching in short-lived Node.js processes and functions."
 seoDescription: "Caching in serverless Node.js functions such as AWS Lambda: why in-process memory is lost between invocations, and how Redis L2 and in-flight dedupe still help."
 seoTitle: "Caching in serverless Node.js functions"
+faq:
+  - q: "Does an in-memory cache work in AWS Lambda?"
+    a: "Only partly. A warm Lambda container can keep its heap between invocations, so an in-memory L1 may survive, but the platform can freeze, move or evict the container at any time. Treat L1 there as a bonus and design around a shared L2 such as Redis."
+  - q: "What should I cache in serverless functions?"
+    a: "Cache in a shared store that outlives the function, such as Redis. With L1 turned off, every read goes to L2 or the origin, and deleting the Redis key is enough to invalidate it. In-flight dedupe still makes concurrent callers inside one invocation share one load."
+  - q: "Do I need an event bus in serverless?"
+    a: "Only if instances keep local L1 copies that must be invalidated quickly. Deleting a key from a shared Redis L2 is visible to every Redis client, so with L1 disabled no bus is needed. If you keep L1, add a bus or keep its TTL short."
+  - q: "When should I move from serverless to a long-running server for caching?"
+    a: "When repeat reads of the same keys dominate and you need sub-millisecond reads, or when you want tight staleness control without a bus. A persistent process keeps L1 warm across requests, and its L1 TTL bounds staleness. Serverless pays a Redis round trip on the first read after every cold start."
 ---
 
 Serverless platforms give you a fresh process for every request or a short-lived container that disappears after handling a batch. L1, the in-process cache, lives and dies with that process. By the time the next request arrives, the cache is gone.
@@ -172,11 +181,11 @@ export const cache = new LazyLayersCache<string, User>(options)
 
 ### Vercel
 
-Vercel serverless functions are short-lived containers. Each invocation is a separate process with its own heap. L1 would only help within a single invocation, which is too brief to matter.
+With [Fluid compute](https://vercel.com/docs/fluid-compute), on by default for new Vercel projects, several invocations can share one function instance and its heap. An L1 can then serve more than one request while that instance lives, but Vercel can stop it at any time and runs many instances side by side. Treat L1 as a bonus there and design around L2.
 
 Set `source` from `process.env.VERCEL_FUNCTION_NAME` or `process.env.AWS_LAMBDA_FUNCTION_NAME` if you are on the AWS-backed runtime.
 
-Redis connections are not reused across invocations on Vercel unless you use a connection pool external to the function. Every cold start opens a new one. This is normal and the library handles it.
+A Redis client created outside the handler is reused by invocations that share an instance, and every new instance opens its own connection. This is normal and the library handles it.
 
 ### Cloudflare Workers
 

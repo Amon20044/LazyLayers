@@ -370,7 +370,7 @@ Both timeouts abort the `AbortSignal` handed to your loader. If you do not pass 
 </ParamField>
 
 <Note>
-  Only a `getOrSet` loader result is broadcast. A direct `cache.set()` writes L1 and L2 and emits a local event, but never publishes to the bus, so it will not prime peers. See [the API reference](/docs/reference/api#choosing-between-getorset-get-and-set).
+  Only a `getOrSet` loader result is broadcast. A direct `cache.set()` writes L1 and L2 and publishes an invalidation for the key, so peers drop their copy and read L2 instead of being primed. See [the API reference](/docs/reference/api#choosing-between-getorset-get-and-set).
 </Note>
 
 ### Bus-side options that change correctness
