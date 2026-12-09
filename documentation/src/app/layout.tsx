@@ -2,7 +2,7 @@ import { RootProvider } from 'fumadocs-ui/provider/next';
 import './global.css';
 import { Inter } from 'next/font/google';
 import type { Metadata } from 'next';
-import { packageName, packageVersion, siteUrl } from '@/lib/seo';
+import { packageName, packageVersion, siteUrl, titleSuffix } from '@/lib/seo';
 
 const defaultTitle = 'getOrSet multi-layer cache for Node.js and Workers';
 const defaultDescription = `Docs for lazy-layers-cache ${packageVersion}: getOrSet reads memory, Redis or Cloudflare KV, stops stampedes, and invalidateByPattern clears a tenant's keys.`;
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
     default: defaultTitle,
-    template: '%s | lazy-layers-cache docs',
+    template: `%s${titleSuffix}`,
   },
   description: defaultDescription,
   applicationName: packageName,

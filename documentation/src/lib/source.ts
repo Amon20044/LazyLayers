@@ -10,11 +10,15 @@ import { siteUrl } from './seo';
  * Page frontmatter. On top of the Fumadocs fields:
  * - `seoTitle`: the document title and structured-data headline when the
  *   sidebar title is too short to say what the page answers.
+ * - `seoDescription`: the meta and structured-data description, when the
+ *   subtitle shown on the page is too short for a search result.
  * - `faq`: questions rendered at the end of the page and as FAQPage data.
  * - `howto`: steps for HowTo data, on pages that are a procedure.
  */
 const docsPageSchema = pageSchema.extend({
   seoTitle: z.string().optional(),
+  /** The meta description, when the visible subtitle is too short or too terse for a search result. */
+  seoDescription: z.string().optional(),
   faq: z.array(z.object({ q: z.string(), a: z.string() })).optional(),
   howto: z
     .object({

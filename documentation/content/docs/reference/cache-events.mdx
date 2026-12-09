@@ -1,6 +1,8 @@
 ---
 title: "Cache events"
 description: "Every event type the cache emits, the exact fields it carries, and the moment it fires."
+seoTitle: "Cache events reference: every event type and field"
+seoDescription: "Every event lazy-layers-cache emits: which layer served a read, when a loader ran, stale serves and dropped duplicate invalidations, with each event's fields."
 ---
 
 The cache emits a typed event for every decision it makes: which layer served a read, whether a loader ran, whether a stale copy was used, whether an invalidation was dropped as a duplicate. Twenty three types in total, all of them below.

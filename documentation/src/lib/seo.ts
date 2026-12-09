@@ -6,6 +6,18 @@ export const packageVersion: string = process.env.PACKAGE_VERSION ?? '';
 export const repositoryUrl = 'https://github.com/Amon20044/LazyLayers';
 export const npmUrl = 'https://www.npmjs.com/package/lazy-layers-cache';
 
+/** Appended to a page title when the result still fits in a search result. */
+export const titleSuffix = ' | LazyLayers';
+/** Google shows about 60 characters of a title before cutting it. */
+const TITLE_BUDGET = 60;
+
+/** The document title: the page title, branded only when the brand still fits. */
+export function documentTitle(title: string): string {
+  return title.includes(packageName) || title.includes('LazyLayers') || title.length + titleSuffix.length > TITLE_BUDGET
+    ? title
+    : `${title}${titleSuffix}`;
+}
+
 /** One-sentence definition, used wherever a page needs to say what the package is. */
 export const definition =
   'lazy-layers-cache is an open-source multi-layer cache for Node.js and Cloudflare Workers: getOrSet(key, loader) reads memory, then Redis or Cloudflare KV, then your loader, with stampede protection in one process and across a fleet, and invalidateByPattern, invalidate and tags clear stale copies on every instance over an event bus.';
@@ -114,7 +126,21 @@ interface ArticleInput {
   howto?: HowToData;
   /** The section index this page sits under, such as Learn caching for /docs/learn/lru-cache. */
   section?: { name: string; url: string };
+  /** When the page was first committed (src/generated/published.json). */
+  datePublished?: Date;
+  /** A Learn caching lesson: typed as a LearningResource too, with its level. */
+  lesson?: { level?: string };
+  /** The Learn caching index: a free online Course made of these lessons. */
+  course?: { name: string; url: string; description?: string }[];
 }
+
+/** The course's own level words, mapped to the terms schema.org consumers expect. */
+const LEVELS: Record<string, string> = {
+  'zero to one': 'Beginner',
+  'one to ten': 'Intermediate',
+  'ten to a hundred': 'Advanced',
+  'all levels': 'All levels',
+};
 
 /** Inline code marks read as noise in structured data. */
 export function plainText(text: string): string {
@@ -131,7 +157,7 @@ export function docsPageGraph(input: ArticleInput): Record<string, unknown> {
   const graph: Record<string, unknown>[] = [];
 
   graph.push({
-    '@type': 'TechArticle',
+    '@type': input.lesson ? ['TechArticle', 'LearningResource'] : 'TechArticle',
     '@id': `${url}#article`,
     headline: input.title.slice(0, 110),
     ...(input.description ? { description: input.description } : {}),
@@ -139,10 +165,20 @@ export function docsPageGraph(input: ArticleInput): Record<string, unknown> {
     mainEntityOfPage: url,
     image: absoluteUrl(input.image),
     inLanguage: 'en',
+    ...(input.datePublished ? { datePublished: input.datePublished.toISOString() } : {}),
     ...(input.dateModified ? { dateModified: input.dateModified.toISOString() } : {}),
+    ...(input.lesson
+      ? {
+          learningResourceType: 'Tutorial',
+          educationalUse: 'Self-study',
+          isAccessibleForFree: true,
+          ...(input.lesson.level && LEVELS[input.lesson.level] ? { educationalLevel: LEVELS[input.lesson.level] } : {}),
+          isPartOf: { '@id': `${siteUrl}/docs/learn#course` },
+        }
+      : {}),
     author,
     publisher: { '@id': authorId },
-    isPartOf: { '@type': 'WebSite', '@id': websiteId, name: packageName, url: `${siteUrl}/` },
+    ...(input.lesson ? {} : { isPartOf: { '@type': 'WebSite', '@id': websiteId, name: packageName, url: `${siteUrl}/` } }),
     about: input.includeSoftware ? { '@id': softwareId } : softwareReference,
     ...(input.faq?.length ? { hasPart: { '@id': `${url}#faq` } } : {}),
   });
@@ -189,6 +225,38 @@ export function docsPageGraph(input: ArticleInput): Record<string, unknown> {
         position: index + 1,
         name: plainText(step.name),
         text: plainText(step.text),
+      })),
+    });
+  }
+
+  if (input.course?.length) {
+    graph.push({
+      '@type': 'Course',
+      '@id': `${url}#course`,
+      name: plainText(input.title),
+      ...(input.description ? { description: plainText(input.description) } : {}),
+      url,
+      inLanguage: 'en',
+      isAccessibleForFree: true,
+      educationalLevel: 'Beginner to advanced',
+      teaches: [
+        'Cache hits, misses and TTLs',
+        'Cache-aside, read-through, write-through and write-back strategies',
+        'Cache invalidation',
+        'Cache stampede protection',
+        'LRU eviction',
+        'Redis caching in Node.js',
+        'Distributed cache system design',
+      ],
+      provider: author,
+      author,
+      offers: { '@type': 'Offer', category: 'Free', price: '0', priceCurrency: 'USD' },
+      hasCourseInstance: { '@type': 'CourseInstance', courseMode: 'Online', courseWorkload: 'Self-paced' },
+      hasPart: input.course.map((lesson) => ({
+        '@type': 'LearningResource',
+        name: plainText(lesson.name),
+        url: absoluteUrl(lesson.url),
+        ...(lesson.description ? { description: plainText(lesson.description) } : {}),
       })),
     });
   }
