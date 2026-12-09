@@ -18,6 +18,7 @@
   "guides/buses/redis.mdx": "2026-08-24T13:14:53.000Z",
   "guides/event-buses.mdx": "2026-08-24T12:47:17.000Z",
   "guides/failure-handling.mdx": "2026-08-24T12:47:17.000Z",
+  "guides/from-cacheable.mdx": "2026-12-09T19:00:24.000Z",
   "guides/load-testing.mdx": "2026-12-03T20:37:59.000Z",
   "guides/observability.mdx": "2026-08-24T12:47:17.000Z",
   "guides/redis-lua-scripts.mdx": "2026-12-04T14:20:49.000Z",

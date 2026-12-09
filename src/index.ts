@@ -11,7 +11,7 @@ export type { CloudflareInvalidationPublisher } from './cloudflare/invalidationQ
  *
  * ```ts
  * const cache = createCache({
- *   layers: [memory({ maxBytes: '64MB' }), redisLayer({ client }), kvLayer({ namespace: env.CACHE })],
+ *   layers: [memory({ maxMemory: '64MB' }), redisLayer({ client }), kvLayer({ namespace: env.CACHE })],
  * })
  * ```
  *

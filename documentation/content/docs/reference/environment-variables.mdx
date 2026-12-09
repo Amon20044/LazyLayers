@@ -98,7 +98,8 @@ These are resolved in the cache constructor, so they have to be set before you c
 | `LAZY_OBS_PASSWORD` | string | unset | Basic-auth password; needs `LAZY_OBS_USER` too |
 | `LAZY_OBS_TOKEN` | string | generated | Shared token, accepted as `?token=`, a bearer header, or the session cookie set after `?token=`. Generated and printed once at startup when no credentials are configured |
 | `LAZY_OBS_NO_AUTH` | boolean | `false` | Remove authentication entirely |
-| `LAZY_OBS_MAX_EVENTS` | integer | `1000` | Size of the in-memory ring buffer for the live feed |
+| `LAZY_OBS_MAX_EVENTS` | integer | `1000` | Size of the in-memory ring buffer for the live feed. `0` keeps no events: counting only, for `cache.stats()` |
+| `LAZY_OBS_MAX_BUFFER_BYTES` | integer | `1048576` | Total encoded bytes the ring buffer may hold, whatever `LAZY_OBS_MAX_EVENTS` is |
 | `LAZY_OBS_MAX_VALUE_BYTES` | integer | `262144` | Decoded values larger than this are truncated in the UI. 256 KB |
 | `LAZY_OBS_PROMETHEUS` | boolean | `false` | Expose an exposition endpoint at `{route}/metrics` |
 | `LAZY_OBS_PROMETHEUS_PREFIX` | string | `lazycache` | Metric name prefix |
