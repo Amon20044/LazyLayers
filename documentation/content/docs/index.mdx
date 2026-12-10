@@ -17,6 +17,12 @@ faq:
 
 With lazy-layers-cache you only need `getOrSet(key, () => load())`. Behind that one call the cache reads through your layers nearest first, batches Redis work, shares one load between concurrent callers and, with Redis, between servers, keeps answering when a layer fails, evicts by byte budget, and invalidates by key, pattern or tag across the fleet. **lazy-layers-cache** (LazyLayers) is an open-source multi-layer cache for Node.js and Cloudflare Workers: MIT-licensed, written in TypeScript, with one runtime dependency.
 
+<video controls preload="none" playsInline poster="/video/launch-poster.jpg" style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 12 }}>
+  <source src="/video/lazy-layers-cache-9.2.0-launch.mp4" type="video/mp4" />
+</video>
+
+The 79-second launch film walks through the layers, stampede protection, invalidation across a fleet and the dashboard.
+
 ```ts
 import { Redis } from 'ioredis'
 import { createCache, memory, redisLayer } from 'lazy-layers-cache'
