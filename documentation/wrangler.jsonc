@@ -15,5 +15,7 @@
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "layerscache-docs" }],
   "observability": { "enabled": true },
   // The bundle's source maps are over the 60 MiB upload limit.
-  "upload_source_maps": false
+  "upload_source_maps": false,
+  // The compiled docs are bundled once per route; minifying keeps the Worker under the 64 MiB limit.
+  "minify": true
 }
