@@ -1,0 +1,87 @@
+---
+title: "Cache avalanche, penetration and breakdown"
+description: "The three classic ways a cache fails and floods the database: many keys expiring at once, requests for keys that do not exist, and one hot key expiring under load. How to spot each and the fix for each in Node.js."
+icon: "triangle-alert"
+seoTitle: "Cache avalanche vs cache penetration vs cache breakdown, and how to prevent each"
+seoDescription: "Cache avalanche, cache penetration and cache breakdown (hot-key stampede) explained, with the fix for each in Node.js: TTL jitter and early refresh, negative caching, and request coalescing with a distributed lease."
+faq:
+  - q: "What is a cache avalanche?"
+    a: "Many keys expire at the same moment, often because they were written together with the same TTL, or the cache restarts empty. Every request then misses together and the database receives the whole load at once. Fix it by spreading expiry times (TTL jitter), refreshing hot keys before they expire, and starting new servers warm from a shared layer."
+  - q: "What is cache penetration?"
+    a: "Requests for keys that do not exist in the database, such as a deleted ID or a scanner guessing IDs, are never cached, so each one reaches the database. Fix it by caching the 'not found' result for a short time (negative caching), and by validating input before it reaches the cache."
+  - q: "What is cache breakdown?"
+    a: "One very hot key expires, and every concurrent request for it misses and runs the same database query at once. It is also called a cache stampede, dogpile or thundering herd. Fix it with request coalescing, so concurrent callers share one load, and a distributed lease so one server loads it for the fleet."
+  - q: "How do I prevent all three in Node.js?"
+    a: "With lazy-layers-cache: `ttlJitter` and `earlyRefresh` against avalanche, `negativeCache` against penetration, and `getOrSet`, which coalesces concurrent misses in a process and takes a Redis lease across servers, against breakdown. `failSafe` adds a last line of defence by serving the previous value if the database fails under the load."
+---
+
+Three failure modes account for most "the cache was up but the database fell over" incidents. They have names that come up in system-design interviews, and each has a specific fix. All three end the same way: requests that should have been cache hits land on the database together.
+
+**Level:** ten to a hundred · **You need:** [Cache TTL](/docs/learn/cache-ttl) and [Cache stampede](/docs/learn/cache-stampede)
+
+| | Avalanche | Penetration | Breakdown |
+| --- | --- | --- | --- |
+| What expires or is missing | many keys at once | keys that never existed | one hot key |
+| Typical trigger | same TTL on keys written together; a cold restart | deleted IDs, bots, bad input | a popular key's TTL ends under load |
+| What the database sees | a wave of different queries | a stream of queries that return nothing | the same query many times at once |
+| Fix | jitter, early refresh, warm starts | negative caching, input validation | coalescing, a distributed lease |
+
+## Cache avalanche
+
+You load the product catalogue at 09:00 with a one-hour TTL. At 10:00 every product expires in the same second, and every request misses.
+
+```ts title="src/cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+export const cache = await setupCache({
+  namespace: 'shop',
+  redis: { required: true },
+  ttlMs: 3_600_000,
+  ttlJitter: 0.1,     // each write lives 54 to 66 minutes, so expiries spread out
+  earlyRefresh: 0.8,  // a hit after 80% of the lifetime reloads the key in the background
+})
+```
+
+- **Jitter** spreads expiries so keys written together do not miss together.
+- **Early refresh** reloads hot keys before they expire, while callers keep reading the cached value, so a hot key never misses at all.
+- **Warm starts.** A cold restart is an avalanche too. With Redis as a shared layer, new servers read values the others already loaded.
+
+## Cache penetration
+
+A client requests `/users/999999999`. The database finds nothing, so there is nothing to cache, and the next identical request queries again. A bot walking IDs turns that into a steady load on the database.
+
+```ts title="src/cache.ts"
+export const cache = await setupCache({
+  namespace: 'shop',
+  redis: { required: true },
+  negativeCache: { ttlMs: 30_000 }, // on by default for 10 s; here 30 s
+})
+
+// A loader that returns undefined is a miss the cache can remember.
+const user = await cache.getOrSet(`user:${id}`, async () => (await db.users.findById(id)) ?? undefined)
+```
+
+- **Negative caching** is on by default: when a loader returns `undefined`, the cache remembers the miss for 10 seconds, so repeated requests for a missing key stop at the cache. Keep its TTL short: a key created later should appear soon.
+- **Validate input** before it reaches the cache, so malformed IDs never become keys at all.
+- A Bloom filter of existing IDs is the heavier fix for very large keyspaces under attack.
+
+[Negative caching](/docs/learn/negative-caching) covers the trade-offs.
+
+## Cache breakdown
+
+The home page's `featured-products` key is read 2,000 times a second. It expires, and the 2,000 requests in the next second all miss and run the same query.
+
+```ts
+// Every concurrent caller awaits the same load.
+const featured = await cache.getOrSet('featured-products', () => db.products.featured())
+```
+
+- **In one process**, `getOrSet` coalesces concurrent misses: 10,000 concurrent callers on one cold key ran the loader once in the [benchmark](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md).
+- **Across servers**, a Redis lease lets one server load the key while the others wait and are woken when it lands. Without it, each server loads once, so 20 servers make 20 queries rather than 20,000.
+- **Early refresh** prevents the miss in the first place for keys this hot.
+
+[Stampede protection](/docs/guides/stampede-protection) shows the lease and the timeouts around it.
+
+## The last line of defence
+
+If the database fails under any of these, `failSafe` serves the most recent value for a short window instead of an error, and circuit breakers stop the cache from hammering a layer that is down. [Failure handling](/docs/guides/failure-handling) has the options.

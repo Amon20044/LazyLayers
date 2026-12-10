@@ -1,0 +1,82 @@
+---
+title: "Valkey, Memcached, Dragonfly or no cache server"
+description: "Valkey, Memcached, Dragonfly and Upstash all replace Redis with another server. Before you pick one, check whether your Node.js service needs a cache server at all."
+icon: "database"
+seoTitle: "Valkey, Memcached, Dragonfly and Upstash alternatives for Node.js caching"
+seoDescription: "Valkey, Memcached, Dragonfly and Upstash replace Redis with another cache server. For Node.js services, a self-hosted in-process cache cluster can replace the server entirely. When each choice fits."
+faq:
+  - q: "What is the best Memcached alternative for Node.js?"
+    a: "If you use Memcached only as a cache for Node.js services, an in-process cache on every server, kept in sync over an event bus, removes the network hop and the server. lazy-layers-cache does this, with byte limits, S3-FIFO eviction and stampede protection. If other languages read the same cache, keep a shared server such as Memcached or Valkey."
+  - q: "Is Valkey or Dragonfly faster than Redis for caching?"
+    a: "Their own benchmarks claim more throughput per server than Redis, mainly from using more CPU cores. For a Node.js cache, though, the network round trip usually costs more than the server's work, so a faster server changes latency little. An in-process memory layer in front of any of them removes the round trip for repeat reads."
+  - q: "Do I need a cache server for a Node.js app?"
+    a: "Not always. You need one when several processes must share one copy that survives restarts, when other languages read the cache, or when the data is larger than one server's memory. Otherwise, each server can cache in its own memory, with an event bus keeping the copies in agreement."
+  - q: "What is an Upstash alternative for serverless caching?"
+    a: "On Cloudflare Workers, Workers KV and Durable Objects keep the cache on the same platform, and lazy-layers-cache supports both. On AWS Lambda or Vercel, an in-memory layer inside the function instance answers repeat reads while it stays warm, so fewer requests reach a per-request-priced store."
+---
+
+When Redis feels expensive or its license worries you, the usual advice is to swap in Valkey, Memcached, Dragonfly or a hosted service like Upstash. Each is a good server. But each is **still a server**: a network hop on every read, another thing to run, and another bill. Before choosing a different server, ask whether your Node.js services need one at all.
+
+## The options
+
+| | What it is | Speaks Redis protocol | Runs where | You still pay a network hop |
+| --- | --- | --- | --- | --- |
+| Redis | In-memory data store with rich data types | yes | a server you run, or a managed service | yes |
+| Valkey | Open-source (BSD) fork of Redis, under the Linux Foundation | yes | a server you run, or a managed service | yes |
+| Dragonfly | Multi-threaded in-memory store, Redis- and Memcached-compatible | yes | a server you run, or its cloud | yes |
+| Memcached | Simple multi-threaded key-value cache, no persistence | no | a server you run, or a managed service | yes |
+| Upstash | Hosted Redis-compatible store, also reachable over HTTP | yes | their cloud | yes |
+| **lazy-layers-cache** | A caching library inside each Node.js process | no | your existing app servers | **no, for repeat reads** |
+
+The first five are drop-in for each other at the protocol level, more or less. lazy-layers-cache is a different shape: it is the cache **inside** your app, and it can sit in front of any of them or replace them.
+
+## When you need a cache server
+
+Keep (or pick) a server when at least one is true:
+
+- **Other languages read the cache.** A Python worker and a Node.js API sharing keys need a common server.
+- **The hot data is bigger than one server's memory.** A server, or a cluster of them, pools memory.
+- **A restart must not start cold.** Deploying ten servers at once against an empty cache can flood the database.
+- **You use data structures, not only a cache.** Sorted sets, streams and queues are Redis features, not caching.
+
+If one applies, choose the server you like, and put lazy-layers-cache in front of it. With a Redis-protocol server as the L2, repeat reads never leave the process, and a missing key is loaded once for the whole fleet.
+
+## When you do not
+
+If your Node.js services only use the server as a cache, and a cold start after a deploy is acceptable, the RAM in your app servers can be the cache:
+
+```ts title="src/cache.ts"
+import { LazyLayersCache, NatsEventBus } from 'lazy-layers-cache'
+
+const bus = new NatsEventBus({ mode: 'core', connectionOptions: { servers: process.env.NATS_URL }, subject: 'myapp.cache' })
+await bus.connect()
+
+export const cache = new LazyLayersCache({
+  l2: false,
+  eventBus: bus,
+  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
+  ttlMs: 60_000,
+  levels: { L1: { maxEntries: 50_000 } },
+})
+```
+
+Each server answers from its own memory, and NATS tells the others about every write. The full trade-off, including what you lose without a shared copy, is in [Redis alternative](/docs/alternatives/redis-alternative).
+
+## A faster server does not fix the round trip
+
+Dragonfly and Valkey advertise more throughput per server than Redis, largely by using more CPU cores. That helps when the server is the bottleneck. For a typical Node.js cache, though, the time goes elsewhere:
+
+- the network round trip to the server,
+- encoding and decoding the value,
+- one call per key when a request reads many keys.
+
+A faster server shortens none of these. An in-process layer removes the first for every repeat read, and lazy-layers-cache batches the second and third: reads, writes and deletes issued in the same tick run as one Lua script per 64 keys.
+
+## Serverless and edge
+
+| Platform | Shared layer | In-process layer |
+| --- | --- | --- |
+| Cloudflare Workers | [Workers KV](/docs/setups/cloudflare-kv), or a [Durable Object tier](/docs/setups/coordination) | memory inside the isolate while it is warm |
+| AWS Lambda, Vercel functions | Redis, Valkey or Upstash | memory inside the instance while it is warm |
+
+In serverless, an instance can serve many requests before it is recycled, so a memory layer still answers repeat reads. The [serverless setup](/docs/setups/serverless) covers how long that lasts and how to size it.

@@ -82,6 +82,11 @@ export const softwareEntity = {
     'S3-FIFO',
     'Redis Lua scripts',
     'Redis Streams outbox',
+    'Redis alternative',
+    'self-hosted cache',
+    'distributed in-memory cache',
+    'Kubernetes cache',
+    'SIEVE',
   ],
   featureList: [
     'getOrSet(key, loader) reads every layer nearest first, then calls your loader on a miss and fills the layers; getOrSetMany does the same for a batch',

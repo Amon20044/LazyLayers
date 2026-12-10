@@ -5,6 +5,7 @@
     "self-hosted",
     "single-process",
     "multi-instance",
+    "kubernetes",
     "---Serverless---",
     "serverless",
     "cloudflare-kv",

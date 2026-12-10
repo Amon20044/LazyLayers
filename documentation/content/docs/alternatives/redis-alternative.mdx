@@ -1,0 +1,134 @@
+---
+title: "Redis alternative for Node.js caching"
+description: "Replace a Redis cache with the RAM of the servers you already run: an in-process cache on every server, kept in sync over NATS. When that works, when you still need Redis, and how to move."
+icon: "server-off"
+seoTitle: "Redis alternative for Node.js: use your servers' RAM as the cache"
+seoDescription: "An open-source Redis alternative for Node.js caching: every server answers from its own memory in nanoseconds and a NATS event bus keeps the copies in sync. No Redis server, no Redis bill. When it fits, when Redis is still the right call, and the code."
+faq:
+  - q: "What is the best Redis alternative for caching in Node.js?"
+    a: "If the goal is to stop paying for and running a Redis server, keep the cache inside each Node.js process and sync the copies over an event bus. lazy-layers-cache does that with `l2: false` and a NATS bus: every server answers from its own RAM, and a write on one server updates or removes the copy on the others. If you need one shared copy that survives restarts, Redis (or Valkey) is still the right tool, and lazy-layers-cache cuts how often you call it."
+  - q: "Can I run a distributed cache without Redis?"
+    a: "Yes. Each server keeps its own in-memory cache, and an event bus carries every write and delete to the others. NATS, RabbitMQ, MongoDB change streams and Cloudflare Durable Objects can all carry those messages. What you give up is a shared copy: a restarted server starts cold, and two servers that miss the same key at once both load it."
+  - q: "Is an in-process cache faster than Redis?"
+    a: "Yes, by orders of magnitude, because it skips the network. A warm read-through hit in lazy-layers-cache costs 180 ns in reference mode in BENCHMARKS.md. A Redis read is a network round trip, typically a fraction of a millisecond inside one data centre and more across zones, plus encoding. Redis itself is fast; the network in between is what costs."
+  - q: "Is lazy-layers-cache a drop-in replacement for Redis?"
+    a: "No. It is a caching library, not a server: it has no Redis protocol, no data structures such as sorted sets or streams, and other languages cannot read it. It replaces Redis in the role of a cache for Node.js services. For queues, leaderboards or locks shared across languages, keep Redis, or use lazy-layers-cache/coordination on Durable Objects or MongoDB for locks, counters and rate limits."
+  - q: "How do I reduce Redis costs without removing it?"
+    a: "Put an in-process memory layer in front of it so hot reads never reach Redis, batch the calls that remain, and keep values small. lazy-layers-cache does all three: its L1 answers repeat reads from memory, reads, writes and deletes issued in the same tick run as one Lua script per 64 keys (500 operations became 8 script calls), and large values are compressed."
+---
+
+Most Node.js services use Redis as a cache: a place to keep the result of a slow query so the next request does not pay for it again. For that job you may not need Redis at all. The servers you already run have RAM, and reading your own RAM is about a thousand times faster than a network round trip. What Redis really gives a cache is **agreement between servers**, and an event bus can give you that too.
+
+**lazy-layers-cache** keeps a cache inside every Node.js process and sends each write and delete to the other servers over NATS. No Redis server to run, patch, scale or pay for.
+
+## How it works without Redis
+
+```mermaid
+flowchart LR
+  subgraph A[Server A]
+    A1[your code] --> A2[(memory cache)]
+  end
+  subgraph B[Server B]
+    B1[your code] --> B2[(memory cache)]
+  end
+  subgraph C[Server C]
+    C1[your code] --> C2[(memory cache)]
+  end
+  N{{NATS}}
+  A2 <--> N
+  B2 <--> N
+  C2 <--> N
+  A1 -. miss .-> DB[(database)]
+```
+
+1. A read checks the server's own memory first. A hit returns in nanoseconds, with no network call.
+2. A miss calls your loader (the database query) once, however many requests are waiting for that key on that server, and stores the result.
+3. A write or delete on any server is published on the bus. Every other server updates or drops its copy, so nobody serves the old value for long.
+
+```ts title="src/cache.ts"
+import { LazyLayersCache, NatsEventBus } from 'lazy-layers-cache'
+
+const bus = new NatsEventBus({
+  mode: 'core',
+  connectionOptions: { servers: process.env.NATS_URL, name: process.env.INSTANCE_ID },
+  subject: 'myapp.cache',
+})
+await bus.connect()
+
+export const cache = new LazyLayersCache({
+  l2: false, // no Redis: every server answers from its own memory
+  eventBus: bus,
+  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
+  broadcastSetMaxBytes: 32 * 1024, // small values are sent to peers, larger ones are dropped there
+  ttlMs: 60_000,
+  levels: { L1: { maxEntries: 50_000 } },
+})
+
+// Anywhere in your app:
+const user = await cache.getOrSet(`user:${id}`, () => db.users.findById(id))
+
+// After a write, every server drops its copy:
+await db.users.update(id, patch)
+await cache.invalidate(`user:${id}`)
+```
+
+NATS is a single small binary with no disk state for this use. You could run it next to your app or on a small instance. The [self-hosted setup](/docs/setups/self-hosted) covers sizing, the dashboard and monitoring.
+
+## What you give up, honestly
+
+Removing Redis removes the shared copy. Decide with these in mind:
+
+| Redis gives you | Without Redis | Does it matter for you? |
+| --- | --- | --- |
+| A copy that survives restarts | A restarted server starts empty and warms up from the database | Fine if a cold start is cheap; add Redis if a deploy would stampede the database |
+| One load per key for the whole fleet (a lease) | One load per key **per server**: 20 servers missing the same key can call the database 20 times | Fine for most keys; add Redis for very expensive loads |
+| Delivery to servers that were offline | NATS Core delivers at most once; a server that was disconnected keeps its copy until the TTL ends | Keep TTLs short, or use NATS JetStream or a Redis Stream bus, which replay |
+| More data than one server's RAM | Each server holds only what fits in its own memory | Size by your hot set, not your whole dataset |
+| Other languages can read it | Only your Node.js processes can | Keep Redis if a Python or Go service reads the same keys |
+
+If several of those matter, keep Redis and put lazy-layers-cache in front of it. You still get the nanosecond hits, and Redis sees only the misses.
+
+## Keep Redis, call it far less
+
+With a Redis L2, lazy-layers-cache is a Redis cost reducer rather than a replacement:
+
+- **Memory first.** Repeat reads are answered by each server's L1 and never reach Redis. In the dashboard demo, 93.9% of lookups were hits, and L1 answered more of them than Redis did (368.2K against 201.8K).
+- **Batched calls.** Reads, writes and deletes issued in the same tick run as one Lua script per 64 keys. A burst of 500 operations made 8 script calls instead of 500, 98.4% fewer.
+- **One load per key.** A Redis lease lets one server load a missing key for the fleet while the others wait, so a cold key costs the database one query.
+- **Smaller values.** Values are encoded with MessagePack, and large ones are compressed.
+
+```ts title="src/cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+// REDIS_URL set: memory L1 on every server, Redis L2 and Redis Pub/Sub for sync.
+export const cache = await setupCache({ namespace: 'myapp', redis: { required: true } })
+```
+
+[Reduce Redis costs](/docs/learn/reduce-redis-costs) walks through each lever with numbers.
+
+## Other ways to drop Redis
+
+| You already run | Use it for | Setup |
+| --- | --- | --- |
+| NATS | Keeping every server's memory in sync | [Self-hosted servers](/docs/setups/self-hosted) |
+| MongoDB | Locks, counters, rate limits and invalidation | [Without Redis](/docs/setups/coordination) |
+| Cloudflare Workers | Workers KV as the shared layer, Durable Objects for coordination | [Cloudflare KV](/docs/setups/cloudflare-kv) |
+| RabbitMQ | The event bus between servers | [RabbitMQ bus](/docs/guides/buses/rabbitmq) |
+| Postgres | A simple shared table for low traffic | [Caching without Redis](/docs/learn/cache-without-redis) |
+
+## Move from Redis step by step
+
+<Steps>
+<Step title="Put memory in front of Redis">
+Wrap your existing reads in `getOrSet` with `setupCache({ redis: { required: true } })`. Nothing else changes, and Redis traffic falls by your L1 hit rate.
+</Step>
+<Step title="Measure">
+Call `cache.stats()` or open the [dashboard](/docs/guides/observability). Look at the hit rate by layer: if Redis answers few lookups, it is mostly a sync channel.
+</Step>
+<Step title="Swap the bus">
+Run NATS and pass a `NatsEventBus`. Your servers now hear about writes without Redis Pub/Sub.
+</Step>
+<Step title="Turn off the shared layer">
+Set `l2: false`. Watch database load during the next deploy; if the cold start is too costly, turn Redis back on. It is one option.
+</Step>
+</Steps>
