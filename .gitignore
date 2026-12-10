@@ -26,6 +26,7 @@ benchmarks/competitors/node_modules/
 
 # private: kept on disk, not published
 /site/
+/video/
 /research/
 /PLAN-8.0.0.md
 /index.html
