@@ -1,0 +1,159 @@
+---
+title: "Build a self-hosted cache cluster"
+description: "Turn the RAM of the servers you already run into one distributed in-memory cache: what a cache cluster really needs, how to build it with NATS and lazy-layers-cache, and how to operate it."
+icon: "network"
+seoTitle: "Self-hosted cache cluster: a distributed in-memory cache on your own servers"
+seoDescription: "Build your own distributed in-memory cache cluster from servers you already run, with no Redis: an in-process cache on every Node.js server, NATS to keep copies in sync, byte-limited memory and a live dashboard. Design, code and operations."
+howto:
+  name: "Build a self-hosted in-memory cache cluster for Node.js"
+  description: "Use each server's RAM as the cache and keep every copy in sync over NATS."
+  steps:
+    - name: "Run a NATS server"
+      text: "Start one NATS server (or a three-node NATS cluster for redundancy) that every app server can reach. It carries invalidation messages, not cached data."
+    - name: "Install lazy-layers-cache"
+      text: "Run npm install lazy-layers-cache @nats-io/transport-node in your Node.js service."
+    - name: "Create the cache with a NATS bus and no shared layer"
+      text: "Create a NatsEventBus, connect it, and pass it to new LazyLayersCache with l2: false, a unique source per process and a memory limit."
+    - name: "Read through the cache"
+      text: "Wrap database reads in cache.getOrSet(key, loader). Concurrent misses for a key share one loader call."
+    - name: "Invalidate after writes"
+      text: "After committing a database write, call cache.invalidate(key), invalidateTags or invalidateByPattern. Every server drops its copy."
+    - name: "Watch it"
+      text: "Turn on observability, read cache.stats() once a minute, or scrape Prometheus metrics on each server."
+faq:
+  - q: "Can I build my own distributed cache instead of using Redis?"
+    a: "Yes. A distributed cache needs three things: memory on each node, a way to find or load a value, and a way to keep copies consistent after a write. With lazy-layers-cache, each Node.js server's own memory is the node, `getOrSet` loads a missing value once, and an event bus such as NATS carries writes and deletes to every server."
+  - q: "How is a self-hosted cache cluster different from a Redis cluster?"
+    a: "A Redis cluster shards data across cache servers, and every read crosses the network. A self-hosted in-process cluster keeps a copy of hot data inside every app server, so a hit never leaves the process. The trade: each server holds only what fits in its own memory, and a restarted server starts empty."
+  - q: "How many servers can share one cache cluster?"
+    a: "The limit is the bus, not the cache: every write is one message that each server receives. NATS handles far more messages than a typical cache invalidates. Keep write-heavy keys out of the broadcast with `broadcastSetMaxBytes`, so peers drop large values instead of receiving them."
+  - q: "What happens when a server restarts?"
+    a: "It starts with an empty memory cache and fills it from the database as requests arrive. Concurrent misses for the same key share one load on that server. If cold starts after a deploy are too costly, add Redis as a shared layer so new servers start warm."
+---
+
+A cache cluster sounds like infrastructure you have to buy: a set of Redis or Memcached nodes, a managed service, a monthly bill. But look at what a cluster actually does for a Node.js service, and most of it can run inside the servers you already have.
+
+**Level:** ten to a hundred · **You need:** [In-memory vs distributed cache](/docs/learn/in-memory-vs-distributed-cache) and [Cache invalidation with pub/sub](/docs/learn/cache-invalidation-pub-sub)
+
+## What a cache cluster needs
+
+Strip away the product names and a distributed cache does three jobs:
+
+| Job | In a Redis cluster | In a self-hosted in-process cluster |
+| --- | --- | --- |
+| Hold values in memory | dedicated cache nodes | every app server's own RAM |
+| Load a missing value once | your code, plus a lock you build | `getOrSet`, which shares one load among concurrent callers |
+| Keep copies consistent after a write | one copy, so nothing to sync | an event bus carries each write and delete to every server |
+
+The in-process version trades one shared copy for many local copies. Local copies answer in nanoseconds instead of a network round trip, and cost nothing extra because the RAM is already paid for.
+
+## The architecture
+
+```mermaid
+flowchart TB
+  LB[load balancer] --> A & B & C
+  subgraph A[app server 1]
+    A1[(memory cache)]
+  end
+  subgraph B[app server 2]
+    B1[(memory cache)]
+  end
+  subgraph C[app server 3]
+    C1[(memory cache)]
+  end
+  A1 <-->|invalidations| N{{NATS}}
+  B1 <--> N
+  C1 <--> N
+  A & B & C -->|misses only| DB[(database)]
+```
+
+- **NATS** carries small messages: "key `user:42` changed". It never stores your cached data.
+- **Each server** answers its own requests from its own memory, and goes to the database only on a miss.
+- **A write** on any server reaches the others in milliseconds, and they drop or replace their copy.
+
+## Build it
+
+<Steps>
+<Step title="Run NATS">
+One binary, no disk state needed for this use:
+
+```bash
+docker run -d --name nats -p 4222:4222 nats:2
+```
+
+For redundancy, run a three-node NATS cluster. If NATS is down, servers keep answering from memory; they just stop hearing about writes until it returns, so keep TTLs short.
+</Step>
+<Step title="Install">
+
+```bash
+npm install lazy-layers-cache @nats-io/transport-node
+```
+</Step>
+<Step title="Create the cache">
+
+```ts title="src/cache.ts"
+import { LazyLayersCache, NatsEventBus } from 'lazy-layers-cache'
+
+const bus = new NatsEventBus({
+  mode: 'core',
+  connectionOptions: { servers: process.env.NATS_URL, name: process.env.INSTANCE_ID },
+  subject: 'myapp.cache',
+})
+await bus.connect()
+
+export const cache = new LazyLayersCache({
+  l2: false,                                   // no shared store: RAM is the cache
+  eventBus: bus,
+  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`, // unique per process
+  broadcastSetMaxBytes: 32 * 1024,             // send small values to peers, drop big ones there
+  ttlMs: 60_000,
+  ttlJitter: 0.1,                              // spread expiries so keys do not all miss at once
+  levels: { L1: { maxMemory: '256MB', policy: 's3fifo' } },
+})
+```
+</Step>
+<Step title="Read through it">
+
+```ts title="src/users.ts"
+export const getUser = (id: string) =>
+  cache.getOrSet(`user:${id}`, () => db.users.findById(id), { tags: [`tenant:${tenantOf(id)}`] })
+```
+
+500 concurrent requests for a cold key on one server run the query once.
+</Step>
+<Step title="Invalidate after writes">
+
+```ts title="src/users.ts"
+export async function renameUser(id: string, name: string) {
+  await db.users.update(id, { name })   // commit first
+  await cache.invalidate(`user:${id}`)  // then every server drops its copy
+}
+
+// A whole tenant, or a key family:
+await cache.invalidateTags([`tenant:42`])
+await cache.invalidateByPattern('report:2026-12:*')
+```
+</Step>
+<Step title="Watch it">
+Read `cache.stats()` once a minute, scrape Prometheus, or open the per-server dashboard. [Self-hosted setup](/docs/setups/self-hosted#see-every-server-live) shows each way.
+</Step>
+</Steps>
+
+## Make it production-grade
+
+| Concern | What to do |
+| --- | --- |
+| A server misses messages while disconnected | Use NATS JetStream or a Redis Stream bus, which replay; or keep TTLs short with NATS Core |
+| A hot key's database query is very expensive | Add Redis as L2: its lease makes one server load the key for the whole cluster |
+| Deploys flood the database with cold misses | Add Redis as L2 so new servers start warm, or roll out a few servers at a time |
+| Memory spikes | The memory layer is limited in bytes, and evicts its own entries under heap or RSS pressure |
+| Everything expires together | `ttlJitter: 0.1` spreads expiries ±10% |
+| The database is down | `failSafe` serves the last value for a while instead of failing |
+
+Each of these is one option on the same cache; the code you wrote above does not change.
+
+## When to use a cache server instead
+
+Choose Redis, Valkey or Memcached when other languages read the same cache, when the hot data is larger than one server's memory, or when you need data structures rather than a cache. [Cache servers compared](/docs/alternatives/cache-servers) covers the choice.
+
+Next lesson: [reduce Redis costs](/docs/learn/reduce-redis-costs), for when you keep Redis but want to call it far less.
