@@ -1,0 +1,75 @@
+---
+title: "Keyv vs a cache engine"
+description: "Keyv is a key-value storage interface with adapters for many databases. It is not a cache engine. What that means for speed, stampedes and invalidation, and when to use each."
+icon: "key-round"
+seoTitle: "Keyv alternative for caching in Node.js: storage interface vs cache engine"
+seoDescription: "Keyv is an async key-value storage interface used by cache-manager and cacheable. It has no stampede protection, layer promotion or cross-server invalidation of its own. When Keyv is right, and when a cache engine like lazy-layers-cache fits better."
+faq:
+  - q: "Is Keyv a cache?"
+    a: "Keyv is a simple key-value storage interface with a TTL and adapters for Redis, Postgres, MySQL, SQLite, MongoDB and more. It stores and returns values. It does not coordinate loads, prevent stampedes, promote values between layers or invalidate other servers' copies. Libraries such as cache-manager and cacheable add those on top of it."
+  - q: "Is Keyv synchronous?"
+    a: "No. Every Keyv `get` and `set` returns a promise, including with the in-memory store, so one adapter interface can serve both memory and network stores."
+  - q: "What is a Keyv alternative for caching?"
+    a: "If you use Keyv for caching, a cache engine adds what Keyv leaves out. lazy-layers-cache reads its memory layer synchronously inside `getOrSet`, shares one load among concurrent callers and across servers, and keeps every server's memory correct after a write. Keep Keyv when you need its adapters as plain storage."
+  - q: "Can lazy-layers-cache use a Keyv store?"
+    a: "There is no built-in Keyv adapter. `defineStore({ name, get, set, delete })` wraps any store, a Keyv instance included, as a layer, and the cache then handles expiry, encoding and the deadline signal."
+---
+
+Keyv shows up in many Node.js caching stacks, because cache-manager and cacheable both build on it. It is easy to read it as "a cache", but it is something more basic: **a storage interface**. One API, `get`, `set`, `delete` with a TTL, over many back ends.
+
+That is useful. It is also why caches built on Keyv pay a cost on every hit.
+
+## Storage interface vs cache engine
+
+| Concern | Keyv (storage interface) | A cache engine (lazy-layers-cache) |
+| --- | --- | --- |
+| Store and return a value with a TTL | yes | yes |
+| Adapters for many databases | yes: Redis, Postgres, MySQL, SQLite, MongoDB and more | Redis, Workers KV, Durable Objects, MongoDB, `defineStore` |
+| API | asynchronous, even in memory | asynchronous, with a synchronous memory fast path and `peekLocal` |
+| Concurrent misses for one key share one load | no | yes, in a process and across servers |
+| Several layers, nearest first, with promotion | no | yes |
+| Other servers' copies updated after a write | no | yes, over an event bus |
+| Eviction policy and memory limit | depends on the store | S3-FIFO, LRU, LFU, SIEVE, FIFO; a byte budget |
+| Serve stale when the database fails | no | yes |
+
+## Why an async interface costs on a hit
+
+To serve memory and Redis through one interface, Keyv makes every call return a promise. On a memory hit, the value is already there, but the caller still waits a microtask turn, and libraries layered on top add their own awaits. In [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), the two Keyv-based libraries measured 9,337 ns (cache-manager) and 9,470 ns (cacheable) per warm read-through hit. lazy-layers-cache measured 180 ns in reference mode, because its first memory layer is a built-in store it reads synchronously.
+
+## When to use which
+
+- **Use Keyv on its own** for simple persistent key-value storage with a TTL over a database you already run, where a few microseconds per call do not matter.
+- **Use cache-manager or cacheable** when you want caching features over a specific Keyv adapter. See [cache-manager](/docs/alternatives/cache-manager) and [cacheable](/docs/alternatives/cacheable).
+- **Use lazy-layers-cache** when the cache is on a hot path, when misses must not stampede the database, or when several servers must agree.
+
+## Wrap a Keyv store as a layer
+
+If you depend on a Keyv adapter, you can keep it as a farther layer behind lazy-layers-cache's memory:
+
+```ts title="src/cache.ts"
+import Keyv from 'keyv'
+import { createCache, defineStore, memory, storeLayer } from 'lazy-layers-cache'
+
+const keyv = new Keyv(/* your adapter */)
+
+// Values arrive as bytes; store them as base64 so any Keyv serializer keeps them intact.
+const keyvStore = defineStore({
+  name: 'keyv',
+  get: async (key) => {
+    const text = await keyv.get<string>(key)
+    return text === undefined ? undefined : Buffer.from(text, 'base64')
+  },
+  set: async (key, bytes, ttlMs) => {
+    await keyv.set(key, Buffer.from(bytes).toString('base64'), ttlMs)
+  },
+  delete: async (key) => {
+    await keyv.delete(key)
+  },
+})
+
+export const cache = createCache({
+  layers: [memory({ maxMemory: '128MB' }), storeLayer(keyvStore)],
+})
+```
+
+The memory layer answers repeat reads without touching Keyv, and concurrent misses share one call into it. The [stores reference](/docs/reference/stores) lists the optional methods, such as `deletePattern` for pattern invalidation.

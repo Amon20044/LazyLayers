@@ -1,0 +1,90 @@
+---
+title: "Choosing a Node.js cache"
+description: "Which cache fits your Node.js service: an in-memory map, a read-through library, a multi-tier cache, or a cache server. Every option side by side, with measured numbers."
+icon: "split"
+seoTitle: "Best Node.js caching library in 2026: alternatives compared"
+seoDescription: "How to choose a Node.js cache: lru-cache, node-cache, cacheable, cache-manager, Keyv, bentocache, lazy-layers-cache, Redis, Valkey, Memcached or Dragonfly. What each one is for, and measured warm-hit and stampede numbers."
+faq:
+  - q: "What is the best caching library for Node.js?"
+    a: "It depends on how many processes share the data. One process that needs a bounded map: lru-cache or @isaacs/ttlcache. One process that loads values on a miss: a read-through cache such as lazy-layers-cache, layered-loader or async-cache-dedupe. Several servers that must agree after a write: a multi-tier cache with an event bus, such as lazy-layers-cache or bentocache. Pick by the problem, then compare speed."
+  - q: "What is the fastest caching library for Node.js?"
+    a: "For a bare in-memory map, a plain Map (53 ns) and @isaacs/ttlcache (58 ns) read fastest in BENCHMARKS.md. For read-through caching with getOrSet, lazy-layers-cache in reference mode had the fastest warm hit of the libraries tested: 180 ns, against 220 ns for layered-loader, 1,120 ns for bentocache, 9,337 ns for cache-manager and 9,470 ns for cacheable."
+  - q: "Do I need Redis to cache in Node.js?"
+    a: "No. One process needs only an in-memory cache. Several processes can each keep their own memory cache and stay in sync over an event bus such as NATS. Redis adds a shared copy that survives restarts and lets one server load a missing key for the whole fleet."
+  - q: "Is lazy-layers-cache free?"
+    a: "Yes. It is open source under the MIT license, with one runtime dependency (msgpackr). There is no paid tier, no hosted service and no telemetry."
+---
+
+There are four kinds of cache for a Node.js service, and most "which cache should I use" questions are really "which kind do I need". Pick the kind first, then compare libraries inside it. Every number on this page comes from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md): measured on 2026-11-12 on an Apple M5 with Node 24.21, each library at a pinned version, median of 5 runs in fresh processes.
+
+## The four kinds
+
+| Kind | What it does | Examples | Use it when |
+| --- | --- | --- | --- |
+| In-memory map | Holds values in one process, bounded by count or TTL | `Map`, lru-cache, @isaacs/ttlcache, quick-lru, node-cache | One process, and you call `get`/`set` yourself |
+| Read-through cache | Loads a missing value once, shares it with concurrent callers | layered-loader, async-cache-dedupe, cachified | One process, and misses must not stampede the database |
+| Multi-tier cache | Memory in front of a shared store, kept correct across servers | **lazy-layers-cache**, bentocache, cacheable, cache-manager | Several servers, or a cache that must survive restarts |
+| Cache server | A separate process that every server calls over the network | Redis, Valkey, Memcached, Dragonfly, Upstash | Shared data needs one home, or other languages read it |
+
+A multi-tier library usually sits **in front of** a cache server rather than replacing it. The exception is when every server can keep its own copy, which is the [self-hosted cache cluster](/docs/learn/self-hosted-cache-cluster) setup.
+
+## Measured: a warm read-through hit
+
+10,000 resident keys, 500,000 awaited `getOrSet` (or equivalent) calls in random order. Lower is better.
+
+| Library | Setting | ns per call |
+| --- | --- | ---: |
+| **lazy-layers-cache 8.0.0** | reference mode, SIEVE | **180** |
+| layered-loader 17.0.0 | Loader with in-memory cache | 220 |
+| async-cache-dedupe 3.4.0 | memory storage | 658 |
+| @epic-web/cachified 5.6.3 | lru-cache store | 821 |
+| bentocache 1.6.1 | memory driver, `serialize: false` | 1,120 |
+| **lazy-layers-cache 8.0.0** | encoded mode, LRU | 1,504 |
+| bentocache 1.6.1 | memory driver, default | 2,429 |
+| cache-manager 7.2.9 | `wrap`, Keyv in-memory store | 9,337 |
+| cacheable 2.5.0 | `getOrSet`, in-memory primary | 9,470 |
+
+Reference mode returns the stored object, as every other library in the table does. Encoded mode decodes a private copy on every hit, so a caller can never change the cached value by accident; that safety is why it is slower.
+
+<Note>
+  These are 8.0.0 timings on one machine, in one process. They measure library overhead, not network latency: no row involves Redis. The [comparison](/docs/comparison) has the stampede and skewed-traffic results too.
+</Note>
+
+## Pick by situation
+
+| Your situation | Start with |
+| --- | --- |
+| One process, a bounded map, nothing else | [lru-cache or @isaacs/ttlcache](/docs/alternatives/lru-cache-and-node-cache) |
+| One process, values loaded from a database | lazy-layers-cache with `redis: false`, or layered-loader |
+| Several servers on your own machines, no Redis | [lazy-layers-cache over NATS](/docs/setups/self-hosted) |
+| Several servers with Redis already running | [lazy-layers-cache with a Redis L2](/docs/setups/multi-instance) |
+| Kubernetes | [a cache per pod, synced over NATS or Redis](/docs/setups/kubernetes) |
+| Cloudflare Workers | [lazy-layers-cache with Workers KV or Durable Objects](/docs/setups/cloudflare-kv) |
+| You depend on a specific Keyv adapter | [cacheable or cache-manager](/docs/alternatives/keyv) |
+| Other languages must read the same cache | [a cache server](/docs/alternatives/cache-servers) |
+
+## Library by library
+
+<CardGroup cols={2}>
+  <Card title="Redis alternative" href="/docs/alternatives/redis-alternative">
+    When your servers' own RAM can replace a Redis cache, and when it cannot.
+  </Card>
+  <Card title="Cache servers" href="/docs/alternatives/cache-servers">
+    Valkey, Memcached, Dragonfly and Upstash, and whether you need a server at all.
+  </Card>
+  <Card title="cacheable" href="/docs/alternatives/cacheable">
+    Keyv-based layered cache with hooks. 9,470 ns against 180 ns per warm hit.
+  </Card>
+  <Card title="cache-manager" href="/docs/alternatives/cache-manager">
+    The long-standing Keyv wrapper. Any Keyv store, several at once.
+  </Card>
+  <Card title="bentocache" href="/docs/alternatives/bentocache">
+    The closest multi-tier peer, with more storage drivers.
+  </Card>
+  <Card title="Keyv" href="/docs/alternatives/keyv">
+    A storage interface, not a cache engine. What that means for speed.
+  </Card>
+  <Card title="lru-cache and node-cache" href="/docs/alternatives/lru-cache-and-node-cache">
+    In-memory maps. Faster inserts, no read-through and no fleet.
+  </Card>
+</CardGroup>

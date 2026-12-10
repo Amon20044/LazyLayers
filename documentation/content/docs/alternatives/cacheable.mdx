@@ -1,0 +1,110 @@
+---
+title: "cacheable vs lazy-layers-cache"
+description: "cacheable is built around Keyv storage adapters and hooks. lazy-layers-cache is built around a memory fast path and coordination across servers. How they differ, measured."
+icon: "scale"
+seoTitle: "cacheable vs lazy-layers-cache: a faster cacheable alternative for Node.js"
+seoDescription: "cacheable vs lazy-layers-cache compared: warm read-through hit 9,470 ns against 180 ns, 10,000 callers on a cold key 99.9 ms against 30.2 ms, the Keyv and hooks path in cacheable's source, sync APIs, and which to choose."
+faq:
+  - q: "Is lazy-layers-cache faster than cacheable?"
+    a: "In BENCHMARKS.md, yes. A warm read-through hit cost 9,470 ns in cacheable 2.5.0 and 180 ns in lazy-layers-cache 8.0.0 in reference mode (1,504 ns in encoded mode). 10,000 concurrent callers on one cold key took 99.9 ms against 30.2 ms. On skewed traffic, 11,003 ns per call against 2,011 ns, with a higher hit ratio (75.41% against 72.85%)."
+  - q: "Why is cacheable slower on a cache hit?"
+    a: "In cacheable 2.5.0's source, `getOrSet` calls `get`, which awaits `getRaw`, which awaits a BEFORE_GET hook, then the primary Keyv store's `getRaw`, emits an event, and awaits an AFTER_GET hook. Each step is an async boundary, even when the value is already in memory. lazy-layers-cache reads its built-in memory store synchronously inside `getOrSet` and returns on a hit without awaiting anything."
+  - q: "Does cacheable have a synchronous getOrSet?"
+    a: "Its memory-only class, CacheableMemory from @cacheable/memory, has a synchronous `get`, `set`, `getOrSet` and `wrap`. The layered Cacheable class is asynchronous. lazy-layers-cache has an asynchronous `getOrSet` and a synchronous `peekLocal(key)` for memory-only reads."
+  - q: "When should I keep cacheable?"
+    a: "When you depend on a Keyv storage adapter that lazy-layers-cache has no layer for, on hooks that change a value before it is stored, or on `wrap`, `take` or `getRaw`. Those are real advantages of cacheable."
+  - q: "How do I migrate from cacheable to lazy-layers-cache?"
+    a: "Most calls map one to one: `set`, `get`, `getOrSet`, `getMany`, `setMany`, `deleteMany`, tags, namespaces and stats. The migration guide maps every option, including `lruSize` to `memory({ maxEntries, policy: 'lru' })` and `useClones: false` to reference mode."
+---
+
+cacheable and lazy-layers-cache look alike from the outside: a memory layer in front of a shared store, read through with `getOrSet`, tags, namespaces and stats. Inside they are built around different ideas.
+
+- **cacheable abstracts storage.** Every layer is a [Keyv](/docs/alternatives/keyv) store, every operation runs through hooks, and any Keyv adapter can be the primary or secondary store.
+- **lazy-layers-cache optimizes the whole caching path.** The first memory layer is a built-in store read synchronously, misses are coordinated across servers, and the layers behind it are batched and guarded.
+
+Neither makes a network call on an ordinary memory hit. The difference is how much work happens before the value reaches your code.
+
+## Measured
+
+From [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md): Apple M5, Node 24.21, each library configured as its documentation shows, median of 5 runs in fresh processes.
+
+| | cacheable 2.5.0 | lazy-layers-cache 8.0.0, reference | lazy-layers-cache 8.0.0, encoded |
+| --- | ---: | ---: | ---: |
+| Warm read-through hit | 9,470 ns | **180 ns** | 1,504 ns |
+| 10,000 callers on one cold key (20 ms loader) | 99.9 ms | **30.2 ms** | 31.0 ms |
+| Skewed traffic (Zipf), per call | 11,003 ns | **2,011 ns** | 4,021 ns |
+| Hit ratio on that traffic | 72.85% | **75.41%** | 72.85% |
+
+Both called the loader once for the 10,000 callers. Reference mode returns the stored object, like cacheable with `useClones: false`; encoded mode returns a private copy, like cacheable's default.
+
+<Note>
+  These are 8.0.0 timings measured in one process. They measure library overhead only: no Redis, no network.
+</Note>
+
+## Why the hit path differs
+
+From cacheable 2.5.0's published source (`dist/index.mjs`), a layered `getOrSet` hit does this:
+
+```text
+getOrSet(key, fn)
+  └─ coalescing helper → cache.get(key)
+       └─ await getRaw(key)
+            ├─ await hook('BEFORE_GET', key)
+            ├─ await primary.getRaw(key)      ← a Keyv store
+            ├─ emit('cache:hit')
+            ├─ tags: await isKeyStale(key)    ← when tags are enabled
+            └─ await hook('AFTER_GET', ...)
+```
+
+lazy-layers-cache on a memory hit:
+
+```text
+getOrSet(key, loader)
+  └─ memory.getSync(key) → hit → return value
+```
+
+Each `await` is a turn of the microtask queue, and each layer of abstraction allocates. That is a fair price for cacheable's flexibility: any Keyv store, and hooks that can rewrite values. It is why the warm hit costs about 50 times more.
+
+## Features side by side
+
+| | cacheable 2.5.0 | lazy-layers-cache |
+| --- | --- | --- |
+| Memory layer in front of a shared store | primary and secondary Keyv stores | any number of layers: memory tiers, Redis, Workers KV, Durable Objects, MongoDB, your own |
+| One load per key in a process | yes | yes |
+| One load per key across servers | no | yes, a Redis lease with renewal and loss detection |
+| Keep other servers' memory in sync | CacheSync over pub/sub | Redis Pub/Sub, Redis Streams (replays missed messages), RabbitMQ, NATS, Durable Objects, MongoDB |
+| Tags | yes | yes |
+| Invalidate by pattern (`tenant:42:*`) | no | yes |
+| Synchronous memory read | `CacheableMemory` | `peekLocal(key)` |
+| Synchronous `getOrSet` | `CacheableMemory` | no |
+| Eviction | LRU (`lruSize`) | S3-FIFO (default), LRU, LFU, SIEVE, FIFO, custom |
+| Memory limit in bytes, shrinks under pressure | no | yes |
+| Serve a stale value when the database fails | no | `failSafe` |
+| Stale-while-revalidate, refresh before expiry | no | yes |
+| Hooks that change a value before it is stored | yes | no: events observe only |
+| `wrap`, `take`, `getRaw` | yes | no |
+| Keyv adapter ecosystem | yes | no: `defineStore` adapts a store in a few lines |
+| Live dashboard, Prometheus | no | yes |
+
+## Which to choose
+
+**Choose cacheable** if your stack is built on Keyv adapters, you rely on hooks to transform values, or you want `wrap` and `take`.
+
+**Choose lazy-layers-cache** if cache overhead shows up in your profiles, you run more than one server and need them to agree, you want one load per key across the fleet, or you want to run without Redis.
+
+## Switch in an afternoon
+
+Most of the API carries over. [Moving from cacheable](/docs/guides/from-cacheable) maps every option and method:
+
+```ts title="before.ts"
+import { CacheableMemory } from '@cacheable/memory'
+const cache = new CacheableMemory({ ttl: '1h', lruSize: 80_000 })
+```
+
+```ts title="after.ts"
+import { createCache, memory } from 'lazy-layers-cache'
+const cache = createCache({
+  layers: [memory({ maxEntries: 80_000, policy: 'lru' })],
+  ttlMs: 3_600_000,
+})
+```

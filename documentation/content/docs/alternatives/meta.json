@@ -1,0 +1,14 @@
+{
+  "title": "Alternatives",
+  "pages": [
+    "index",
+    "redis-alternative",
+    "cache-servers",
+    "---Libraries---",
+    "cacheable",
+    "cache-manager",
+    "bentocache",
+    "keyv",
+    "lru-cache-and-node-cache"
+  ]
+}
