@@ -1,0 +1,54 @@
+---
+title: "bentocache vs lazy-layers-cache"
+description: "The closest multi-tier peer. Both put memory in front of a shared store and sync servers over a bus. Where they differ, measured, and when bentocache is the better pick."
+icon: "scale"
+seoTitle: "bentocache vs lazy-layers-cache: multi-tier caches for Node.js compared"
+seoDescription: "bentocache vs lazy-layers-cache: warm hit 1,120 ns (serialize: false) or 2,429 ns against 180 ns, cold-key herd 89.8 ms against 30.2 ms, distributed load lease, pattern invalidation, byte-limited L1, and bentocache's wider set of drivers."
+faq:
+  - q: "Is lazy-layers-cache faster than bentocache?"
+    a: "On a warm hit and under a herd, in BENCHMARKS.md: 180 ns in reference mode against 1,120 ns for bentocache with `serialize: false` (2,429 ns by default), and 30.2 ms against 89.8 ms for 10,000 callers on one cold key. On skewed traffic with misses, bentocache with `serialize: false` was slightly faster per call, 1,936 against 2,011 ns, while lazy-layers-cache hit more keys (75.41% against 72.85%)."
+  - q: "What does bentocache have that lazy-layers-cache does not?"
+    a: "More storage drivers: SQL databases, DynamoDB, the file system, Upstash and Vercel KV, plus a ready-made Grafana dashboard for its Prometheus metrics. If your shared store is one of those, bentocache supports it out of the box; lazy-layers-cache would need a `defineStore` adapter."
+  - q: "What does lazy-layers-cache have that bentocache does not describe?"
+    a: "One load per key across processes with a Redis lease, waking waiting servers when that load finishes, warming other servers' memory with the loaded value, invalidation by pattern, batch loads with one loader call, a memory layer limited by bytes that shrinks under process pressure, a choice of eviction policy, Lua-script batching of Redis calls, and Cloudflare Durable Objects and MongoDB coordination."
+---
+
+bentocache and lazy-layers-cache are the two Node.js libraries built as full multi-tier caches: a memory layer in front of a shared store, `getOrSet` read-through, a bus that keeps every server's memory correct, and stale values served when the database fails. If you are choosing between them, you are already asking the right question. The answer comes down to coordination and drivers.
+
+## Measured
+
+From [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), Apple M5, Node 24.21:
+
+| | bentocache 1.6.1 `serialize: false` | bentocache 1.6.1 default | lazy-layers-cache 8.0.0 reference | lazy-layers-cache 8.0.0 encoded |
+| --- | ---: | ---: | ---: | ---: |
+| Warm read-through hit | 1,120 ns | 2,429 ns | **180 ns** | 1,504 ns |
+| 10,000 callers on one cold key | 89.8 ms | 114 ms | **30.2 ms** | 31.0 ms |
+| Skewed traffic, per call | **1,936 ns** | 3,640 ns | 2,011 ns | 4,021 ns |
+| Hit ratio on that traffic | 72.85% | 72.85% | **75.41%** | 72.85% |
+
+bentocache wins the skewed-traffic row by a small margin when it skips serialization. lazy-layers-cache spends that time on guards that pay off with several servers: fencing loads in flight, timeouts and fail-safe snapshots.
+
+## Where they differ
+
+| | bentocache 1.6.1 | lazy-layers-cache |
+| --- | --- | --- |
+| Shared stores | Redis, Upstash, SQL, DynamoDB, file, Cloudflare KV, Vercel KV | Redis, Cloudflare KV, Durable Objects, MongoDB, `defineStore` |
+| Bus between servers | Redis, RabbitMQ | Redis Pub/Sub, Redis Streams, RabbitMQ, NATS Core, NATS JetStream, Durable Objects, MongoDB |
+| One load per key across servers | not described | Redis lease, with waiting servers woken when it finishes |
+| Peers' memory warmed with the loaded value | not described | yes, size-capped |
+| Serve stale on failure | grace periods | `failSafe` |
+| Stale-while-revalidate | soft timeouts | `staleWhileRevalidate`, `earlyRefresh` |
+| Tags | yes | yes |
+| Invalidate by pattern | not described | `invalidateByPattern('tenant:42:*')` |
+| Memory limit | entries or size per driver | a byte budget shared by every memory layer, which shrinks under heap and RSS pressure |
+| Eviction | LRU | S3-FIFO (default), LRU, LFU, SIEVE, FIFO, custom |
+| Redis call batching | not described | one Lua script per 64 keys issued in a tick |
+| Metrics | Prometheus, with a Grafana dashboard | Prometheus, a live dashboard, `cache.stats()` |
+
+"Not described" means the feature is not in bentocache's README. That is not proof it is missing. Check its docs for your case.
+
+## Which to choose
+
+**Choose bentocache** if your shared store is SQL, DynamoDB, the file system, Upstash or Vercel KV, or you want its Grafana dashboard ready-made.
+
+**Choose lazy-layers-cache** if a cold key must cost the database one query across the whole fleet, you need pattern invalidation, you run on Cloudflare Workers with Durable Objects, you want to run without Redis over NATS, or warm-hit overhead matters.

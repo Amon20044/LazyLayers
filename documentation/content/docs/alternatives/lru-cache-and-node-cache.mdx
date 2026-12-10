@@ -1,0 +1,79 @@
+---
+title: "lru-cache, node-cache and in-memory maps"
+description: "When a bounded in-memory map such as lru-cache, quick-lru, @isaacs/ttlcache or node-cache is all you need, and when you have outgrown it. Measured honestly, including where they beat lazy-layers-cache."
+icon: "memory-stick"
+seoTitle: "lru-cache and node-cache alternative: when you need more than an in-memory map"
+seoDescription: "lru-cache, quick-lru, @isaacs/ttlcache and node-cache compared with lazy-layers-cache: reads, inserts, hit ratio and bytes per entry. Where the maps win, and when you need read-through loading, stampede protection or several servers."
+faq:
+  - q: "Should I use lru-cache or lazy-layers-cache?"
+    a: "Use lru-cache, quick-lru or @isaacs/ttlcache when you need a bounded in-memory map and nothing more: they insert faster and hold less per entry. Use lazy-layers-cache when you need read-through loading with stampede protection, a shared layer such as Redis, invalidation across servers, or a byte limit that shrinks under memory pressure."
+  - q: "What is the fastest in-memory cache for JavaScript?"
+    a: "In BENCHMARKS.md, a plain Map (53.4 ns per read) and @isaacs/ttlcache (58.2 ns) read fastest, with lazy-layers-cache's memory store in reference mode at 79.2 ns, mnemonist at 80.5 ns and lru-cache at 94.6 ns. For inserts into a full cache, quick-lru (182 ns) and lru-cache (211 ns) were fastest; lazy-layers-cache took 570 to 593 ns because every write measures the value and charges a memory budget."
+  - q: "Which in-memory cache keeps the most useful keys?"
+    a: "On Zipf α = 1.0 traffic with room for 10% of 100,000 keys, lazy-layers-cache's memory store with SIEVE hit 78.01%, quick-lru 76.64%, lru-cache 73.59% and @isaacs/ttlcache 70.01% in BENCHMARKS.md. A better policy means fewer database calls for the same memory."
+  - q: "What is a node-cache alternative?"
+    a: "node-cache is a synchronous in-memory key-value cache with TTLs. It copies values on get and set by default (`useClones: true`) and runs a timer that deletes expired keys every 600 seconds by default. For a bounded map, lru-cache or @isaacs/ttlcache are common replacements. For read-through loading, several servers or a memory limit in bytes, lazy-layers-cache. node-cache was not part of the measured benchmark."
+---
+
+Not every service needs a caching library. If one process caches a few thousand values and you call `get` and `set` yourself, a bounded map is the right tool, and the specialised ones are faster at being a map than lazy-layers-cache is. This page says where, then shows the point at which a map stops being enough.
+
+## Measured, including where the maps win
+
+From [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md), Apple M5, Node 24.21, 100,000 resident entries:
+
+| Library | Read, ns | Insert into a full cache, ns | Hit ratio on Zipf traffic | Bytes per entry |
+| --- | ---: | ---: | ---: | ---: |
+| `Map` (no eviction, the ceiling) | **53.4** | n/a | n/a | n/a |
+| @isaacs/ttlcache 2.1.5 | 58.2 | 786 | 70.01% | 77.1 |
+| **lazy-layers-cache 8.0.0**, reference, SIEVE | 79.2 | 593 | **78.01%** | 74.5 (LRU) to 96.8 (S3-FIFO) |
+| mnemonist 0.40.8 | 80.5 | 555 | 73.59% | |
+| lru-cache 11.5.3 | 94.6 | 211 | 73.59% | **57.1** |
+| quick-lru 7.3.0 | 99.0 | **182** | 76.64% | 76.8 |
+| tiny-lru 13.1.1 | 181 | 536 | 73.59% | |
+
+Blank cells were not measured. Read honestly:
+
+- **Inserts:** quick-lru and lru-cache are about three times faster. lazy-layers-cache measures every value and charges a shared memory budget on each write.
+- **Memory:** lru-cache holds the least per entry.
+- **Reads:** all of these are fast enough that a read will never be your bottleneck.
+- **Hit ratio:** this is where lazy-layers-cache pulls ahead. SIEVE and S3-FIFO keep more of the keys that get read again, and each extra hit is a database call you do not make.
+
+## node-cache
+
+node-cache is a synchronous key-value cache with per-key TTLs. Two defaults are worth knowing:
+
+- `useClones: true` copies a value on every `get` and `set`, which is safe but costs time for large objects. lazy-layers-cache's encoded mode is the equivalent; reference mode matches `useClones: false`.
+- `checkperiod: 600` runs a timer that sweeps expired keys every 10 minutes. Between sweeps, expired keys still take memory.
+
+It has no size limit by bytes and no eviction policy beyond a key-count cap (`maxKeys`), after which `set` throws. node-cache was not part of the benchmark above.
+
+## When a map is no longer enough
+
+You have outgrown a map when any of these happen:
+
+1. **Misses stampede the database.** A hot key expires, and 500 concurrent requests all run the same query. A map cannot help; a read-through cache shares one load among them.
+2. **You add a second server.** Each one has its own map, a write on one leaves stale copies on the others, and users see old data depending on which server they hit.
+3. **Memory spikes kill the process.** A count limit does not bound bytes: one big value can cost as much as a thousand small ones.
+4. **You need to clear a family of keys**, such as everything for `tenant:42`.
+
+```ts title="src/cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+// One process, no Redis: a bounded memory cache with read-through loading.
+export const cache = await setupCache({ redis: false, ttlMs: 60_000 })
+
+// 500 concurrent requests for a cold key run this query once.
+const user = await cache.getOrSet(`user:${id}`, () => db.users.findById(id))
+```
+
+When you add servers, the same code works with Redis or a [NATS bus](/docs/setups/self-hosted); only the options change.
+
+## Which to choose
+
+| You need | Use |
+| --- | --- |
+| A bounded map in one process, fastest inserts, least memory | lru-cache or quick-lru |
+| TTL-first expiry in one process | @isaacs/ttlcache |
+| The best hit ratio from a fixed amount of memory | lazy-layers-cache's memory layer, SIEVE or S3-FIFO |
+| Read-through loading with stampede protection | lazy-layers-cache |
+| Several servers that agree after a write | lazy-layers-cache |
