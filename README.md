@@ -7,6 +7,8 @@
 [![license](https://img.shields.io/npm/l/lazy-layers-cache.svg)](https://github.com/Amon20044/LazyLayers/blob/main/LICENSE)
 [![types](https://img.shields.io/npm/types/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 
+<p align="center"><a href="https://layerscache.com/#film"><img src="https://layerscache.com/video/launch-play.jpg" alt="Watch the lazy-layers-cache 9.2.0 launch film (79 seconds)" width="100%" /></a></p>
+
 <p align="center"><a href="https://layerscache.com/docs/guides/observability"><img src="https://raw.githubusercontent.com/Amon20044/LazyLayers/main/documentation/public/images/dashboard/dashboard-hero.webp" alt="The lazy-layers-cache dashboard: hit rate per lookup, every request landing on the layer that answered it, and cache.stats()" width="100%" /></a></p>
 
 **[Docs](https://layerscache.com/docs)** · **[Learn caching](https://layerscache.com/docs/learn)** · **[Comparison](https://layerscache.com/docs/comparison)** · **[Benchmarks](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md)** · **[FAQ](https://layerscache.com/docs/faq)** · **[Changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md)** · **[llms.txt](https://layerscache.com/llms.txt)**
@@ -349,6 +351,13 @@ A warm hit through `layers` costs the same as through `l1`/`l2` (380 ns against 
 Every library ran the loader once per key in the herd. Lazy Layers is fastest on a warm hit and misses least on skewed traffic; layered-loader and async-cache-dedupe are faster on a miss, where Lazy Layers spends time on its guards (in-flight dedupe across L2, mutation fencing, timeouts, fail-safe snapshots). The comparison covers in-process behaviour only; shared-tier and multi-instance behaviour are not measured there. If a number does not reproduce, open a [benchmark dispute](https://github.com/Amon20044/LazyLayers/issues/new?template=benchmark_dispute.yml).
 
 **Coming from cacheable?** `set`, `get`, `getOrSet`, LRU limits, `getMany` / `setMany` / `deleteMany`, tags, namespaces, `stats` and a memory layer over a shared store all carry over. [Moving from cacheable](https://layerscache.com/docs/guides/from-cacheable) maps every option and method, and lists what lazy-layers-cache does not have (`wrap`, `take`, `getRaw`, Keyv adapters).
+
+**Choosing between caches?** Each comparison gives the measured numbers and says plainly when the other option is the better pick:
+
+- [Redis alternative](https://layerscache.com/docs/alternatives/redis-alternative): use your servers' own RAM as the cache, kept in sync over NATS.
+- [Valkey, Memcached and Dragonfly](https://layerscache.com/docs/alternatives/cache-servers): whether you need a cache server at all.
+- Library comparisons: [cacheable](https://layerscache.com/docs/alternatives/cacheable) · [cache-manager](https://layerscache.com/docs/alternatives/cache-manager) · [bentocache](https://layerscache.com/docs/alternatives/bentocache) · [Keyv](https://layerscache.com/docs/alternatives/keyv) · [lru-cache and node-cache](https://layerscache.com/docs/alternatives/lru-cache-and-node-cache).
+- Run it yourself: [a self-hosted cache cluster](https://layerscache.com/docs/learn/self-hosted-cache-cluster) · [Kubernetes](https://layerscache.com/docs/setups/kubernetes).
 
 
 ## Find the next answer
