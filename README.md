@@ -7,6 +7,8 @@
 [![license](https://img.shields.io/npm/l/lazy-layers-cache.svg)](https://github.com/Amon20044/LazyLayers/blob/main/LICENSE)
 [![types](https://img.shields.io/npm/types/lazy-layers-cache.svg)](https://www.npmjs.com/package/lazy-layers-cache)
 
+<p align="center"><a href="https://layerscache.com/docs/guides/observability"><img src="https://raw.githubusercontent.com/Amon20044/LazyLayers/main/documentation/public/images/dashboard/dashboard-hero.webp" alt="The lazy-layers-cache dashboard: hit rate per lookup, every request landing on the layer that answered it, and cache.stats()" width="100%" /></a></p>
+
 **[Docs](https://layerscache.com/docs)** · **[Learn caching](https://layerscache.com/docs/learn)** · **[Comparison](https://layerscache.com/docs/comparison)** · **[Benchmarks](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md)** · **[FAQ](https://layerscache.com/docs/faq)** · **[Changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md)** · **[llms.txt](https://layerscache.com/llms.txt)**
 
 ## You only need `getOrSet`
@@ -47,9 +49,13 @@ Use it to:
 - keep serving when Redis, the bus or the database fails, with fail-safe stale values, stale-while-revalidate, early refresh and circuit breakers, and repair what an outage missed once it ends;
 - cut Redis round trips: calls made together run as one Lua script per 64 keys, and Lua scripts of your own run on cache keys with `cache.runScript`;
 - bound L1 by bytes as well as entries, with S3-FIFO eviction, and give memory back when the heap or the process nears its limit;
-- run several instances without Redis: locks, counters, rate limits and invalidation on Cloudflare Durable Objects or MongoDB.
+- run several instances without Redis: locks, counters, rate limits and invalidation on Cloudflare Durable Objects or MongoDB;
+- turn the RAM of your own servers (EC2, VMs, bare metal) into a cache kept in sync over NATS or Redis, with or without a shared Redis copy;
+- read the hit rate per lookup with `cache.stats()`, and watch every server live in a dashboard that shows only the layers it has.
 
 ## What's new
+
+**9.2.0** adds `cache.stats()`: hits, misses, a hit rate that counts each lookup once, hits by layer, loads and coalesced callers, with `stats({ reset: true })` for per-minute windows. It reads the observability counters, so a cache without observability pays nothing, and `observability: { enabled: true, server: false, maxEvents: 0 }` counts without keeping any events. The dashboard is redesigned: a live layer stack, answers per second by layer, loader latency, a key explorer with value previews, light and dark themes, and only the layers your cache has. See [your own servers](https://layerscache.com/docs/setups/self-hosted) and the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md).
 
 **9.1.0** changes no API or wire format. It keeps a process alive while a call waits on a hung Redis, makes `RedisStreamEventBus.disconnect()` return without waiting out a backoff, and adds [Learn caching](https://layerscache.com/docs/learn), a free course from what a cache is to distributed cache design. See the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md#910-2026-12-05).
 
@@ -255,6 +261,7 @@ Each `define*` checks the shape when it is called, so a typo fails at startup in
 | Read or load many keys at once | `getMany(keys)`, `getOrSetMany(keys, loadMissing)` | One loader call for every miss |
 | Group keys you can clear together | `namespace('tenant:42')` | `clear()` invalidates only that namespace |
 | Read L1 without awaiting | `peekLocal(key)` | Synchronous; never touches L2 |
+| Read the hit rate | `stats()`, `stats({ reset: true })` | [Observability](https://layerscache.com/docs/guides/observability#hit-rate-in-code-cachestats) |
 | See every layer, its health and counters | `layers.describe()`, `layers.health()` | Plain JSON, for dashboards and agents |
 | Check memory against the shared layer | `sync()` | Keeps identical entries, removes the rest |
 | Reload a key when it expires or changes | `keepFresh(key, loader)`, `refresh(key)` | [Keeping keys fresh](https://layerscache.com/docs/concepts/freshness) |
@@ -285,6 +292,18 @@ const cache = await setupCache({
 S3-FIFO is the default because it was the best all-round policy on the [policy matrix](https://github.com/Amon20044/LazyLayers/blob/main/benchmarks/results/8.0.0-dev/policies.md): the lowest average miss ratio, up to 14.2 percentage points fewer misses than LRU on skewed traffic, and never more than 4.5 points behind LRU, even when the popular set is replaced abruptly. Use `policy: 'lru'` if your popular set is replaced wholesale and fits in the cache, and `policy: 'lfu'` for stable, skewed popularity such as catalogues and configuration.
 
 Use [production setup](https://layerscache.com/docs/setups/production) for deployment decisions and [configuration](https://layerscache.com/docs/reference/configuration) for defaults and tuning. Redis Pub/Sub, RabbitMQ, NATS Core, and NATS JetStream have different [delivery guarantees](https://layerscache.com/docs/guides/event-buses).
+
+## See it live
+
+Turn on `observability` and every server serves a dashboard: hit rate per lookup, each request landing on the layer that answered it, answers per second by layer, loader latency, the memory budget, circuit breakers, a key explorer with decoded values and a live event feed. It binds to `127.0.0.1` behind a token by default; [Observability](https://layerscache.com/docs/guides/observability) shows how to mount it behind your own login or reach it on EC2 over an SSH tunnel.
+
+```ts
+const cache = createCache({ observability: { enabled: true, auth: { token: process.env.CACHE_DASH_TOKEN } } })
+
+cache.stats() // { hits, misses, hitRate, hitsByLevel: { L1, L2 }, loads, coalesced, ... }
+```
+
+<p align="center"><img src="https://raw.githubusercontent.com/Amon20044/LazyLayers/main/documentation/public/images/dashboard/dashboard-features.webp" alt="Key explorer with value preview, live event feed, and the dashboard of a memory-only cache" width="100%" /></p>
 
 ## Upgrading
 
@@ -329,6 +348,8 @@ A warm hit through `layers` costs the same as through `l1`/`l2` (380 ns against 
 
 Every library ran the loader once per key in the herd. Lazy Layers is fastest on a warm hit and misses least on skewed traffic; layered-loader and async-cache-dedupe are faster on a miss, where Lazy Layers spends time on its guards (in-flight dedupe across L2, mutation fencing, timeouts, fail-safe snapshots). The comparison covers in-process behaviour only; shared-tier and multi-instance behaviour are not measured there. If a number does not reproduce, open a [benchmark dispute](https://github.com/Amon20044/LazyLayers/issues/new?template=benchmark_dispute.yml).
 
+**Coming from cacheable?** `set`, `get`, `getOrSet`, LRU limits, `getMany` / `setMany` / `deleteMany`, tags, namespaces, `stats` and a memory layer over a shared store all carry over. [Moving from cacheable](https://layerscache.com/docs/guides/from-cacheable) maps every option and method, and lists what lazy-layers-cache does not have (`wrap`, `take`, `getRaw`, Keyv adapters).
+
 
 ## Find the next answer
 
@@ -337,10 +358,12 @@ Every library ran the loader once per key in the herd. Lazy Layers is fastest on
 | Add caching to an application | [Quickstart](https://layerscache.com/docs/quickstart) |
 | Follow one key through the system | [Walkthrough](https://layerscache.com/docs/walkthrough) |
 | Choose a deployment setup | [Production setup](https://layerscache.com/docs/setups/production) |
+| Cache on your own servers (EC2, VMs) | [Your own servers](https://layerscache.com/docs/setups/self-hosted) |
 | Handle timeouts and outages | [Failure handling](https://layerscache.com/docs/guides/failure-handling) |
 | Inspect cache behavior | [Observability](https://layerscache.com/docs/guides/observability) |
 | Look up a method or option | [API](https://layerscache.com/docs/reference/api) · [Configuration](https://layerscache.com/docs/reference/configuration) |
 | Compare it with other caches | [Comparison](https://layerscache.com/docs/comparison) · [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md) |
+| Move from cacheable | [Moving from cacheable](https://layerscache.com/docs/guides/from-cacheable) |
 | Find a short answer | [FAQ](https://layerscache.com/docs/faq) |
 | Learn caching from the start | [Learn caching](https://layerscache.com/docs/learn) |
 

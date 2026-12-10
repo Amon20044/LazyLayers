@@ -14,7 +14,9 @@ lazy-layers-cache shows what the cache is doing in three ways: an event stream f
 
 A cache you cannot measure is a cache you cannot tune. Worse, it is a cache you cannot debug, because every symptom looks the same from outside: the response was slow, or the response was wrong, and nothing in your application code says which layer decided that.
 
-Three ways to see inside, from cheapest to most interactive.
+Three ways to see inside, from cheapest to most interactive, plus `cache.stats()` for the numbers in code.
+
+![The lazy-layers-cache dashboard: hit rate per lookup, the layer stack, and cache.stats()](/images/dashboard/dashboard-hero.webp)
 
 ## The event stream
 
@@ -58,9 +60,35 @@ process.on('SIGTERM', () => off())
 
 The four numbers worth deriving from this stream first are your hit ratio, your L1 to L2 hit split, your loader duration distribution, and your in-flight reuse count. Together they tell you whether L1 is sized right, whether L2 is earning its network hop, and whether herds are collapsing.
 
+## Hit rate in code: `cache.stats()`
+
+`cache.stats()` returns the counts behind the dashboard: `hits`, `misses`, `hitRate`, `hitsByLevel` (`L1`, `L2`), `negativeHits`, `loads`, `loadErrors`, `loadTimeouts`, `coalesced`, `staleServed`, `originOffload`, `sets`, `deletes` and `since`.
+
+It counts each lookup once. A read that misses memory and is answered by Redis is one hit at `L2`, not a miss and a hit, and a read that misses both is one miss.
+
+The counters belong to observability, so `stats()` returns `undefined` while it is off and a cache without it pays nothing. To count without the dashboard, turn it on with no server and no event buffer:
+
+```ts title="src/cache/index.ts"
+const cache = createCache({
+  observability: { enabled: true, server: false, maxEvents: 0 },
+})
+
+// A per-minute window: read the counts and start again.
+setInterval(() => {
+  const s = cache.stats({ reset: true })
+  if (s) console.log(JSON.stringify({ metric: 'cache', ...s }))
+}, 60_000).unref()
+```
+
+With `maxEvents: 0` the cache keeps no copy of any event, prints no dashboard notice and generates no token. In a benchmark of 2 million memory hits, its extra cost over observability off (0 to 20 ns per hit) was within the run-to-run noise; the full dashboard mode, which copies each event for the live feed, added about 1.8 µs per hit.
+
 ## The dashboard
 
-A live view of counters, an L1 and L2 key explorer with per-key serialized versus decoded sizes, an event feed over server sent events, and the resolved configuration.
+A live view of every lookup: the hit rate per lookup, a layer stack where each request lands on the layer that answered it, answers per second by layer, loader latency percentiles, the memory layer's budget, failure handling (circuit breakers, stale values served), an L1 and L2 key explorer with a decoded value preview, an event feed over server sent events, and the resolved configuration.
+
+It shows only what the cache has: with `l2: false` there is no Redis panel or Shared tab, and without an event bus there is no bus circuit. The header names the host and process, so on a fleet of servers you always know which one you are looking at. It has light and dark themes and works on a phone.
+
+![Key explorer, live feed and a memory-only cache](/images/dashboard/dashboard-features.webp)
 
 ```ts title="src/cache/index.ts"
 import { LazyLayersCache, RedisStore, type LazyLayersCacheOptions } from 'lazy-layers-cache'
@@ -103,6 +131,8 @@ const options: LazyLayersCacheOptions<string, User> = {
     route: '/internal/cache',
     // Ring buffer for the live feed. Held in memory, never written to Redis or disk.
     maxEvents: 5_000,
+    // ...and never more than this many encoded bytes, whatever maxEvents is. Default 1 MiB.
+    maxBufferBytes: 2 * 1024 * 1024,
     // Decoded values larger than this are truncated in the UI.
     maxValueBytes: 64 * 1024,
     auth: {

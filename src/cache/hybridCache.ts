@@ -139,7 +139,11 @@ import {
   startObservabilityServer,
   type ObservabilityServerHandle,
 } from '../observability/server.js';
-import { resolveObservabilityOptions, type ObservabilityOptions } from '../observability/types.js';
+import {
+  resolveObservabilityOptions,
+  type CacheStats,
+  type ObservabilityOptions,
+} from '../observability/types.js';
 import { guardTelemetry, type TelemetryAdapter } from '../observability/adapters.js';
 import {
   hasTelemetrySubscribers,
@@ -533,6 +537,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   private closePromise?: Promise<void>;
   private observabilityHandler?: ObservabilityRequestHandler;
   private observabilityServer?: ObservabilityServerHandle;
+  /** Counts lookups for `stats()`; set only while observability is on. */
+  private statsCollector?: ObservabilityCollector;
   private readonly originGate: OriginLoadGate<K>;
   private readonly adaptiveTtl: AdaptiveTtl | undefined;
   private readonly offThread: OffThreadCompression | undefined;
@@ -777,8 +783,12 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       return;
     }
 
-    const collector = new ObservabilityCollector(resolved.maxEvents);
+    const collector = new ObservabilityCollector(resolved.maxEvents, undefined, {
+      sharedLayer: this.l2 !== undefined,
+      maxBufferBytes: resolved.maxBufferBytes,
+    });
     this.eventHandlers.add(collector.handle);
+    this.statsCollector = collector;
 
     const inspector = new ObservabilityInspector({
       l1: this.l1 as CacheStore<CacheKey, unknown> | undefined,
@@ -820,7 +830,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
       }
     }
 
-    if (!resolved.quiet) {
+    // Counting only (no server, no event buffer) is for cache.stats(): no
+    // dashboard notice, and a credential printed to the logs would serve nobody.
+    const countingOnly = resolved.server === null && resolved.maxEvents === 0;
+    if (!resolved.quiet && !countingOnly) {
       const where = this.observabilityServer
         ? ` at ${this.observabilityServer.url}`
         : ' (mounted handler)';
@@ -833,7 +846,7 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
           'Set observability.quiet=true (or LAZY_OBS_QUIET=1) to silence this notice.',
       );
     }
-    if (resolved.auth.generatedToken) {
+    if (resolved.auth.generatedToken && !countingOnly) {
       // Printed even when quiet: without it nobody can open the dashboard.
       const url = this.observabilityServer?.url ?? resolved.route;
       console.warn(
@@ -2565,6 +2578,42 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     }
 
     return this.runL2('size', '*', () => this.l2?.size() ?? Promise.resolve(0), 0);
+  }
+
+  /**
+   * Hits, misses, hit rate and loader counts, or undefined while observability
+   * is off: the counters are the observability collector's, so a cache without
+   * it pays nothing for them. For counts without the dashboard, enable it with
+   * `observability: { enabled: true, server: false, maxEvents: 0 }`, which keeps
+   * no event copies.
+   *
+   * `reset: true` returns the counts and starts a new window, for example once a
+   * minute to report a per-minute hit rate.
+   */
+  stats(options?: { reset?: boolean }): CacheStats | undefined {
+    const collector = this.statsCollector;
+    if (collector === undefined) return undefined;
+    const c = collector.liveCounters();
+    const { hits, misses } = collector.lookups();
+    const served = hits + c.inflightReuse + c.loaderSuccess;
+    const stats: CacheStats = {
+      hits,
+      misses,
+      hitRate: hits + misses === 0 ? 0 : hits / (hits + misses),
+      hitsByLevel: { L1: c.hitsL1, L2: c.hitsL2 },
+      negativeHits: c.missesNegative,
+      loads: c.loaderSuccess,
+      loadErrors: c.loaderError,
+      loadTimeouts: c.loaderTimeout,
+      coalesced: c.inflightReuse,
+      staleServed: c.staleHit,
+      originOffload: served === 0 ? 0 : (hits + c.inflightReuse) / served,
+      sets: c.sets,
+      deletes: c.deletes,
+      since: collector.countersSince(),
+    };
+    if (options?.reset === true) collector.resetCounters();
+    return stats;
   }
 
   on(handler: CacheEventHandler): () => void {
@@ -4405,15 +4454,30 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   }
 
   protected emit(event: CacheEvent): void {
+    // Called for every hit while anyone listens: no closure per handler. A
+    // throw or an async rejection is logged and never reaches the caller.
     for (const handler of this.eventHandlers) {
-      callSafely(
-        () => handler(event),
-        (error) => this.log.error('cache event handler failed', { event: event.type, error }),
-      );
+      let result: unknown;
+      try {
+        result = handler(event);
+      } catch (error) {
+        this.reportHandlerError(event, error);
+        continue;
+      }
+      if (isThenable(result)) {
+        result.then(undefined, (error: unknown) => this.reportHandlerError(event, error));
+      }
     }
 
     // Telemetry hook: a single boolean check unless an APM is subscribed.
     publishTelemetry(event);
+  }
+
+  private reportHandlerError(event: CacheEvent, error: unknown): void {
+    callSafely(
+      () => this.log.error('cache event handler failed', { event: event.type, error }),
+      () => {},
+    );
   }
 
   private hasSeenEvent(eventId: string): boolean {

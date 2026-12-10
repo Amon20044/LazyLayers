@@ -1,0 +1,120 @@
+---
+title: "Moving from cacheable"
+description: "Every cacheable and @cacheable/memory feature mapped to lazy-layers-cache, with the code to change, what you gain for a distributed cache, and what lazy-layers-cache does not have."
+icon: "arrow-right-left"
+seoTitle: "cacheable alternative: move from cacheable to lazy-layers-cache"
+faq:
+  - q: "Does lazy-layers-cache have everything cacheable has?"
+    a: "Most of it: set and get with a TTL, getOrSet, LRU with a key limit, getMany, setMany, deleteMany, has, clear, tags, namespaces, events, and a memory layer in front of a shared store. It has no wrap() memoizer, take or takeMany, getRaw, Keyv adapter, synchronous getOrSet or hooks that change a value before it is stored. The table on this page lists every feature."
+  - q: "What is the lazy-layers-cache equivalent of lruSize?"
+    a: "`memory({ maxEntries: 80_000, policy: 'lru' })`. The memory layer can also be bounded in bytes with `maxMemory: '256MB'`. The default policy is S3-FIFO, which missed up to 14.2 percentage points less often than LRU on skewed traffic in the policy benchmark."
+  - q: "What replaces useClones: false?"
+    a: "`levels: { L1: { valueMode: 'reference' } }`. By default lazy-layers-cache stores values encoded, so every read returns a private copy, like `useClones: true`. In reference mode a read returns the stored object itself."
+  - q: "How do I get a hit rate like cacheable's stats.hitRate?"
+    a: "Call `cache.stats()`. It returns `hits`, `misses`, `hitRate`, hits by layer, loads and coalesced callers, counting each lookup once. It works while `observability` is on; `observability: { enabled: true, server: false, maxEvents: 0 }` turns on the counters alone, with no dashboard and no event buffer."
+---
+
+cacheable and lazy-layers-cache solve the same first problem: a memory cache in front of a slower store, read through with `getOrSet`. They differ when you run more than one server. lazy-layers-cache makes one server in the fleet load a missing key (a Redis lease), keeps every server's memory correct after a write over an event bus that can replay what it missed, and bounds memory in bytes as well as entries.
+
+This page maps each cacheable and `@cacheable/memory` feature to lazy-layers-cache, says what is different, and lists what lazy-layers-cache does not have.
+
+## Feature map
+
+| cacheable / `@cacheable/memory` | lazy-layers-cache | Notes |
+| --- | --- | --- |
+| `new CacheableMemory()` | `createCache()` | A memory-only cache. Add layers when you need a shared store. |
+| `set(key, value, '1h')` | `set(key, value, { ttlMs: 3_600_000 })` | A call's TTL is in milliseconds. Layer `ttl` and `maxTtl` accept `'15m'`, `'1h'` and `'1d'`. |
+| `ttl` (default TTL) | `createCache({ ttlMs })` | |
+| `maxTtl` | `maxTtl` on a shared layer or an extra memory tier | Caps every TTL written to that layer, promoted copies included. |
+| `lruSize` | `memory({ maxEntries, policy: 'lru' })` | Also `maxMemory: '256MB'` for a byte limit. The default policy is S3-FIFO; `lfu`, `sieve` and `fifo` are built in. |
+| `useClones: true` (default) | the default (`valueMode: 'encoded'`) | Every read returns a private copy. |
+| `useClones: false` | `levels: { L1: { valueMode: 'reference' } }` | A read returns the stored object. Fastest warm hit. |
+| `getOrSet(key, fn, { ttl })` | `getOrSet(key, loader, { ttlMs })` | Asynchronous. Concurrent callers share one load in a process, and a Redis lease makes one server load it for the fleet. |
+| `get`, `has`, `delete`, `clear` | `get`, `has`, `delete`, `clear` | `peekLocal(key)` reads memory synchronously without touching a shared layer. |
+| `getMany`, `setMany`, `deleteMany` | `getMany`, `setMany`, `deleteMany` | `setMany` takes `[key, value]` pairs. `getOrSetMany` loads every miss with one loader call. |
+| `take`, `takeMany` | not available | `get`, then `delete`. |
+| `getRaw`, `getManyRaw` | not available | Expiry metadata is not returned. |
+| `wrap(fn, options)` | not available | Use `getOrSet` with a key built from the arguments (below). |
+| `stats` (hits, misses, hitRate) | `cache.stats()` | Needs `observability` on, like cacheable's `stats.enabled`. Adds hits by layer, loads, coalesced callers and origin offload. `stats({ reset: true })` starts a new window. |
+| Hooks (`BEFORE_SET`, `AFTER_GET`, ...) | `cache.on(handler)` | Events observe; they cannot change a key, value or TTL before it is stored. |
+| Primary and secondary Keyv stores | `layers: [memory(), redisLayer(), storeLayer()]` | Any number of layers, each with its own deadline, concurrency limit and circuit breaker. |
+| Keyv storage adapters | `redisLayer`, Cloudflare KV, a Durable Object tier, `defineStore` | No Keyv adapter. `defineStore({ name, get, set, delete })` adapts any store. |
+| CacheSync over pub/sub | an event bus | Redis Pub/Sub, a Redis Stream that replays missed invalidations, RabbitMQ, NATS, Durable Objects or MongoDB change streams. |
+| Tags | `set(key, value, { tags })`, `invalidateTags(tags)` | |
+| Namespaces | `namespace('tenant:42')` | `clear()` on a namespace removes only its keys. |
+| `checkInterval` (active expiry) | no option | Expired entries are not returned, and the eviction policy removes them under pressure. |
+
+## The code to change
+
+A memory cache with an LRU limit:
+
+```ts
+// cacheable
+import { CacheableMemory } from '@cacheable/memory'
+const cache = new CacheableMemory({ ttl: '1h', lruSize: 80_000 })
+
+// lazy-layers-cache
+import { createCache, memory } from 'lazy-layers-cache'
+const cache = createCache({ ttlMs: 3_600_000, layers: [memory({ maxEntries: 80_000, policy: 'lru' })] })
+```
+
+Read through:
+
+```ts
+const user = await cache.getOrSet(`user:${id}`, () => db.users.find(id), { ttlMs: 60_000 })
+```
+
+`wrap` as a few lines over `getOrSet`:
+
+```ts
+function memoize<A extends unknown[], R>(name: string, fn: (...args: A) => Promise<R>, ttlMs: number) {
+  return (...args: A) => cache.getOrSet(`${name}:${JSON.stringify(args)}`, () => fn(...args), { ttlMs })
+}
+
+const getUser = memoize('user', (id: string) => db.users.find(id), 60_000)
+```
+
+A hit rate, like cacheable's `stats.hitRate`:
+
+```ts
+const cache = createCache({
+  // The counters alone: no dashboard server, no event buffer.
+  observability: { enabled: true, server: false, maxEvents: 0 },
+})
+
+const s = cache.stats()
+s.hitRate // hits / (hits + misses), each lookup counted once
+s.hitsByLevel // { L1, L2 }
+
+// A hit rate per minute: read the window and start a new one.
+setInterval(() => log(cache.stats({ reset: true })), 60_000)
+```
+
+With observability off, `cache.stats()` returns `undefined` and the cache does no counting at all. Turning it on with `maxEvents: 0` adds about as much time per hit as the benchmark's noise and keeps no memory beyond the counters. The full [dashboard](/docs/guides/observability) is available on the same switch.
+
+A memory layer in front of Redis, with every server's memory kept correct after a write:
+
+```ts
+import { setupCache } from 'lazy-layers-cache'
+
+const cache = await setupCache({ namespace: 'users-api', redis: { required: true } })
+```
+
+With `REDIS_URL` set, `setupCache` adds the Redis layer and the Redis event bus. The [quickstart](/docs/quickstart) covers database reads, invalidation and shutdown.
+
+## What you gain for a distributed cache
+
+- **One load per key for the whole fleet.** A Redis lease makes one server call the loader for a missing key; the others wait for its value. In-process deduplication alone still calls the loader once per server.
+- **Memory that stays correct.** A write tells every server to drop its copy. `RedisStreamEventBus` replays invalidations a server missed while it was disconnected, instead of emptying its memory.
+- **Byte limits.** Memory is bounded by `maxMemory` as well as `maxEntries`, and gives memory back when the process nears its limit.
+- **Failure handling.** Each shared layer has a deadline and a circuit breaker. Stale values, `staleWhileRevalidate` and `earlyRefresh` keep serving while Redis or the database is slow.
+- **No Redis needed on Cloudflare.** Locks, counters, rate limits, a shared tier and invalidation run on Durable Objects, and a KV layer is built in.
+- **A faster warm hit.** In the in-process benchmark, a warm `getOrSet` hit took 180 ns in reference mode (1,504 ns encoded) against 9,470 ns for cacheable 2.5.0. [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md) has the method and every number.
+
+## When cacheable is the better fit
+
+- You need a synchronous `getOrSet`, `wrap`, `take` or `getRaw`.
+- You need hooks that change a key, value or TTL before it is stored.
+- You depend on a Keyv adapter that lazy-layers-cache has no layer for, and do not want to write a `defineStore` adapter.
+
+The [comparison](/docs/comparison) covers bentocache, cache-manager, cachified, async-cache-dedupe, layered-loader and lru-cache as well.

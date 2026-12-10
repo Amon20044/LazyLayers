@@ -13,6 +13,8 @@ export const DEFAULT_OBSERVABILITY_MAX_EVENTS = 1000;
 export const DEFAULT_OBSERVABILITY_MAX_VALUE_BYTES = 256 * 1024;
 /** Default maximum encoded metadata per captured event and SSE event frame. */
 export const DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES = 64 * 1024;
+/** Encoded bytes all buffered events may hold together, whatever `maxEvents` is. */
+export const DEFAULT_OBSERVABILITY_MAX_BUFFER_BYTES = 1024 * 1024;
 /** Default maximum concurrent SSE clients per shared request handler. */
 export const DEFAULT_OBSERVABILITY_MAX_STREAM_CLIENTS = 64;
 /**
@@ -59,8 +61,13 @@ export interface ObservabilityOptions {
   enabled?: boolean;
   /** Base route for the dashboard. Defaults to `/__lazylayers`. */
   route?: string;
-  /** Max events held in the in-memory ring buffer (never persisted). */
+  /**
+   * Max events held in the in-memory ring buffer (never persisted). 0 keeps
+   * none: the cache only counts, which is all `cache.stats()` needs.
+   */
   maxEvents?: number;
+  /** Total encoded bytes the buffered events may hold. Defaults to 1 MiB. */
+  maxBufferBytes?: number;
   /** Decoded values larger than this many bytes are truncated in the UI. */
   maxValueBytes?: number;
   /** Maximum simultaneous live-feed clients per handler. Defaults to 64. */
@@ -81,6 +88,8 @@ export interface ResolvedObservabilityOptions {
   enabled: boolean;
   route: string;
   maxEvents: number;
+  /** Optional for compatibility with manually constructed resolved options. */
+  maxBufferBytes?: number;
   maxValueBytes: number;
   /** Optional for compatibility with manually constructed resolved options. */
   maxStreamClients?: number;
@@ -137,6 +146,12 @@ export function resolveObservabilityOptions(
   const route = options.route ?? envString('LAZY_OBS_ROUTE') ?? DEFAULT_OBSERVABILITY_ROUTE;
   const maxEvents =
     options.maxEvents ?? envInt('LAZY_OBS_MAX_EVENTS') ?? DEFAULT_OBSERVABILITY_MAX_EVENTS;
+  const maxBufferBytes = positiveLimit(
+    options.maxBufferBytes ??
+      envInt('LAZY_OBS_MAX_BUFFER_BYTES') ??
+      DEFAULT_OBSERVABILITY_MAX_BUFFER_BYTES,
+    'maxBufferBytes',
+  );
   const maxValueBytes =
     options.maxValueBytes ??
     envInt('LAZY_OBS_MAX_VALUE_BYTES') ??
@@ -182,6 +197,7 @@ export function resolveObservabilityOptions(
     enabled,
     route: normalizeRoute(route),
     maxEvents,
+    maxBufferBytes,
     maxValueBytes,
     maxStreamClients,
     maxStreamEventBytes,
@@ -262,6 +278,36 @@ export interface ObservabilityCounters {
   setBroadcastSkipped: number;
 }
 
+/** What `cache.stats()` returns: counts since the cache started or the last reset. */
+export interface CacheStats {
+  /** Lookups answered from a cache layer. */
+  hits: number;
+  /** Lookups no layer answered, remembered misses included. */
+  misses: number;
+  /** `hits / (hits + misses)`, in [0, 1]; 0 before the first lookup. */
+  hitRate: number;
+  /** Hits by layer: `L1` is memory, `L2` the shared layers. */
+  hitsByLevel: { L1: number; L2: number };
+  /** Lookups answered by a remembered miss (negative caching). Part of `misses`. */
+  negativeHits: number;
+  /** Loader calls that returned a value. */
+  loads: number;
+  /** Loader calls that threw. */
+  loadErrors: number;
+  /** Loader calls that ran past their hard timeout. */
+  loadTimeouts: number;
+  /** Callers that waited for a load another caller had started, instead of starting one. */
+  coalesced: number;
+  /** Stale values served because a load failed, ran late, or was refreshing. */
+  staleServed: number;
+  /** Share of answers that ran no loader: `(hits + coalesced) / (hits + coalesced + loads)`. */
+  originOffload: number;
+  sets: number;
+  deletes: number;
+  /** When counting started: the cache's start or the last reset, in ms since the epoch. */
+  since: number;
+}
+
 export interface OverviewSnapshot {
   startedAt: number;
   uptimeMs: number;
@@ -282,6 +328,14 @@ export interface OverviewSnapshot {
 export interface ConfigSnapshot {
   source: string;
   route: string;
+  /** The server and process this cache runs in. */
+  instance?: {
+    hostname?: string;
+    pid: number;
+    runtime: string;
+    platform: string;
+    rssBytes: number;
+  };
   layers: {
     l1: {
       enabled: boolean;
