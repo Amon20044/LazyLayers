@@ -1,0 +1,97 @@
+---
+title: "Caching data in Next.js"
+description: "Cache database and API reads in Next.js route handlers, server components and server actions with a multi-layer cache that works across every instance you deploy, with or without Redis."
+icon: "triangle"
+seoTitle: "Next.js caching library: a Redis-backed or Redis-free data cache for Next.js"
+seoDescription: "Cache data in Next.js on the Node.js runtime with lazy-layers-cache: one cache per process that survives hot reload, getOrSet in route handlers and server components, invalidation in server actions, and Redis or NATS to keep every instance in sync."
+faq:
+  - q: "How do I cache database queries in Next.js?"
+    a: "On the Node.js runtime, create one lazy-layers-cache instance per process (kept on globalThis so development hot reload does not create a new one each time), and wrap queries in `cache.getOrSet(key, loader)` inside route handlers, server components or server actions. After a write in a server action, call `cache.invalidate(key)`."
+  - q: "Do I need Redis to cache in a self-hosted Next.js app?"
+    a: "For one instance, no: the cache keeps data in process memory. For several instances behind a load balancer, each needs to hear about writes on the others. Redis Pub/Sub does that and also holds a shared copy; a NATS server does it without Redis."
+  - q: "Does lazy-layers-cache replace Next.js's own caching?"
+    a: "It works next to it. Next.js caches rendered output and fetch results according to its own rules. lazy-layers-cache caches the data your server code loads from databases and internal services, with explicit keys, TTLs and invalidation that every instance agrees on."
+  - q: "Does it work on the Edge runtime?"
+    a: "The main entry point needs Node.js. Keep caching routes on the Node.js runtime. For Cloudflare Workers deployments, the `lazy-layers-cache/cloudflare` entry point is Worker-safe."
+---
+
+Next.js caches pages and fetches by its own rules. Your own data, such as database rows, internal API results and permission checks, still needs a cache you control: explicit keys, explicit TTLs, and invalidation that reaches every instance when you self-host behind a load balancer. That is what lazy-layers-cache adds.
+
+**Level:** one to ten · **You need:** [Caching in Node.js](/docs/learn/nodejs-caching)
+
+## One cache per process
+
+Development hot reload re-evaluates modules, so keep the instance on `globalThis`:
+
+```ts title="lib/cache.ts"
+import 'server-only'
+import { setupCache, type ManagedLazyLayersCache } from 'lazy-layers-cache'
+
+const globalForCache = globalThis as unknown as { cache?: Promise<ManagedLazyLayersCache> }
+
+export const getCache = () =>
+  (globalForCache.cache ??= setupCache({
+    namespace: 'web',
+    // REDIS_URL set: shared between instances. Otherwise memory only.
+    redis: process.env.REDIS_URL ? { required: true } : false,
+  }))
+```
+
+## Read in a server component or route handler
+
+```tsx title="app/products/[id]/page.tsx"
+import { getCache } from '@/lib/cache'
+
+export const runtime = 'nodejs'
+
+export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const cache = await getCache()
+  const product = await cache.getOrSet(`product:${id}`, () => db.products.findById(id), { ttlMs: 60_000 })
+  if (!product) return <p>Not found</p>
+  return <h1>{product.name}</h1>
+}
+```
+
+```ts title="app/api/products/[id]/route.ts"
+import { getCache } from '@/lib/cache'
+
+export const runtime = 'nodejs'
+
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const cache = await getCache()
+  const product = await cache.getOrSet(`product:${id}`, () => db.products.findById(id))
+  return product ? Response.json(product) : new Response(null, { status: 404 })
+}
+```
+
+Concurrent renders that need the same product run one query.
+
+## Invalidate in a server action
+
+```ts title="app/products/[id]/actions.ts"
+'use server'
+import { revalidatePath } from 'next/cache'
+import { getCache } from '@/lib/cache'
+
+export async function renameProduct(id: string, name: string) {
+  await db.products.update(id, { name })
+  const cache = await getCache()
+  await cache.invalidate(`product:${id}`) // every instance drops its copy
+  revalidatePath(`/products/${id}`)       // and Next.js re-renders the page
+}
+```
+
+Invalidate your data cache first, then ask Next.js to re-render, so the new render reads fresh data.
+
+## Self-hosting several instances
+
+| Setup | What to run | Docs |
+| --- | --- | --- |
+| One instance | nothing extra | this page |
+| Several instances with Redis | Redis | [Multiple instances](/docs/setups/multi-instance) |
+| Several instances without Redis | NATS | [Redis alternative](/docs/alternatives/redis-alternative) |
+| Kubernetes | NATS or Redis | [Kubernetes](/docs/setups/kubernetes) |
+
+On serverless hosting, each function instance has its own short-lived memory; see [serverless caching](/docs/learn/serverless-caching) for what that means for hit rates.
