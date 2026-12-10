@@ -1,0 +1,94 @@
+---
+title: "Reduce Redis costs"
+description: "Six levers that cut what a Node.js service spends on Redis: answer hot reads from memory, batch the rest, load each key once, store less, cap TTLs, and know when to drop Redis entirely."
+icon: "piggy-bank"
+seoTitle: "How to reduce Redis costs in Node.js: fewer calls, less memory, smaller clusters"
+seoDescription: "Cut Redis costs for Node.js services: an in-process L1 that absorbs hot reads, Lua batching that turned 500 calls into 8, one load per key across servers, compression, TTL caps, and when to replace Redis with your servers' RAM."
+faq:
+  - q: "How can I reduce Redis costs?"
+    a: "Send Redis fewer commands and store less in it. An in-process memory layer answers repeat reads without calling Redis; batching turns many commands into one; a lease stops several servers loading the same key; compression and shorter TTLs shrink what Redis holds. Together these let a smaller Redis, or none at all, carry the same traffic."
+  - q: "Does an in-memory cache in front of Redis really save money?"
+    a: "It removes the reads it answers. If your memory layer answers most lookups, Redis only sees the misses, so its CPU, network and connection load fall with them. In a recorded lazy-layers-cache demo run, 93.9% of lookups were hits and the memory layer answered more of them than Redis (368.2K against 201.8K)."
+  - q: "What is Redis pipelining or Lua batching, and does it help?"
+    a: "Both send several commands in one round trip. lazy-layers-cache batches reads, writes and deletes issued in the same tick into one Lua script per 64 keys, so the work stays atomic per key. In its benchmark, 500 operations made 8 script calls instead of 500, 98.4% fewer."
+  - q: "Can I stop paying for Redis entirely?"
+    a: "If Redis is only your cache, and a server that restarts may start cold, yes: keep the cache in each server's memory and sync servers over NATS. If you need a shared copy that survives restarts, or one load per key across the fleet, keep Redis and use the other levers."
+---
+
+Redis bills grow along three axes: memory (how much you store), throughput (how many commands per second), and the instance size or node count you buy to carry both. Every lever below pulls one of them down. None needs you to change how your application reads data.
+
+**Level:** one to ten · **You need:** [Caching in Node.js](/docs/learn/nodejs-caching) and [Multi-level cache](/docs/learn/multi-level-cache)
+
+## 1. Answer hot reads from memory
+
+Most cache traffic is the same few keys read over and over. Every one of those reads is a Redis command, a network round trip, and CPU on both ends. A memory layer inside each Node.js process answers them instead:
+
+```ts title="src/cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+// Memory L1 in every process, Redis L2 behind it.
+export const cache = await setupCache({ namespace: 'myapp', redis: { required: true } })
+
+const product = await cache.getOrSet(`product:${id}`, () => db.products.findById(id))
+```
+
+Redis now sees only memory misses. In the recorded [dashboard demo](/docs/guides/observability), 93.9% of lookups were hits, and memory answered 368.2K of them against Redis's 201.8K.
+
+**What it cuts:** commands per second, network transfer, and the Redis CPU you size for.
+
+## 2. Batch what still reaches Redis
+
+A request that reads 50 keys makes 50 round trips unless something batches them. lazy-layers-cache collects reads, writes and deletes issued in the same tick and runs them as one Lua script per 64 keys:
+
+| | Without batching | With batching |
+| --- | ---: | ---: |
+| 500 operations in one tick | 500 calls | **8 script calls** |
+
+That is 98.4% fewer calls, and each script stays atomic per key. [Redis Lua scripts](/docs/guides/redis-lua-scripts) explains what runs.
+
+**What it cuts:** commands per second and round trips, which is often what forces a bigger instance.
+
+## 3. Load each key once, fleet-wide
+
+When a hot key expires, every server that misses it reads Redis, finds nothing, and queries the database, then writes the same value back. With 20 servers, that is 20 reads, 20 loads and 20 writes for one value. A per-key lease in Redis lets one server load it while the others wait and are woken when it lands:
+
+- Redis: one write instead of 20.
+- Database: one query instead of 20.
+
+This is on by default with a Redis L2. [Stampede protection](/docs/guides/stampede-protection) has the details.
+
+## 4. Store less
+
+Redis memory is usually the line item that grows fastest.
+
+- **Compact encoding.** Values are stored as MessagePack, which is smaller than JSON for most data.
+- **Compression by size.** Large values are compressed (LZ4, Zstandard, Snappy or gzip), only when it saves enough to be worth it.
+- **Do not store what nobody re-reads.** With `promote: 'adaptive'` on a farther layer, a value is copied into a costly layer only once it has been read twice, so one-off reads do not fill it.
+
+## 5. Cap how long Redis keeps things
+
+A long TTL is cheap to write and expensive to keep. Set `maxTtl` on the Redis layer so nothing lives there longer than it is useful, while memory keeps its own shorter TTL. Add `ttlJitter: 0.1` so keys written together do not all expire, and reload, in the same second.
+
+## 6. Know when Redis is optional
+
+Look at the hit rate by layer in `cache.stats()`. If memory answers nearly everything and Redis mostly relays invalidations between servers, Redis has become a message bus you pay cache prices for. A NATS server can carry those messages instead:
+
+```ts title="src/cache.ts"
+export const cache = new LazyLayersCache({ l2: false, eventBus: natsBus, source: process.env.INSTANCE_ID })
+```
+
+[Redis alternative](/docs/alternatives/redis-alternative) lists exactly what you give up, so you can decide with numbers rather than hope.
+
+## Measure before and after
+
+<Steps>
+<Step title="Baseline">
+Record Redis commands per second (`INFO stats`, `instantaneous_ops_per_sec`) and used memory (`INFO memory`).
+</Step>
+<Step title="Add the memory layer">
+Deploy with `setupCache` and watch `cache.stats().hitsByLevel`. Redis ops should fall by roughly the memory layer's share of hits.
+</Step>
+<Step title="Right-size">
+Once traffic settles, move to a smaller instance or fewer nodes, and keep an eye on the miss rate after deploys.
+</Step>
+</Steps>

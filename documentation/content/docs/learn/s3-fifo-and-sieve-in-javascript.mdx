@@ -1,0 +1,86 @@
+---
+title: "S3-FIFO and SIEVE in JavaScript"
+description: "How lazy-layers-cache implements S3-FIFO and SIEVE in Node.js with typed arrays and no allocation per hit, how to choose and tune each, and what they did on measured traces."
+icon: "filter"
+seoTitle: "S3-FIFO and SIEVE cache in JavaScript and Node.js: implementation and benchmarks"
+seoDescription: "An S3-FIFO and SIEVE cache implementation for Node.js and TypeScript: typed-array queues, a ring-buffer ghost queue, O(1) operations, tuning options, and measured miss ratios against LRU (56.4% and 57.0% against 61.3% on average)."
+faq:
+  - q: "Is there an S3-FIFO implementation for Node.js?"
+    a: "Yes. lazy-layers-cache uses S3-FIFO as its default eviction policy. Use it through `memory({ policy: 's3fifo' })`, or tune it with `s3fifoPolicy({ smallFraction, promoteAfterHits })`. Its queues live in typed arrays, and its ghost queue is a ring with an open-addressing table, so every operation is O(1)."
+  - q: "Is there a SIEVE cache for JavaScript?"
+    a: "Yes. lazy-layers-cache ships SIEVE as `policy: 'sieve'`, and `sievePolicy({ maxVisits })` for a variant that counts up to several visits per key. A hit sets one value in a typed array and moves nothing, which makes it the cheapest policy to run on a hit."
+  - q: "Is S3-FIFO better than LRU?"
+    a: "On most skewed traffic, yes. On the synthetic traces in BENCHMARKS.md, S3-FIFO's mean miss ratio was 56.4% against 61.3% for LRU, up to 14.2 points better. LRU won when a popular set was replaced wholesale and still fit in the cache, by up to 4.5 points."
+  - q: "Should I use S3-FIFO or SIEVE?"
+    a: "S3-FIFO is the safer default: the lowest average miss ratio and the smallest worst case against LRU. SIEVE spends less CPU per request and was best on some highly skewed rows, but its worst case against LRU was larger (9.9 points). Measure on your own keys if the difference matters."
+---
+
+S3-FIFO and SIEVE are the two most talked-about cache eviction algorithms of recent years, and both beat LRU on most real traffic. They are also easy to implement badly in JavaScript, where a linked list of objects per entry costs memory and garbage collection. This page shows how lazy-layers-cache implements both, how to use them, and what they did on measured traces.
+
+**Level:** one to ten · **You need:** [Cache eviction policies](/docs/learn/cache-eviction-policies), which explains both algorithms from first principles.
+
+## Use them
+
+```ts title="src/cache.ts"
+import { createCache, memory, s3fifoPolicy, sievePolicy } from 'lazy-layers-cache'
+
+const cache = createCache({
+  layers: [
+    memory({ maxEntries: 50_000, policy: 's3fifo' }), // the default
+    // memory({ maxEntries: 50_000, policy: 'sieve' }),
+    // memory({ maxEntries: 50_000, policy: s3fifoPolicy({ smallFraction: 0.1, promoteAfterHits: 1 }) }),
+    // memory({ maxEntries: 50_000, policy: sievePolicy({ maxVisits: 3 }) }),
+  ],
+})
+```
+
+`lru`, `lfu` and `fifo` are built in too, and `defineEvictionPolicy` lets you write your own. Each memory layer picks its own.
+
+## How they are built
+
+The store hands every policy **slot numbers**, small integers it assigns to entries and reuses, never keys or values. That lets a policy keep all its state in typed arrays:
+
+| Piece | S3-FIFO | SIEVE |
+| --- | --- | --- |
+| Order of entries | two FIFO queues (small and main) sharing one pair of `Uint32Array` link arrays | one queue in insertion order |
+| Per-entry state | a 2-bit frequency counter and a queue tag in `Uint8Array`s | a visited bit (or a visit count up to `maxVisits`) in a `Uint8Array` |
+| On a hit | increment a counter, capped at 3. Nothing moves | set the bit. Nothing moves |
+| On eviction | pop from the small queue: promote keys hit while there, evict the rest and remember their hash in the ghost queue | walk a hand from the oldest entry, clearing bits, and evict the first unvisited entry |
+| Memory of evicted keys | a ghost queue: a ring buffer plus an open-addressing table of 32-bit hashes | none |
+| Cost per operation | O(1) | O(1) amortised |
+
+Because a hit never moves an entry, neither policy needs to reorder a list on every read, which is what makes LRU's bookkeeping heavier on hot paths. And because nothing is an object per entry, the policies add little to garbage collection however many keys you hold.
+
+### The ghost queue
+
+S3-FIFO's edge comes from remembering keys it recently evicted from probation. When one of them comes back, it skips probation and goes straight to the main queue. lazy-layers-cache keeps those as 32-bit key hashes in a fixed ring with an open-addressing table, so the ghost costs a few bytes per remembered key and no allocation. A hash collision only means a key is occasionally promoted early, which is harmless.
+
+## Measured
+
+`benchmarks/policies.mjs`: 400,000 requests per trace over 20,000 keys, across Zipf, uniform, scan, one-hit-wonder, loop and shifting-hot-set workloads at five cache sizes. Miss ratio, lower is better.
+
+| Policy | Mean miss ratio | Mean distance from the best policy | Worst against LRU | Best against LRU |
+| --- | ---: | ---: | ---: | ---: |
+| `s3fifo` | **56.39%** | **0.31 points** | **+4.45 points** | −14.18 points |
+| `sieve` | 56.96% | 0.88 points | +9.88 points | −13.59 points |
+| `lru` | 61.31% | 5.23 points | — | — |
+| `fifo` | 63.56% | 7.48 points | +5.77 points | −0.03 points |
+
+Bookkeeping CPU per request at 10% cache size, from the same run, in nanoseconds: on Zipf α = 1.0, SIEVE 53, LRU 64, S3-FIFO 103. S3-FIFO spends a little more on a miss (hashing the key and checking the ghost), and every miss it avoids saves a database call that costs far more.
+
+On Zipf α = 1.0 traffic through the whole store, the hit ratio was 78.01% with SIEVE against 73.59% for lru-cache and 76.64% for quick-lru. The full tables, including the offline optimum for each trace, are in [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md).
+
+## Which to choose
+
+| Your traffic | Policy |
+| --- | --- |
+| Anything, when unsure | `s3fifo` (default) |
+| Highly skewed, CPU-sensitive | `sieve` |
+| Skewed with long scans mixed in | `sievePolicy({ maxVisits: 3 })` |
+| A stable popular set: catalogues, configuration | `lfu` |
+| A popular set replaced wholesale that fits in the cache | `lru` |
+
+## Sources
+
+- S3-FIFO: Yang et al., *FIFO queues are all you need for cache eviction*, SOSP 2023.
+- SIEVE: Zhang et al., *SIEVE is Simpler than LRU*, NSDI 2024.
