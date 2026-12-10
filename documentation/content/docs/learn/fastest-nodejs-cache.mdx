@@ -1,0 +1,102 @@
+---
+title: "The fastest cache for Node.js"
+description: "Which Node.js cache is fastest depends on what you measure: a bare map read, a read-through hit, a stampede, or hit ratio. Every answer, measured, with the method."
+icon: "gauge"
+seoTitle: "What is the fastest cache for Node.js? Benchmarks for 2026"
+seoDescription: "The fastest Node.js and TypeScript caches, measured: bare reads (Map 53 ns, @isaacs/ttlcache 58 ns), read-through hits (lazy-layers-cache 180 ns, layered-loader 220 ns, bentocache 1,120 ns, cache-manager 9,337 ns, cacheable 9,470 ns), stampedes and hit ratio."
+faq:
+  - q: "What is the fastest caching library for Node.js?"
+    a: "For read-through caching with getOrSet, lazy-layers-cache in reference mode had the fastest warm hit of the libraries measured in BENCHMARKS.md: 180 ns, against 220 ns for layered-loader, 658 ns for async-cache-dedupe, 821 ns for cachified, 1,120 ns for bentocache, 9,337 ns for cache-manager and 9,470 ns for cacheable. For a bare in-memory map with no loading, a plain Map and @isaacs/ttlcache read fastest."
+  - q: "What is the fastest in-memory cache in JavaScript?"
+    a: "A plain Map, at 53.4 ns per read in BENCHMARKS.md, but it never evicts. Among bounded caches, @isaacs/ttlcache read in 58.2 ns, lazy-layers-cache's memory store in reference mode in 79.2 ns, mnemonist in 80.5 ns and lru-cache in 94.6 ns. quick-lru and lru-cache were fastest to insert into a full cache."
+  - q: "Is a 180 ns cache hit realistic in production?"
+    a: "It is a measured median for an in-process hit on an Apple M5 with Node 24, in reference mode, where the cache returns the stored object without copying. Server CPUs, larger values and encoded mode, the default that returns a private copy, cost more: encoded mode measured 1,504 to 1,610 ns. Either is far below a network round trip to Redis."
+  - q: "Does cache speed matter if my database query takes 10 ms?"
+    a: "On a miss, no: the query dominates. On hits it adds up when a request reads many keys, or when a service handles a lot of traffic: at 9 µs per hit, 100,000 hits a second spend about 0.9 CPU-seconds per second in the cache; at 180 ns, about 0.02. Hit ratio usually matters more than hit speed, because every extra hit saves a full query."
+---
+
+"Fastest cache" has four different answers, because there are four different things to be fast at. A library that wins one can lose another. Here is each, measured.
+
+**Level:** zero to one · All numbers from [BENCHMARKS.md](https://github.com/Amon20044/LazyLayers/blob/main/BENCHMARKS.md): Apple M5, Node 24.21, each library at a pinned version configured as its documentation shows, median of 5 runs in fresh processes, measured 2026-11-12 on lazy-layers-cache 8.0.0.
+
+## 1. A read-through hit
+
+The value is in memory and you call `getOrSet(key, loader)` (or the library's equivalent). This is what most services do on every request. 10,000 resident keys, 500,000 awaited calls:
+
+| Library | ns per hit |
+| --- | ---: |
+| **lazy-layers-cache**, reference mode | **180** |
+| layered-loader | 220 |
+| async-cache-dedupe | 658 |
+| @epic-web/cachified | 821 |
+| bentocache, `serialize: false` | 1,120 |
+| **lazy-layers-cache**, encoded mode (default) | 1,504 |
+| bentocache, default | 2,429 |
+| cache-manager | 9,337 |
+| cacheable | 9,470 |
+
+Why the spread: libraries built on an async storage interface ([Keyv](/docs/alternatives/keyv)) await several steps per hit even when the value is in memory. lazy-layers-cache reads its first memory layer synchronously and returns.
+
+## 2. A bare map read
+
+No loader, no TTL logic: just `get` on a bounded in-memory map. 100,000 entries, 2,000,000 reads:
+
+| Library | ns per read |
+| --- | ---: |
+| `Map` (no eviction: the ceiling) | 53.4 |
+| @isaacs/ttlcache | 58.2 |
+| **lazy-layers-cache** memory store, reference | 79.2 |
+| mnemonist | 80.5 |
+| lru-cache | 94.6 |
+| quick-lru | 99.0 |
+
+All of these are fast enough never to be your bottleneck. For **inserts** into a full cache, quick-lru (182 ns) and lru-cache (211 ns) beat lazy-layers-cache (570 to 593 ns), which measures each value and charges a memory budget.
+
+## 3. A stampede
+
+10,000 concurrent callers ask for one cold key whose loader takes 20 ms, so 20 ms is the floor. Every library called the loader once; what differs is how long the herd waited:
+
+| Library | ms |
+| --- | ---: |
+| async-cache-dedupe | 25.1 |
+| layered-loader | 25.6 |
+| **lazy-layers-cache** | 30.2 |
+| cache-manager | 35.6 |
+| cachified | 45.1 |
+| bentocache | 89.8 |
+| cacheable | 99.9 |
+
+This is one process. Across servers, only lazy-layers-cache in this set takes a lease so one server loads the key for the whole fleet.
+
+## 4. Hit ratio: the speed that matters most
+
+A hit saves a database query that takes milliseconds; a faster hit saves nanoseconds. So the cache that keeps the right keys is usually the "fastest" in practice. Zipf α = 1.0 over 100,000 keys, room for 10%:
+
+| Cache | Hit ratio |
+| --- | ---: |
+| **lazy-layers-cache**, SIEVE | **78.01%** |
+| quick-lru | 76.64% |
+| lru-cache | 73.59% |
+| @isaacs/ttlcache | 70.01% |
+
+[S3-FIFO and SIEVE in JavaScript](/docs/learn/s3-fifo-and-sieve-in-javascript) explains why the newer policies keep more.
+
+## What this means for your service
+
+| If you need | The fastest choice |
+| --- | --- |
+| A bounded map, nothing else | @isaacs/ttlcache, lru-cache or quick-lru |
+| Read-through with the lowest per-hit cost | lazy-layers-cache in reference mode |
+| Read-through where callers may modify returned values | lazy-layers-cache encoded mode, or bentocache with serialization |
+| The fewest database calls for your memory | lazy-layers-cache with S3-FIFO or SIEVE |
+| No network hop at all on hits, across many servers | lazy-layers-cache with an [in-process cluster](/docs/learn/self-hosted-cache-cluster) |
+
+## Reproduce it
+
+```bash
+git clone https://github.com/Amon20044/LazyLayers && cd LazyLayers
+npm ci && npm run build
+cd benchmarks/competitors && npm ci && npm run bench   # every library, every scenario, fresh processes
+```
+
+If a number does not reproduce on your hardware, open a [benchmark dispute](https://github.com/Amon20044/LazyLayers/issues/new?template=benchmark_dispute.yml). Results differ by machine; the ranking is what to compare.

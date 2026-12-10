@@ -1,0 +1,77 @@
+---
+title: "Caching in Hono"
+description: "Cache Hono route data on Node.js and on Cloudflare Workers with the same getOrSet call: memory in front of Redis on Node, memory in front of Workers KV at the edge."
+icon: "flame"
+seoTitle: "Hono caching library: cache API responses on Node.js and Cloudflare Workers"
+seoDescription: "Add caching to a Hono app on Node.js or Cloudflare Workers with lazy-layers-cache: getOrSet in a route, invalidation after writes, Redis or Workers KV as the shared layer, and stampede protection."
+faq:
+  - q: "How do I cache responses in Hono?"
+    a: "Cache the data, not the response: wrap the database or upstream call in `cache.getOrSet(key, loader)` inside the route, and return `c.json(value)`. Create the cache once at module level on Node.js; on Cloudflare Workers, create it per request from the KV binding and share a module-level memory store between requests."
+  - q: "Does lazy-layers-cache work with Hono on Cloudflare Workers?"
+    a: "Yes. Import from `lazy-layers-cache/cloudflare`, a Worker-safe entry point. `CloudflareWorkerCache` reads through an in-isolate memory store and Workers KV, and `invalidateByPattern` works on KV keys."
+---
+
+Hono runs on Node.js, Bun, Deno and Cloudflare Workers. lazy-layers-cache supports two of those officially: Node.js 22+ through the main entry point, and Workers through `lazy-layers-cache/cloudflare`. The route code looks the same on both.
+
+**Level:** one to ten · **You need:** [Caching in Node.js](/docs/learn/nodejs-caching)
+
+## On Node.js
+
+Create the cache once and import it in your routes:
+
+```ts title="src/cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+// REDIS_URL set: memory in this process, Redis shared between instances.
+export const cache = await setupCache({ namespace: 'api', redis: { required: true } })
+```
+
+```ts title="src/app.ts"
+import { Hono } from 'hono'
+import { cache } from './cache'
+
+const app = new Hono()
+
+app.get('/users/:id', async (c) => {
+  const id = c.req.param('id')
+  const user = await cache.getOrSet(`user:${id}`, () => db.users.findById(id), { ttlMs: 60_000 })
+  return user === undefined ? c.notFound() : c.json(user)
+})
+
+app.patch('/users/:id', async (c) => {
+  const id = c.req.param('id')
+  await db.users.update(id, await c.req.json())
+  await cache.invalidate(`user:${id}`) // every instance drops its copy
+  return c.body(null, 204)
+})
+```
+
+Concurrent requests for a missing user run one query; with Redis, one instance loads it for all of them.
+
+## On Cloudflare Workers
+
+Bindings exist only inside a request, so build the cache per request from the KV binding, and keep the memory store at module level so warm isolates reuse it:
+
+```ts title="src/worker.ts"
+import { Hono } from 'hono'
+import { CloudflareWorkerCache, CloudflareWorkerMemoryStore, type CloudflareKVNamespace } from 'lazy-layers-cache/cloudflare'
+
+type Bindings = { CACHE: CloudflareKVNamespace }
+const app = new Hono<{ Bindings: Bindings }>()
+const l1 = new CloudflareWorkerMemoryStore<User>(1_000) // this isolate only
+
+app.get('/users/:id', async (c) => {
+  const cache = new CloudflareWorkerCache<User>(c.env.CACHE, { prefix: 'api:', ttlMs: 5 * 60_000, l1, l1TtlMs: 10_000 })
+  const id = c.req.param('id')
+  const user = await cache.getOrSet(`user:${id}`, () => loadUser(id))
+  return user === undefined ? c.notFound() : c.json(user)
+})
+
+export default app
+```
+
+The full example, with a Queue that retries invalidations, is in [`examples/cloudflare-kv-hono`](https://github.com/Amon20044/LazyLayers/tree/main/examples/cloudflare-kv-hono). [Cloudflare KV setup](/docs/setups/cloudflare-kv) covers KV's consistency and limits, and [Cloudflare Workers caching](/docs/learn/cloudflare-workers-caching) the design.
+
+## Bun and Deno
+
+They are not in the supported matrix. The Node.js entry point uses Node APIs; test it on your runtime before relying on it.

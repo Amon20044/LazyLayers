@@ -1,0 +1,111 @@
+---
+title: "Kubernetes"
+description: "A distributed in-memory cache across Node.js pods: each pod caches in its own memory, sized from its container limit, and NATS or Redis keeps every pod in agreement."
+icon: "boxes"
+seoTitle: "Kubernetes distributed cache for Node.js pods, with or without Redis"
+seoDescription: "Run a distributed in-memory cache across Kubernetes pods with lazy-layers-cache: an in-process cache in every Node.js pod, sized from the container memory limit, synced over NATS or Redis, with Prometheus metrics and graceful shutdown."
+faq:
+  - q: "How do I share a cache between Kubernetes pods?"
+    a: "Either every pod reads a shared store such as Redis, or every pod keeps its own in-memory cache and an event bus tells the others when a key changes. lazy-layers-cache supports both, and the combination: an in-process cache in every pod, NATS or Redis Pub/Sub for sync, and optionally Redis as a shared copy."
+  - q: "Does lazy-layers-cache respect the container memory limit?"
+    a: "Yes. Its memory budget reads the cgroup limit, so percentages such as the default 20% are of the container's memory, not the node's. It also watches RSS, the V8 heap and Linux pressure stall information, and evicts its own entries before the pod nears its limit and is OOM-killed."
+  - q: "Do I need Redis in Kubernetes for caching?"
+    a: "No. A NATS deployment is enough to keep every pod's memory in sync. Add Redis when a pod must start warm after a rollout, when one pod should load a missing key for all of them, or when the hot data is larger than one pod's memory."
+  - q: "How do I see cache metrics from every pod?"
+    a: "Turn on observability with `prometheus: { enabled: true, public: true }`, and scrape `/__lazylayers/metrics` on each pod with your Prometheus pod monitor. Metrics carry the `lazycache` prefix. The dashboard stays behind its token; reach a single pod with `kubectl port-forward`."
+---
+
+In Kubernetes, every pod is a separate process with its own memory. lazy-layers-cache makes each pod a cache node: reads are answered from the pod's own RAM, and an event bus keeps the pods in agreement after a write. It is a distributed in-memory cache that ships inside your app's container, with no StatefulSet of cache servers to run.
+
+## Pick a shape
+
+| Shape | Runs beside your pods | Cold pod after a rollout | One load per key for all pods |
+| --- | --- | --- | --- |
+| Memory per pod, synced over NATS | a NATS deployment | starts empty, warms from the database | no, one per pod |
+| Memory per pod plus Redis | Redis (and its Pub/Sub for sync) | starts warm from Redis | yes, a Redis lease |
+
+## Memory per pod, synced over NATS
+
+```ts title="src/cache.ts"
+import { LazyLayersCache, NatsEventBus } from 'lazy-layers-cache'
+
+const bus = new NatsEventBus({
+  mode: 'core',
+  connectionOptions: { servers: process.env.NATS_URL, name: process.env.POD_NAME },
+  subject: 'myapp.cache',
+})
+await bus.connect()
+
+export const cache = new LazyLayersCache({
+  l2: false,
+  eventBus: bus,
+  source: process.env.POD_NAME!, // unique per pod: how a pod ignores its own messages
+  broadcastSetMaxBytes: 32 * 1024,
+  ttlMs: 60_000,
+  levels: { L1: { maxMemory: '25%' } }, // of the container limit, not the node
+  observability: { enabled: true, server: false, maxEvents: 0, prometheus: { enabled: true, public: true } },
+})
+```
+
+Pass the pod name in with the downward API, and give the container a memory limit so the cache can size itself:
+
+```yaml title="deployment.yaml"
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: api
+          image: ghcr.io/acme/api:1.4.0
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: NATS_URL
+              value: nats://nats.default.svc:4222
+          resources:
+            requests: { memory: 512Mi }
+            limits: { memory: 512Mi }
+```
+
+## Memory per pod plus Redis
+
+```ts title="src/cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+// REDIS_URL set: memory in every pod, Redis as the shared copy and the sync channel.
+export const cache = await setupCache({ namespace: 'myapp', redis: { required: true } })
+```
+
+With Redis, a new pod reads values other pods already loaded, a cold key is loaded once for every pod, and a pod that was disconnected checks its copies against Redis before it answers from memory again. See [multiple instances](/docs/setups/multi-instance).
+
+## Memory inside a container
+
+- **Percentages are of the container.** The memory budget reads the cgroup limit, so `maxMemory: '25%'` of a 512 MiB pod is 128 MiB. Without a limit it falls back to the node's memory, which is rarely what you want, so always set one.
+- **It backs off before an OOM kill.** The cache watches RSS, the V8 heap and Linux pressure stall information, and evicts its own entries first when the pod runs short.
+- **Leave room for the heap.** Node's default heap limit may be smaller than the container. Set `--max-old-space-size` to about 75% of the limit, and the cache's share below that.
+
+## Rollouts and shutdown
+
+Close the cache when Kubernetes sends SIGTERM, so in-flight loads finish and the bus connection closes cleanly:
+
+```ts title="src/server.ts"
+process.on('SIGTERM', async () => {
+  server.close()
+  await cache.close()
+  process.exit(0)
+})
+```
+
+During a rolling update, old and new pods share the bus. Keep the cache's wire format compatible across the versions you run side by side; the [changelog](https://github.com/Amon20044/LazyLayers/blob/main/CHANGELOG.md) says when it changes.
+
+## Metrics and the dashboard
+
+- **Prometheus:** scrape `/__lazylayers/metrics` on each pod's port with your PodMonitor or scrape annotations. `public: true` lets scrapes through without the dashboard token.
+- **Dashboard:** keep it off the network. `kubectl port-forward pod/api-7c9d 7077:7077`, then open `http://127.0.0.1:7077/__lazylayers` with the token.
+- **Logs:** `cache.stats({ reset: true })` once a minute gives each pod's hit rate as one log line, ready for Loki or CloudWatch.
+
+## Where to next
+
+- [Your own servers](/docs/setups/self-hosted): the same design on EC2 and VMs.
+- [NATS Core](/docs/guides/buses/nats-core) and [NATS JetStream](/docs/guides/buses/nats-jetstream): which bus delivers what.
+- [Build a self-hosted cache cluster](/docs/learn/self-hosted-cache-cluster): the design, step by step.

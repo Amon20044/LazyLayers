@@ -1,6 +1,6 @@
 # Changelog
 
-## 9.2.0 (unreleased)
+## 9.2.0 (2026-12-10)
 
 No wire-format changes: 9.x servers can share Redis and an event bus.
 
@@ -25,6 +25,11 @@ No wire-format changes: 9.x servers can share Redis and an event bus.
 - `scripts/demo-dashboard.mjs` runs a cache under simulated traffic with the dashboard on.
 - Docs: [Your own servers](https://layerscache.com/docs/setups/self-hosted) (EC2, VMs and bare
   metal, with or without Redis) and [Moving from cacheable](https://layerscache.com/docs/guides/from-cacheable).
+- Docs: [Alternatives](https://layerscache.com/docs/alternatives) (Redis, cache servers, cacheable,
+  cache-manager, bentocache, Keyv, lru-cache and node-cache), a
+  [self-hosted cache cluster](https://layerscache.com/docs/learn/self-hosted-cache-cluster),
+  [Kubernetes](https://layerscache.com/docs/setups/kubernetes), and lessons on the fastest Node.js
+  cache, Redis costs, S3-FIFO and SIEVE, cache avalanche and penetration, Next.js, Fastify and Hono.
 
 ### Fixed
 

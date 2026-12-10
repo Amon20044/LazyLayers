@@ -1,0 +1,81 @@
+---
+title: "Caching in Fastify"
+description: "Add a multi-layer cache to a Fastify app as a plugin: decorate the instance, read through in routes, invalidate after writes, and close cleanly with the server."
+icon: "zap"
+seoTitle: "Fastify caching library: a multi-layer cache plugin for Fastify"
+seoDescription: "Cache data in Fastify with lazy-layers-cache: a plugin that decorates the instance, getOrSet in route handlers, invalidation after writes, Redis or NATS for several instances, and an onClose hook for clean shutdown."
+faq:
+  - q: "What is the best way to cache in Fastify?"
+    a: "Register the cache once as a plugin that decorates the Fastify instance, call `fastify.cache.getOrSet(key, loader)` in route handlers, and close it in an onClose hook. Cache the data a handler loads rather than the HTTP response, so different routes and formats share one cached value."
+  - q: "Does caching help Fastify performance?"
+    a: "Fastify's own overhead is small, so the database or upstream calls usually dominate response time. A memory hit in lazy-layers-cache costs nanoseconds to about a microsecond, so routes that read cached data return close to Fastify's own speed."
+---
+
+Fastify is built for low overhead, so a cache in front of it should not add any. lazy-layers-cache answers hits from process memory without a network call, which keeps cached routes close to Fastify's own speed.
+
+**Level:** one to ten · **You need:** [Caching in Node.js](/docs/learn/nodejs-caching)
+
+## A cache plugin
+
+```ts title="src/plugins/cache.ts"
+import fp from 'fastify-plugin'
+import { setupCache, type ManagedLazyLayersCache } from 'lazy-layers-cache'
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    cache: ManagedLazyLayersCache
+  }
+}
+
+export default fp(async (fastify) => {
+  // REDIS_URL set: memory per instance, Redis shared. Without it: memory only.
+  const cache = await setupCache({ namespace: 'api', redis: process.env.REDIS_URL ? { required: true } : false })
+  fastify.decorate('cache', cache)
+  fastify.addHook('onClose', async () => {
+    await cache.close()
+  })
+})
+```
+
+## Read through in routes
+
+```ts title="src/routes/products.ts"
+import type { FastifyPluginAsync } from 'fastify'
+
+const routes: FastifyPluginAsync = async (fastify) => {
+  fastify.get<{ Params: { id: string } }>('/products/:id', async (request, reply) => {
+    const { id } = request.params
+    const product = await fastify.cache.getOrSet(`product:${id}`, () => db.products.findById(id), {
+      ttlMs: 5 * 60_000,
+      tags: ['catalogue'],
+    })
+    if (product === undefined) return reply.code(404).send()
+    return product
+  })
+
+  fastify.put<{ Params: { id: string } }>('/products/:id', async (request) => {
+    await db.products.update(request.params.id, request.body)
+    await fastify.cache.invalidate(`product:${request.params.id}`)
+    return { ok: true }
+  })
+
+  // A price import changed everything:
+  fastify.post('/admin/catalogue/refresh', async () => {
+    await fastify.cache.invalidateTags(['catalogue'])
+    return { ok: true }
+  })
+}
+
+export default routes
+```
+
+## Several instances
+
+Run more than one Fastify process and they each keep their own memory. Choose how they agree:
+
+- **Redis available:** the plugin above, with `REDIS_URL` set. Redis Pub/Sub carries invalidations and holds the shared copy.
+- **No Redis:** pass a NATS bus and `l2: false`. See [Redis alternative](/docs/alternatives/redis-alternative).
+
+## Hit rate per route
+
+Read `fastify.cache.stats()` in a periodic job, or enable Prometheus with `observability: { enabled: true, prometheus: true }` and scrape `/__lazylayers/metrics`. [Observe the cache](/docs/guides/observability) has every option.
