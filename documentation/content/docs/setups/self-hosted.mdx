@@ -1,0 +1,166 @@
+---
+title: "Your own servers: EC2, VMs and bare metal"
+description: "Use the RAM of the servers you already run as the cache, keep a fleet in sync with or without Redis, and watch it live on each server."
+icon: "server"
+seoTitle: "Distributed in-memory cache on EC2, VMs and bare metal for Node.js"
+seoDescription: "Turn the memory of your own EC2 instances, VMs or bare-metal servers into a distributed cache for Node.js: in-process L1 on every server, sync over NATS or Redis, optional Redis L2, and a live dashboard per server."
+faq:
+  - q: "Can I use my own servers' memory as a distributed cache instead of ElastiCache or Redis?"
+    a: "Yes. lazy-layers-cache keeps an in-process memory cache (L1) on every server and sends each write and delete to the other servers over an event bus such as NATS or Redis Pub/Sub. With `l2: false` there is no shared store at all: every server answers from its own RAM, and a write on one server updates or removes the copy on the others. Add a Redis L2 when the cache must survive a restart or hold more than one server's memory."
+  - q: "Do I need Redis to run a cache across several EC2 instances?"
+    a: "No. Each instance needs a way to hear about writes on the others, and a NATS server is enough for that. Redis is needed only for a shared copy that survives restarts and deploys, or for one load per key across the whole fleet (the Redis lease)."
+  - q: "How much memory should the cache use on an EC2 instance?"
+    a: "Set `maxMemory` (or `maxEntries`) on the memory layer to a fraction of the heap, not of the instance. A common start is 10 to 25% of the Node.js heap limit. The cache also watches the process memory and sheds its own entries under pressure, so a spike evicts cached values before it pushes the process out of memory."
+  - q: "How do I open the cache dashboard on an EC2 instance?"
+    a: "The dashboard binds to 127.0.0.1 by default, so it is never public by accident. Reach it with an SSH tunnel (`ssh -L 7077:127.0.0.1:7077 ec2-user@host`), or mount `cache.getObservabilityHandler()` on a route your own admin login protects. Bind it to 0.0.0.0 only with a token set and a security group that admits only your IP."
+  - q: "How do I get the hit rate of each server?"
+    a: "Call `cache.stats()`. It returns hits, misses, `hitRate` per lookup, hits by layer, loads and coalesced callers for that process. Pass `{ reset: true }` once a minute to get a per-minute hit rate you can log or ship to CloudWatch."
+---
+
+lazy-layers-cache turns the memory of servers you already run, such as EC2 instances, virtual machines or bare metal, into a cache for Node.js. Every server keeps its own in-process cache (L1), so a repeat read is answered from that server's RAM in well under a microsecond. An event bus (NATS or Redis Pub/Sub) carries every write and delete to the other servers, so the fleet stays in agreement. Redis as a shared second layer (L2) is optional.
+
+## Pick a shape
+
+| Servers | What you run besides your app | What each server holds | When it fits |
+| --- | --- | --- | --- |
+| One | nothing | its own memory cache | one process, or copies that may differ for a TTL |
+| Several, no Redis | one NATS server | its own memory cache, kept in sync | a fleet that should agree, data that is cheap to load again after a restart |
+| Several, with Redis | Redis (and optionally NATS) | memory cache plus the shared Redis copy | a warm cache after deploys, one load per key for the whole fleet, a working set bigger than one server |
+
+The code is the same cache in all three; only the options change.
+
+## One server: memory only
+
+```ts title="src/cache.ts"
+import { createCache, memory } from 'lazy-layers-cache'
+
+export const cache = createCache({
+  layers: [memory({ maxMemory: '256MB', policy: 's3fifo' })],
+  ttlMs: 60_000,
+})
+
+const user = await cache.getOrSet(`user:${id}`, () => db.users.findById(id))
+```
+
+Concurrent misses for one key share one database call, and the byte limit keeps the cache inside the heap you give it.
+
+## Several servers, no Redis: memory kept in sync over NATS
+
+Every server answers from its own memory. A write on one server reaches the others through NATS: small values are sent along (`broadcastSetMaxBytes`), larger ones remove the old copy so the next read loads the new one.
+
+```ts title="src/cache.ts"
+import { LazyLayersCache, NatsEventBus, MemoryStore } from 'lazy-layers-cache'
+
+const bus = new NatsEventBus({
+  mode: 'core',
+  connectionOptions: { servers: process.env.NATS_URL, name: process.env.INSTANCE_ID },
+  subject: 'myapp.cache',
+})
+await bus.connect()
+
+export const cache = new LazyLayersCache({
+  l2: false,
+  eventBus: bus,
+  // Unique per process: it is how a server ignores its own messages.
+  source: process.env.INSTANCE_ID ?? `srv-${process.pid}`,
+  broadcastSetMaxBytes: 32 * 1024,
+  ttlMs: 60_000,
+  levels: { L1: { maxEntries: 50_000 } },
+})
+```
+
+<Warning>
+  NATS Core delivers each message at most once. A server that is restarting or cut off when a write happens keeps its old copy until the TTL ends. Keep `ttlMs` as short as your reads can tolerate, or add Redis as L2 for a copy every server can check.
+</Warning>
+
+## Several servers with Redis: memory plus a shared copy
+
+```ts title="src/cache.ts"
+import { setupCache } from 'lazy-layers-cache'
+
+// REDIS_URL set: memory L1 on every server, Redis L2 and Redis Pub/Sub for sync.
+export const cache = await setupCache({ namespace: 'myapp', redis: { required: true } })
+```
+
+With Redis, a missing key is loaded once for the whole fleet (a lease in Redis), a restarted server starts warm, and a server that missed messages while disconnected stops answering from memory until it has checked its copies against Redis. The [multi-instance setup](/docs/setups/multi-instance) covers it in full.
+
+## Size the memory layer
+
+- Limit by bytes (`maxMemory`), not only by entries: one large value can be as big as a thousand small ones.
+- Start at 10 to 25% of the Node.js heap limit (`--max-old-space-size`), not of the instance's RAM. Several Node processes on one instance each hold their own cache.
+- The cache reads the process and cgroup memory and evicts its own entries first under pressure, so a spike costs cached values rather than the process.
+- [Load testing](/docs/guides/load-testing) lists measured throughput for t3.medium, m7g.large and c7i.2xlarge instances.
+
+## See every server live
+
+Each server runs its own dashboard: hit rate per lookup, a live view of which layer answered each request, loader latency, memory use and the live event feed. The header names the host and process, so you always know which server you are looking at. The page shows only the layers that server has: with `l2: false` there is no Redis panel.
+
+![The lazy-layers-cache dashboard](/images/dashboard/dashboard-hero.webp)
+
+```ts title="src/cache.ts"
+export const cache = new LazyLayersCache({
+  // ...
+  observability: {
+    enabled: true,
+    auth: { token: process.env.CACHE_DASH_TOKEN },
+    server: { host: '127.0.0.1', port: 7077 },
+  },
+})
+```
+
+Then reach it in one of three ways, safest first.
+
+<Steps>
+<Step title="An SSH tunnel">
+Nothing is exposed. Open the tunnel and browse to your own machine:
+
+```bash
+ssh -L 7077:127.0.0.1:7077 ec2-user@your-instance
+open "http://127.0.0.1:7077/__lazylayers?token=$CACHE_DASH_TOKEN"
+```
+
+With Systems Manager instead of SSH: `aws ssm start-session --target i-0123 --document-name AWS-StartPortForwardingSession --parameters portNumber=7077,localPortNumber=7077`.
+</Step>
+<Step title="Behind your own admin login">
+Set `server: false` and mount the handler on a route your app already protects:
+
+```ts title="src/server.ts"
+const handler = cache.getObservabilityHandler()
+app.use('/internal/cache', requireAdmin, (req, res, next) => {
+  if (!handler?.(req, res)) next()
+})
+```
+
+Behind a load balancer, each request lands on one instance, so pin the session (sticky sessions) or open each instance's private address to see a given server.
+</Step>
+<Step title="Bound to the network, locked down">
+Only when the first two are not possible: `server: { host: '0.0.0.0', port: 7077 }` with `auth.token` set, and a security group rule that admits port 7077 from your IP alone. The dashboard shows cached values, so treat it like a database console.
+</Step>
+</Steps>
+
+## Ship the numbers to your monitoring
+
+`cache.stats()` gives each server's counts without the dashboard. Turn observability on without the server and without the event buffer, so counting costs no memory:
+
+```ts title="src/cache.ts"
+export const cache = new LazyLayersCache({
+  // ...
+  observability: { enabled: true, server: false, maxEvents: 0 },
+})
+
+setInterval(() => {
+  const s = cache.stats({ reset: true })
+  if (!s) return
+  // One line per minute per server: CloudWatch, Datadog or Loki can chart it.
+  console.log(JSON.stringify({ metric: 'cache', host: process.env.INSTANCE_ID, ...s }))
+}, 60_000).unref()
+```
+
+`hitRate` counts each lookup once: a read that misses memory and is answered by Redis is one hit. For Prometheus, set `prometheus: true` and scrape `/__lazylayers/metrics` on each instance.
+
+## Where to next
+
+- [Multiple instances](/docs/setups/multi-instance): Redis L2 and the bus in detail.
+- [NATS Core](/docs/guides/buses/nats-core): running the bus.
+- [Observe the cache](/docs/guides/observability): every dashboard and metrics option.
+- [In-memory vs distributed cache](/docs/learn/in-memory-vs-distributed-cache): when one server's RAM is enough.

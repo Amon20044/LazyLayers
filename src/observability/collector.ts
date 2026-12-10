@@ -1,7 +1,10 @@
 import type { CacheEvent } from '../cache/events.js';
 import { encodeBoundedEvent, eventLimit } from './eventEncoding.js';
 import { Histogram, type HistogramSnapshot } from './histogram.js';
-import { DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES } from './types.js';
+import {
+  DEFAULT_OBSERVABILITY_MAX_BUFFER_BYTES,
+  DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
+} from './types.js';
 import type { ObservabilityCounters, OverviewSnapshot, RecordedEvent } from './types.js';
 
 type EventListener = (event: RecordedEvent) => void;
@@ -49,6 +52,11 @@ function emptyCounters(): ObservabilityCounters {
  */
 export class ObservabilityCollector {
   private readonly buffer: Array<RecordedEvent | undefined>;
+  /** Encoded size of each buffered event, by slot. */
+  private readonly sizes: Uint32Array;
+  /** Encoded bytes of every buffered event; never above `maxBufferBytes`. */
+  private bufferedBytes = 0;
+  private readonly maxBufferBytes: number;
   private readonly maxEvents: number;
   private readonly maxEventBytes: number;
   private writeIndex = 0;
@@ -57,20 +65,45 @@ export class ObservabilityCollector {
   private readonly counters = emptyCounters();
   private readonly listeners = new Set<EventListener>();
   private readonly startedAt = Date.now();
+  /** When the counters were last reset, or when the collector started. */
+  private countingSince = this.startedAt;
+  /** True when the cache has a shared layer, so a memory miss is not yet a lookup miss. */
+  private readonly sharedLayer: boolean;
   /** How long loader calls took, successful or not. */
   private readonly loaderDurations = new Histogram();
   /** Stale values served, by why they were served. */
   private readonly staleByReason = new Map<string, number>();
 
-  constructor(maxEvents: number, maxEventBytes = DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES) {
-    this.maxEvents = Math.max(1, maxEvents);
+  /**
+   * @param maxEvents Events kept for the dashboard's feed. 0 keeps none: the
+   *   collector then only counts, and copies an event only for a live feed.
+   * @param options.sharedLayer The cache reads a shared layer after a memory
+   *   miss, so only a miss there (or a remembered miss) ends a lookup as a miss.
+   */
+  constructor(
+    maxEvents: number,
+    maxEventBytes = DEFAULT_OBSERVABILITY_MAX_EVENT_BYTES,
+    options: { sharedLayer?: boolean; maxBufferBytes?: number } = {},
+  ) {
+    this.maxEvents = Number.isFinite(maxEvents) ? Math.max(0, Math.floor(maxEvents)) : 0;
     this.maxEventBytes = eventLimit(maxEventBytes, 'maxEventBytes');
+    this.maxBufferBytes = eventLimit(
+      options.maxBufferBytes ?? DEFAULT_OBSERVABILITY_MAX_BUFFER_BYTES,
+      'maxBufferBytes',
+    );
     this.buffer = new Array<RecordedEvent | undefined>(this.maxEvents);
+    this.sizes = new Uint32Array(this.maxEvents);
+    this.sharedLayer = options.sharedLayer === true;
   }
 
   /** Bound handler — register via `cache.on(collector.handle)`. */
   readonly handle = (event: CacheEvent): void => {
     this.count(event);
+    // Counting only: nothing keeps or streams the event, so do not copy it.
+    if (this.maxEvents === 0 && this.listeners.size === 0) {
+      this.seq += 1;
+      return;
+    }
 
     let recorded: RecordedEvent = {
       seq: ++this.seq,
@@ -90,9 +123,17 @@ export class ObservabilityCollector {
     // from caller-owned payloads before retaining the snapshot in the ring.
     recorded = JSON.parse(encoded) as RecordedEvent;
 
-    this.buffer[this.writeIndex] = recorded;
-    this.writeIndex = (this.writeIndex + 1) % this.maxEvents;
-    if (this.buffered < this.maxEvents) {
+    if (this.maxEvents !== 0 && encoded.length <= this.maxBufferBytes) {
+      // Make room: the slot about to be overwritten, then the oldest events
+      // until the buffer's bytes stay within its budget.
+      if (this.buffered === this.maxEvents) this.dropOldest();
+      while (this.buffered > 0 && this.bufferedBytes + encoded.length > this.maxBufferBytes) {
+        this.dropOldest();
+      }
+      this.buffer[this.writeIndex] = recorded;
+      this.sizes[this.writeIndex] = encoded.length;
+      this.bufferedBytes += encoded.length;
+      this.writeIndex = (this.writeIndex + 1) % this.maxEvents;
       this.buffered += 1;
     }
 
@@ -115,10 +156,24 @@ export class ObservabilityCollector {
     };
   }
 
+  /** The slot of the oldest buffered event. */
+  private oldestSlot(): number {
+    return (this.writeIndex - this.buffered + this.maxEvents) % this.maxEvents;
+  }
+
+  private dropOldest(): void {
+    const slot = this.oldestSlot();
+    this.bufferedBytes -= this.sizes[slot] as number;
+    this.sizes[slot] = 0;
+    this.buffer[slot] = undefined;
+    this.buffered -= 1;
+  }
+
   /** Snapshot of buffered events in chronological (oldest-first) order. */
   recentEvents(): RecordedEvent[] {
     const events: RecordedEvent[] = [];
-    const start = this.buffered < this.maxEvents ? 0 : this.writeIndex;
+    if (this.buffered === 0) return events;
+    const start = this.oldestSlot();
 
     for (let i = 0; i < this.buffered; i += 1) {
       const event = this.buffer[(start + i) % this.maxEvents];
@@ -145,19 +200,48 @@ export class ObservabilityCollector {
     return Object.fromEntries(this.staleByReason);
   }
 
-  /** Reset all live event counters and clear the circular buffer. */
-  reset(): void {
+  /** Reset the counters, loader timings and stale reasons; keep the event buffer. */
+  resetCounters(): void {
     Object.assign(this.counters, emptyCounters());
     this.loaderDurations.reset();
     this.staleByReason.clear();
+    this.countingSince = Date.now();
+  }
+
+  /** The live counters, read-only. */
+  liveCounters(): Readonly<ObservabilityCounters> {
+    return this.counters;
+  }
+
+  /** When the counters were last reset, or when the collector started. */
+  countersSince(): number {
+    return this.countingSince;
+  }
+
+  /**
+   * Lookups that ended as a hit or a miss. A lookup that misses memory and
+   * then reads the shared layer reports both levels; only its last one counts.
+   */
+  lookups(): { hits: number; misses: number } {
+    const c = this.counters;
+    return {
+      hits: c.hitsL1 + c.hitsL2,
+      misses: (this.sharedLayer ? c.missesL2 : c.missesL1) + c.missesNegative,
+    };
+  }
+
+  /** Reset all live event counters and clear the circular buffer. */
+  reset(): void {
+    this.resetCounters();
     this.buffer.fill(undefined);
+    this.sizes.fill(0);
+    this.bufferedBytes = 0;
     this.buffered = 0;
     this.writeIndex = 0;
   }
 
   overview(): OverviewSnapshot {
-    const hits = this.counters.hitsL1 + this.counters.hitsL2;
-    const misses = this.counters.missesL1 + this.counters.missesL2 + this.counters.missesNegative;
+    const { hits, misses } = this.lookups();
     const lookups = hits + misses;
 
     const inflight = this.counters.inflightReuse;

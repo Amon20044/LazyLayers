@@ -2,6 +2,7 @@
   "title": "Setups",
   "pages": [
     "serverful",
+    "self-hosted",
     "single-process",
     "multi-instance",
     "---Serverless---",

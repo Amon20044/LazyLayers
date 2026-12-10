@@ -7,6 +7,7 @@ import type {
   StoreInspectOptions,
   StoreInspection,
 } from '../types/index.js';
+import { hostname } from 'node:os';
 import { describeStore, isInspectableStore } from '../types/index.js';
 import type { ConfigSnapshot } from './types.js';
 
@@ -143,6 +144,7 @@ export class ObservabilityInspector {
     return {
       source: this.deps.source,
       route: this.deps.route,
+      instance: describeInstance(),
       layers: {
         l1: {
           enabled: this.deps.l1 !== undefined,
@@ -194,4 +196,21 @@ export class ObservabilityInspector {
       maxValueBytes: options.maxValueBytes ?? this.deps.maxValueBytes,
     });
   }
+}
+
+/** Which server this is, so a fleet's dashboards can be told apart. */
+function describeInstance(): ConfigSnapshot['instance'] {
+  let host: string | undefined;
+  try {
+    host = hostname();
+  } catch {
+    host = undefined;
+  }
+  return {
+    hostname: host,
+    pid: process.pid,
+    runtime: `node ${process.versions.node}`,
+    platform: `${process.platform}-${process.arch}`,
+    rssBytes: process.memoryUsage.rss(),
+  };
 }
