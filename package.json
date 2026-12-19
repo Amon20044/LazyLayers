@@ -1,6 +1,6 @@
 {
   "name": "lazy-layers-cache",
-  "version": "9.2.0",
+  "version": "9.2.1",
   "description": "Multi-tier cache for Node.js and Cloudflare Workers: stack memory tiers in front of Redis, Cloudflare KV, a Durable Object tier or your own store, read through with getOrSet, stop stampedes across processes, invalidate by key, pattern or tag over an event bus, and batch Redis calls into Lua scripts. S3-FIFO and LFU eviction, cache.stats() hit rates, a live dashboard and Prometheus metrics. Runs on your own servers (EC2, VMs) with or without Redis. One runtime dependency.",
   "type": "module",
   "sideEffects": false,
