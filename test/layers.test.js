@@ -838,3 +838,40 @@ test('default layer names never collide; only a duplicate name you wrote is an e
     (error) => error.issues.some((issue) => issue.code === 'LAYER_NAME_DUPLICATE'),
   );
 });
+
+// A pending setInterval keeps a Durable Object awake and billed. The layered store's repair timer
+// must exist only while a layer has a failed change to retry.
+test('an idle layered cache holds no repair timer; a failed delete arms one', async (t) => {
+  const active = new Set();
+  const realSet = globalThis.setInterval;
+  const realClear = globalThis.clearInterval;
+  globalThis.setInterval = (fn, ms, ...args) => {
+    const handle = realSet(fn, ms, ...args);
+    if (/repair/i.test(String(fn))) active.add(handle);
+    return handle;
+  };
+  globalThis.clearInterval = (handle) => {
+    active.delete(handle);
+    return realClear(handle);
+  };
+  t.after(() => {
+    globalThis.setInterval = realSet;
+    globalThis.clearInterval = realClear;
+  });
+  const near = fakeStore('near');
+  const far = fakeStore('far');
+  const { cache } = layered([storeLayer(near.store), storeLayer(far.store)]);
+  try {
+    await cache.set('user:1', 'a');
+    await cache.get('user:1');
+    await cache.delete('user:1');
+    assert.equal(active.size, 0, 'no timer while every change landed');
+    await cache.set('user:2', 'b');
+    far.mode.delete = 'fail';
+    await cache.delete('user:2');
+    assert.equal(active.size, 1, 'armed while the failed delete waits');
+  } finally {
+    await cache.close();
+  }
+  assert.equal(active.size, 0, 'close clears it');
+});

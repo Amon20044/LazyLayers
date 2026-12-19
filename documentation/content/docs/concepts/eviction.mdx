@@ -119,7 +119,7 @@ Eviction is always on. A write that does not fit evicts the entries the policy v
 - `maxEntries`, a count (1,000 by default).
 - `maxMemory`, the bytes all built-in stores in the process may hold together (20% of effective memory by default; effective memory is the container limit, or host memory). Encoded values are charged their exact size. Reference-mode values are charged their heap size, computed from V8's object layout (see below).
 
-The budget also watches the process, every 5 seconds by default:
+The budget also watches the process, every 5 seconds by default on Node.js. On Cloudflare Workers it sets no timer unless you pass `sampleIntervalMs` (a pending timer keeps a Durable Object awake and billed); pressure found while reserving memory still turns sampling on until memory is normal again:
 
 | Signal | Pressure | Critical |
 | --- | --- | --- |

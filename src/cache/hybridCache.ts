@@ -618,8 +618,8 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
     this.offThread =
       options.offThread === false ? undefined : new OffThreadCompression(options.offThread);
     if (this.l2 !== undefined) {
-      this.repairTimer = setInterval(() => void this.repairL2(), REPAIR_INTERVAL_MS);
-      this.repairTimer.unref?.();
+      // The repair timer is armed only while a failed L2 change waits (scheduleRepair): an idle
+      // cache holds no timer, so a host that sleeps when idle (a Durable Object) can hibernate.
       // Redis is back: probe it now, and repair what failed while it was away.
       this.removeL2ReadyListener = onStoreReady(
         this.l2,
@@ -1214,7 +1214,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         ),
       );
       // An explicit write that did not land may leave the value it replaced in L2.
-      if (!written && guard.pending !== undefined) this.l2Repair.mark(storageKey);
+      if (!written && guard.pending !== undefined) {
+        this.l2Repair.mark(storageKey);
+        this.scheduleRepair();
+      }
     }
     if (!this.isCurrent(guard)) {
       await this.discardObsoleteL1(storageKey);
@@ -3231,7 +3234,10 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
         ),
       );
       // What the pattern should have removed may still be in L2.
-      if (!removed) this.l2Repair.blockPattern(pattern);
+      if (!removed) {
+        this.l2Repair.blockPattern(pattern);
+        this.scheduleRepair();
+      }
     }
     this.emit({ type: 'delete-pattern', pattern });
   }
@@ -3434,7 +3440,34 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
   /** Record whether a delete of `storageKey` reached L2. */
   private noteL2Change(storageKey: K, applied: boolean): void {
     if (applied) this.l2Repair.delete(storageKey);
-    else this.l2Repair.mark(storageKey);
+    else {
+      this.l2Repair.mark(storageKey);
+      this.scheduleRepair();
+    }
+  }
+
+  /**
+   * Retry failed L2 changes every REPAIR_INTERVAL_MS, but only while some are left. A pending
+   * timer keeps serverless hosts awake and billed (a Durable Object cannot hibernate while a
+   * setInterval is set), so a clean cache never holds one.
+   */
+  private scheduleRepair(): void {
+    if (
+      this.closed ||
+      this.l2 === undefined ||
+      this.repairTimer !== undefined ||
+      this.l2Repair.clean
+    )
+      return;
+    this.repairTimer = setInterval(() => void this.repairL2(), REPAIR_INTERVAL_MS);
+    this.repairTimer.unref?.();
+  }
+
+  /** Clear the repair timer once nothing is left to repair. */
+  private stopRepairIfClean(): void {
+    if (this.repairTimer === undefined || !this.l2Repair.clean) return;
+    clearInterval(this.repairTimer);
+    this.repairTimer = undefined;
   }
 
   /**
@@ -3474,12 +3507,14 @@ export class HybridCache<K extends CacheKey = string, V = unknown> implements Ca
 
   /** Retry, in the background, the L2 deletes that failed. */
   private async repairL2(): Promise<void> {
+    if (this.l2Repair.clean) this.stopRepairIfClean();
     if (this.closed || this.repairing || this.l2Repair.clean) return;
     this.repairing = true;
     try {
       await this.repairL2Now();
     } finally {
       this.repairing = false;
+      this.stopRepairIfClean();
     }
   }
 

@@ -193,6 +193,8 @@ Use the Workers-safe `lazy-layers-cache/cloudflare` entrypoint with a KV binding
 
 L1 is not meaningful in Workers. Each request is isolated, and there is no shared heap.
 
+In a Durable Object the cache does keep memory between requests, and it lets the object sleep: since 9.2.1 a cache with a shared layer sets its repair timer only while a failed change waits for a retry, and the memory budget samples on a timer only if you ask for one.
+
 ### AWS Lambda
 
 Lambda functions are containers that may be reused across invocations. L1 **can** persist between warm invocations, but it is unreliable as a cache because Lambda can freeze and resume on a different instance, or evict the container at any time. Treat L1 as a bonus for warm starts, not a guarantee.

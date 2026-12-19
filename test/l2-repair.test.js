@@ -182,3 +182,72 @@ test('peers that read the old value back before the repair are told to drop it',
     await Promise.all([writer.close(), reader.close()]);
   }
 });
+
+// A pending setInterval keeps a Durable Object awake and billed: it cannot hibernate while one is
+// set. The repair timer must exist only while a failed L2 change waits for its retry.
+function repairTimers(t) {
+  const active = new Set();
+  const realSet = globalThis.setInterval;
+  const realClear = globalThis.clearInterval;
+  globalThis.setInterval = (fn, ms, ...args) => {
+    const handle = realSet(fn, ms, ...args);
+    if (/repair/i.test(String(fn))) active.add(handle);
+    return handle;
+  };
+  globalThis.clearInterval = (handle) => {
+    active.delete(handle);
+    return realClear(handle);
+  };
+  t.after(() => {
+    globalThis.setInterval = realSet;
+    globalThis.clearInterval = realClear;
+  });
+  return active;
+}
+
+test('an idle cache with an L2 holds no repair timer, so its host can hibernate', async (t) => {
+  const active = repairTimers(t);
+  const { writer, reader } = caches();
+  try {
+    await writer.set('k', 'v');
+    assert.equal(await reader.get('k'), 'v');
+    await writer.invalidate('k');
+    await writer.invalidateByPattern('k*');
+    assert.equal(active.size, 0, 'no timer while every L2 change landed');
+  } finally {
+    await Promise.all([writer.close(), reader.close()]);
+  }
+});
+
+test('a failed L2 change arms the repair timer, and it is cleared once repaired', async (t) => {
+  const active = repairTimers(t);
+  const { l2, writer } = caches();
+  try {
+    await writer.set('k', 'old');
+    l2.down = true;
+    await writer.invalidate('k'); // fails open: L2 still holds 'old'
+    assert.equal(active.size, 1, 'armed while the delete waits for its retry');
+    l2.down = false;
+    await writer.set('other', 'x'); // L2 answers again: the repair runs now
+    assert.ok(await until(async () => active.size === 0), 'cleared once nothing is left to repair');
+    assert.equal(await shared(l2, 'k'), undefined, 'and the old value is gone');
+  } finally {
+    await writer.close();
+  }
+});
+
+test('a failed pattern delete arms the repair timer too', async (t) => {
+  const active = repairTimers(t);
+  const { l2, writer } = caches();
+  try {
+    await writer.set('user:1', 'old');
+    l2.down = true;
+    await writer.invalidateByPattern('user:*');
+    assert.equal(active.size, 1);
+    l2.down = false;
+    await writer.set('other', 'x');
+    assert.ok(await until(async () => active.size === 0));
+  } finally {
+    await writer.close();
+  }
+});

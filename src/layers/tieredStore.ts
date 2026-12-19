@@ -147,7 +147,7 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
   private resweepTimer?: ReturnType<typeof setTimeout>;
   /** Resweeps skipped because the queue was full. */
   resweepsDropped = 0;
-  private readonly repairTimer: ReturnType<typeof setInterval>;
+  private repairTimer: ReturnType<typeof setInterval> | undefined;
   private closed = false;
 
   constructor(
@@ -163,6 +163,28 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
         index < layers.length - 1 && !layer.config.readOnly && layer.config.promote !== 'never',
     );
     this.installLeases();
+    // The repair timer is armed only while a layer has failed changes (scheduleRepair).
+  }
+
+  /** Remember a failed change in `layer` and make sure the background repair runs. */
+  private markForRepair(layer: LayerRuntime, id: string): void {
+    layer.markForRepair(id);
+    this.scheduleRepair();
+  }
+
+  /** Remember a pattern delete `layer` could not run and make sure the repair runs. */
+  private blockLayerPattern(layer: LayerRuntime, pattern: string): void {
+    layer.blockPattern(pattern);
+    this.scheduleRepair();
+  }
+
+  /**
+   * Retry failed changes every REPAIR_INTERVAL_MS while some are left. An idle store holds no
+   * timer, so a host that sleeps when idle (a Durable Object) can hibernate.
+   */
+  private scheduleRepair(): void {
+    if (this.closed || this.repairTimer !== undefined) return;
+    if (this.layers.every((layer) => layer.repair.clean)) return;
     this.repairTimer = setInterval(() => void this.repairSome(), REPAIR_INTERVAL_MS);
     this.repairTimer.unref?.();
   }
@@ -349,7 +371,7 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
       } catch (error) {
         failed++;
         lastError = error;
-        layer.markForRepair(id);
+        this.markForRepair(layer, id);
       }
     }
     if (awaited !== 0 && failed === awaited) throw lastError;
@@ -373,7 +395,7 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
       } catch (error) {
         failed++;
         lastError = error;
-        layer.markForRepair(id);
+        this.markForRepair(layer, id);
       }
     }
     this.resweep(id, seq, (layer) => layer.delete(key));
@@ -385,18 +407,18 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
     for (let index = this.layers.length - 1; index >= 0; index--) {
       const layer = this.layers[index] as LayerRuntime;
       if (layer.config.readOnly) {
-        layer.blockPattern(pattern);
+        this.blockLayerPattern(layer, pattern);
         continue;
       }
       if (!layer.config.capabilities.patternDelete) {
         // It cannot forget these keys, so it must stop serving them.
-        layer.blockPattern(pattern);
+        this.blockLayerPattern(layer, pattern);
         continue;
       }
       try {
         await layer.deleteByPattern(pattern);
       } catch {
-        layer.blockPattern(pattern);
+        this.blockLayerPattern(layer, pattern);
       }
     }
   }
@@ -629,14 +651,14 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
     if (previous === undefined && layer.pending.size >= MAX_BACKGROUND_WRITES) {
       layer.stats.dropped++;
       // Dropping a write could leave an older value readable: stop trusting it for this key.
-      layer.markForRepair(id);
+      this.markForRepair(layer, id);
       this.options.onDrop?.(layer, id, 'queue-full');
       return;
     }
     const next: Promise<void> = (previous ?? Promise.resolve())
       .then(task)
       .catch(() => {
-        layer.markForRepair(id);
+        this.markForRepair(layer, id);
       })
       .finally(() => {
         if (layer.pending.get(id) === next) layer.pending.delete(id);
@@ -698,6 +720,10 @@ export class TieredStore implements EncodedCacheStore<CacheKey, unknown>, Descri
     for (const layer of this.layers) {
       if (layer.repair.size === 0 || layer.state !== 'ready') continue;
       await layer.repair.repairSome((id) => layer.delete(id));
+    }
+    if (this.repairTimer !== undefined && this.layers.every((layer) => layer.repair.clean)) {
+      clearInterval(this.repairTimer);
+      this.repairTimer = undefined;
     }
   }
 
