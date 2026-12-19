@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+No wire-format changes.
+
+### Fixed
+
+- A cache with a shared layer (`l2`), and a layered cache (`layers`), no longer keep a 5-second
+  repair `setInterval` running for their whole life. The timer is now set only while a failed
+  change waits for its retry, and cleared once nothing is left to repair. A pending
+  `setInterval` keeps a Cloudflare Durable Object from hibernating and from being evicted, and it
+  is billed for that time: on a staging deployment, one object served 11 requests in an hour and
+  was billed for all 3,600 seconds of it. Node processes are unaffected (the timer was `unref`ed).
+
 ## 9.2.0 (2026-12-10)
 
 No wire-format changes: 9.x servers can share Redis and an event bus.
