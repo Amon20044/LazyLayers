@@ -96,6 +96,16 @@ const MANY_CLIENTS = 1000;
 
 const DEFAULT_SAMPLE_INTERVAL_MS = 5000;
 
+/**
+ * On Cloudflare Workers periodic sampling is off unless asked for: a pending setInterval keeps a
+ * Durable Object from hibernating, and it is billed for that time. Pressure found while reserving
+ * memory still starts sampling until memory is normal again (guard).
+ */
+function defaultSampleIntervalMs(): number {
+  const agent = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent;
+  return agent === 'Cloudflare-Workers' ? 0 : DEFAULT_SAMPLE_INTERVAL_MS;
+}
+
 /** Tier of a client that does not choose one. */
 const DEFAULT_TIER = 1;
 
@@ -273,8 +283,8 @@ export class MemoryBudget {
         `More than ${MANY_CLIENTS} caches share one memory budget. Create caches once and reuse them, and call close() on caches you no longer need.`,
       );
     }
-    if (!this.timer && this.opts.sampleIntervalMs !== 0)
-      this.startSampling(this.opts.sampleIntervalMs ?? DEFAULT_SAMPLE_INTERVAL_MS);
+    const interval = this.opts.sampleIntervalMs ?? defaultSampleIntervalMs();
+    if (!this.timer && interval !== 0) this.startSampling(interval);
     let active = true;
     return () => {
       if (!active) return;
@@ -571,10 +581,7 @@ export class MemoryBudget {
 
 let defaultBudget: MemoryBudget | undefined;
 export function getDefaultMemoryBudget(options?: MemoryBudgetOptions): MemoryBudget {
-  if (!defaultBudget)
-    defaultBudget = new MemoryBudget(
-      options ?? { maxMemory: '20%', sampleIntervalMs: DEFAULT_SAMPLE_INTERVAL_MS },
-    );
+  if (!defaultBudget) defaultBudget = new MemoryBudget(options ?? { maxMemory: '20%' });
   else if (options) {
     const requested = requestedBytes(options, readMemorySignals(options.memory));
     if (requested !== defaultBudget.requestedMaxMemory)

@@ -65,3 +65,58 @@ test('sustained pressure lowers the target to 90% of what is held, and stops on 
   // The client reports evictions but frees no bytes, so reclaiming gives up on it.
   assert.equal(evicted, 1);
 });
+
+// A pending setInterval keeps a Cloudflare Durable Object awake and billed, so on Workers the
+// budget does not sample on a timer unless sampleIntervalMs asks for it.
+function countIntervals(t) {
+  const started = [];
+  const realSet = globalThis.setInterval;
+  globalThis.setInterval = (fn, ms, ...args) => {
+    const handle = realSet(fn, ms, ...args);
+    started.push(handle);
+    return handle;
+  };
+  t.after(() => {
+    globalThis.setInterval = realSet;
+    for (const handle of started) clearInterval(handle);
+  });
+  return started;
+}
+
+function asWorkers(t) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Cloudflare-Workers' },
+    configurable: true,
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete globalThis.navigator;
+  });
+}
+
+test('on Cloudflare Workers a budget samples on no timer by default', (t) => {
+  asWorkers(t);
+  const started = countIntervals(t);
+  const budget = new MemoryBudget({ maxMemory: 1024 * 1024 });
+  const release = budget.register(() => false);
+  assert.equal(started.length, 0);
+  release();
+});
+
+test('on Cloudflare Workers an explicit sampleIntervalMs still samples', (t) => {
+  asWorkers(t);
+  const started = countIntervals(t);
+  const budget = new MemoryBudget({ maxMemory: 1024 * 1024, sampleIntervalMs: 5000 });
+  const release = budget.register(() => false);
+  assert.equal(started.length, 1);
+  release();
+});
+
+test('in Node a budget samples every 5 s by default, as before', (t) => {
+  const started = countIntervals(t);
+  const budget = new MemoryBudget({ maxMemory: 1024 * 1024 });
+  const release = budget.register(() => false);
+  assert.equal(started.length, 1);
+  release();
+});
